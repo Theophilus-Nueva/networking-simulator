@@ -1,0 +1,254 @@
+import {
+  BoxGeometry, BufferAttribute, BufferGeometry, CylinderGeometry, Group, Matrix4, Mesh, MeshStandardMaterial,
+  Quaternion, type Scene, Vector3,
+} from 'three'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import type { CableBody } from '../physics/cable'
+import { CABLE_RADIUS, NODES, PLUG_RADIUS } from '../physics/constants'
+import { std, tint } from './batch'
+import type { PortView } from './devices'
+
+export type CableColor = 'gray' | 'blue' | 'yellow' | 'red' | 'console'
+export const CABLE_COLORS: Record<CableColor, { name: string; hex: number; boot: number }> = {
+  gray: { name: 'Dark Gray', hex: 0x23272e, boot: 0x16191e },
+  blue: { name: 'Blue', hex: 0x2563eb, boot: 0x1d4ed8 },
+  yellow: { name: 'Yellow', hex: 0xeab308, boot: 0xca8a04 },
+  red: { name: 'Red', hex: 0xe11d48, boot: 0xbe123c },
+  console: { name: 'Console', hex: 0x56a8ec, boot: 0x4596db },
+}
+
+const RAD = 12
+const RING = RAD + 1
+const LAST = NODES - 1
+/** Default midpoint node index along a cable. */
+export const HANDLE_NODE = Math.floor(NODES / 2)
+
+// ---------------------------------------------------------------------------
+// Plug parts. Geometry and materials are shared by every plug, so spawning and
+// removing cables allocates nothing on the GPU except the tube itself.
+// ---------------------------------------------------------------------------
+type Place = { at: [number, number, number]; rx?: number; scale?: [number, number, number] }
+function place(geo: BufferGeometry, { at, rx = 0, scale }: Place) {
+  if (scale) geo.scale(...scale)
+  return geo.rotateX(rx).translate(...at)
+}
+const box = (w: number, h: number, d: number, x: number, y: number, z: number, rx = 0) =>
+  place(new BoxGeometry(w, h, d), { at: [x, y, z], rx })
+
+const once = <T>(fn: () => T) => {
+  let v: T | undefined
+  return () => (v ??= fn())
+}
+
+const usbParts = once(() => ({
+  body: mergeGeometries([box(0.155, 0.068, 0.13, 0, 0, -0.055), box(0.245, 0.12, 0.28, 0, 0, 0.13)]),
+  slots: mergeGeometries([0, 1, 2].map((s) => box(0.16, 0.072, 0.014, 0, 0, -0.09 + s * 0.028))),
+  dimple: place(new CylinderGeometry(0.052, 0.052, 0.008, 16), { at: [0, 0.061, 0.09], scale: [0.85, 1, 1.35] }),
+  tip: box(0.195, 0.078, 0.175, 0, 0, 0.345),
+  cutouts: mergeGeometries([-0.048, 0.048].map((x) => box(0.032, 0.012, 0.032, x, 0.038, 0.365))),
+  wafer: box(0.165, 0.024, 0.04, 0, -0.012, 0.405),
+  tipMat: new MeshStandardMaterial({ color: 0xf4f7fb, roughness: 0.25, metalness: 0.28, emissive: 0x333c48, emissiveIntensity: 0.24 }),
+}))
+
+const STRANDS = [0xf8fafc, 0x38bdf8, 0xf59e0b, 0x22c55e, 0xef4444, 0x1e293b, 0xeab308, 0x92400e]
+const rj45Parts = once(() => ({
+  boot: place(new CylinderGeometry(0.072, 0.048, 0.2, 12), { at: [0, 0, -0.04], rx: Math.PI / 2 }),
+  jacket: place(new CylinderGeometry(0.044, 0.044, 0.1, 10), { at: [0, 0, 0.09], rx: Math.PI / 2 }),
+  flatEntry: box(0.136, 0.044, 0.09, 0, 0, 0.025),
+  strands: mergeGeometries(STRANDS.map((c, w) => tint(box(0.011, 0.018, 0.16, (w - 3.5) * 0.0155, -0.01, 0.145), c))),
+  strandMat: new MeshStandardMaterial({ vertexColors: true, roughness: 0.45 }),
+  contacts: mergeGeometries(Array.from({ length: 8 }, (_, i) => box(0.011, 0.036, 0.065, (i - 3.5) * 0.017, -0.052, 0.248))),
+  head: box(0.165, 0.135, 0.24, 0, 0, 0.17),
+  clip: mergeGeometries([box(0.062, 0.026, 0.18, 0, 0.092, 0.155, 0.24), box(0.072, 0.032, 0.035, 0, 0.118, 0.075)]),
+  headMat: new MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.18, metalness: 0.08, transparent: true, opacity: 0.8 }),
+  consoleHeadMat: new MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.18, metalness: 0.08, transparent: true, opacity: 0.62 }),
+}))
+
+function buildPlug(color: CableColor, end: 0 | 1): Group {
+  const spec = CABLE_COLORS[color]
+  const con = color === 'console'
+  const g = new Group()
+  const add = (geo: BufferGeometry, mat: MeshStandardMaterial, cast = false) => {
+    const m = new Mesh(geo, mat)
+    m.castShadow = cast
+    m.matrixAutoUpdate = false
+    g.add(m)
+  }
+  const boot = std(spec.boot, con ? 0.4 : 0.46, 0.05)
+  if (con && end === 0) {
+    const p = usbParts()
+    add(p.body, boot, true)
+    add(p.slots, std(0x2f75b5, 0.62))
+    add(p.dimple, std(0x3b86c8, 0.45))
+    add(p.tip, p.tipMat, true)
+    add(p.cutouts, std(0x475569, 0.75))
+    add(p.wafer, std(0xf1f5f9, 0.35))
+    return g
+  }
+  const p = rj45Parts()
+  if (con) {
+    add(p.flatEntry, std(spec.hex, 0.44), true)
+    add(p.strands, p.strandMat)
+  } else {
+    add(p.boot, boot, true)
+    add(p.jacket, std(spec.hex, 0.55))
+  }
+  add(p.contacts, std(0xf59e0b, 0.28, 0.88))
+  const head = con ? p.consoleHeadMat : p.headMat
+  add(p.head, head, true)
+  add(p.clip, head)
+  return g
+}
+
+/** 2D cross-section (points then outward normals): round Cat6 or flat console ribbon. */
+function crossSection(con: boolean) {
+  const rx = con ? 0.07 : CABLE_RADIUS
+  const ry = con ? 0.021 : CABLE_RADIUS
+  const exp = con ? 0.66 : 1
+  const pts = new Float32Array(RING * 2)
+  const norms = new Float32Array(RING * 2)
+  for (let j = 0; j <= RAD; j++) {
+    const a = (j / RAD) * Math.PI * 2
+    pts[j * 2] = Math.sign(Math.cos(a)) * Math.abs(Math.cos(a)) ** exp * rx
+    pts[j * 2 + 1] = Math.sign(Math.sin(a)) * Math.abs(Math.sin(a)) ** exp * ry
+  }
+  for (let j = 0; j <= RAD; j++) {
+    const prev = (j === 0 ? RAD - 1 : j - 1) * 2
+    const next = (j === RAD ? 1 : j + 1) * 2
+    const dx = pts[next] - pts[prev]
+    const dy = pts[next + 1] - pts[prev + 1]
+    const len = Math.hypot(dx, dy) || 1
+    norms[j * 2] = dy / len
+    norms[j * 2 + 1] = -dx / len
+  }
+  return { pts, norms }
+}
+const roundSection = once(() => crossSection(false))
+const ribbonSection = once(() => crossSection(true))
+
+const tubeIndex = once(() => {
+  const idx: number[] = []
+  for (let i = 0; i < LAST; i++) {
+    for (let j = 0; j < RAD; j++) {
+      const a = i * RING + j
+      const b = a + RING
+      idx.push(a, a + 1, b, b, a + 1, b + 1)
+    }
+  }
+  return new Uint16Array(idx)
+})
+
+const UP = new Vector3(0, 1, 0)
+const tangent = new Vector3()
+const prevT = new Vector3()
+const up = new Vector3()
+const side = new Vector3()
+const dir = new Vector3()
+const tmp = new Vector3()
+const quat = new Quaternion()
+const mat4 = new Matrix4()
+const ORIGIN = new Vector3()
+
+export class CableView {
+  readonly tube: Mesh<BufferGeometry, MeshStandardMaterial>
+  readonly plugs: [Group, Group]
+  readonly ports: [PortView | null, PortView | null] = [null, null]
+  private readonly positions = new Float32Array(NODES * RING * 3)
+  private readonly normals = new Float32Array(NODES * RING * 3)
+
+  constructor(readonly color: CableColor, readonly body: CableBody, private scene: Scene) {
+    const geo = new BufferGeometry()
+    geo.setAttribute('position', new BufferAttribute(this.positions, 3).setUsage(35048))
+    geo.setAttribute('normal', new BufferAttribute(this.normals, 3).setUsage(35048))
+    geo.setIndex(new BufferAttribute(tubeIndex(), 1))
+    this.tube = new Mesh(geo, std(CABLE_COLORS[color].hex, body.isConsole ? 0.44 : 0.58, 0.04))
+    this.tube.castShadow = this.tube.receiveShadow = true
+    this.tube.frustumCulled = false
+    this.plugs = [buildPlug(color, 0), buildPlug(color, 1)]
+    scene.add(this.tube, ...this.plugs)
+  }
+
+  portType(end: 0 | 1) {
+    if (!this.body.isConsole) return 'ethernet' as const
+    return end === 0 ? ('usb-console' as const) : ('console' as const)
+  }
+
+  /** Rebuilds the tube and places the plugs. `hover` is the port a dragged end is lined up with. */
+  update(hover: PortView | null) {
+    const { pos, isConsole } = this.body
+    const { pts, norms } = isConsole ? ribbonSection() : roundSection()
+    const P = this.positions
+    const N = this.normals
+
+    this.segment(0, 1, prevT)
+    up.copy(UP)
+    if (Math.abs(prevT.y) > 0.92) up.set(0, 0, 1)
+    up.addScaledVector(prevT, -up.dot(prevT)).normalize()
+
+    for (let i = 0; i < NODES; i++) {
+      this.segment(Math.max(0, i - 1), Math.min(LAST, i + 1), tangent)
+      if (i > 0) {
+        up.applyQuaternion(quat.setFromUnitVectors(prevT, tangent))
+        // Level the flat ribbon against world up so it lies flat on the desk.
+        if (isConsole && Math.abs(tangent.y) < 0.9) up.lerp(UP, 0.35)
+        up.addScaledVector(tangent, -up.dot(tangent)).normalize()
+        prevT.copy(tangent)
+      }
+      side.crossVectors(up, tangent).normalize()
+      for (let j = 0; j <= RAD; j++) {
+        const o = (i * RING + j) * 3
+        const px = pts[j * 2]
+        const py = pts[j * 2 + 1]
+        const nx = norms[j * 2]
+        const ny = norms[j * 2 + 1]
+        P[o] = pos[i * 3] + side.x * px + up.x * py
+        P[o + 1] = pos[i * 3 + 1] + side.y * px + up.y * py
+        P[o + 2] = pos[i * 3 + 2] + side.z * px + up.z * py
+        N[o] = side.x * nx + up.x * ny
+        N[o + 1] = side.y * nx + up.y * ny
+        N[o + 2] = side.z * nx + up.z * ny
+      }
+    }
+    this.tube.geometry.attributes.position.needsUpdate = true
+    this.tube.geometry.attributes.normal.needsUpdate = true
+    this.placePlug(0, hover)
+    this.placePlug(1, hover)
+  }
+
+  private segment(a: number, b: number, out: Vector3) {
+    const { pos } = this.body
+    out.set(pos[b * 3] - pos[a * 3], pos[b * 3 + 1] - pos[a * 3 + 1], pos[b * 3 + 2] - pos[a * 3 + 2])
+    if (out.lengthSq() < 1e-8) out.set(0, 0, 1)
+    else out.normalize()
+  }
+
+  private placePlug(end: 0 | 1, hover: PortView | null) {
+    const { body } = this
+    const plug = this.plugs[end]
+    const o = end === 0 ? 0 : LAST
+    const port = this.ports[end]
+    const worldUp = tmp.copy(UP)
+    plug.position.fromArray(body.pos, o * 3)
+    if (port) {
+      // Seated: the nose points into the socket.
+      plug.position.copy(port.worldPos).addScaledVector(port.worldNormal, body.anchorDist[end] - 0.02)
+      dir.copy(port.worldNormal).negate()
+    } else if (hover && body.dragEnd === end) {
+      dir.copy(hover.worldNormal).negate()
+    } else {
+      this.segment(end === 0 ? 1 : LAST - 1, o, dir)
+      // Keep a resting plug mostly level on the desk.
+      if (plug.position.y <= PLUG_RADIUS + 0.03 && body.dragEnd !== end) {
+        dir.y *= 0.25
+        dir.normalize()
+      }
+      if (Math.abs(dir.y) > 0.96) worldUp.set(0, 0, 1)
+    }
+    plug.quaternion.setFromRotationMatrix(mat4.lookAt(dir, ORIGIN, worldUp))
+  }
+
+  dispose() {
+    this.scene.remove(this.tube, ...this.plugs)
+    this.tube.geometry.dispose()
+  }
+}

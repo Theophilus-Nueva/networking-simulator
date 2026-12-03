@@ -1,0 +1,517 @@
+import { expect, type Page, test } from '@playwright/test'
+
+interface Stats { frames: number; calls: number; triangles: number; awake: boolean; scale: number; geometries: number }
+const stats = (page: Page): Promise<Stats> => page.evaluate('lab.stats()')
+const locate = (page: Page, what: unknown): Promise<{ x: number; y: number }> => page.evaluate(`lab.locate(${JSON.stringify(what)})`)
+const settled = (page: Page) => expect.poll(async () => (await stats(page)).awake, { timeout: 40_000 }).toBe(false)
+
+let errors: string[] = []
+test.beforeEach(async ({ page }) => {
+  errors = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) })
+  await page.goto('/?debug')
+  await page.waitForFunction('window.lab')
+})
+test.afterEach(() => expect(errors).toEqual([]))
+
+async function type(page: Page, ...cmds: string[]) {
+  for (const c of cmds) {
+    await page.getByLabel('Console input').fill(c)
+    await page.keyboard.press('Enter')
+  }
+}
+
+test('stops drawing when the bench is at rest', async ({ page }) => {
+  await settled(page)
+  await page.waitForTimeout(500)
+  const before = await stats(page)
+  await page.waitForTimeout(1500)
+  expect((await stats(page)).frames - before.frames).toBeLessThanOrEqual(1)
+  console.log(JSON.stringify(before))
+})
+
+test('auto-wires, configures a device and keeps it after a refresh', async ({ page }) => {
+  await page.getByRole('button', { name: 'Auto-Wire' }).click()
+  await page.getByRole('button', { name: '>_ Console' }).click()
+  const prompt = page.getByTestId('prompt')
+  await expect(prompt).toHaveText('Switch>', { timeout: 15_000 })
+  await expect(page.getByLabel('Console input')).toBeFocused()
+  await type(page, 'en', 'conf t', 'hostname LAB1', 'vlan 10', 'end', 'sh vlan br')
+  await expect(prompt).toHaveText('LAB1#')
+  await expect(page.getByRole('log')).toContainText('VLAN0010')
+  await page.getByRole('button', { name: 'Step Back' }).click()
+  await expect(page.getByLabel('Console', { exact: true })).toHaveCount(0)
+  await page.waitForTimeout(1200)
+  await page.reload()
+  await page.waitForFunction('window.lab')
+  await page.waitForTimeout(800)
+  await page.getByRole('button', { name: '>_ Console' }).click()
+  await expect(prompt).toHaveText('LAB1>', { timeout: 15_000 })
+})
+
+test('drags a plug into a port and out again', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'mouse drag')
+  await settled(page)
+  const ends = () => page.evaluate('lab.session.lab.links[0].ends')
+  const from = await locate(page, { cable: 0, end: 1 })
+  const to = await locate(page, 'sw-fa0-8')
+  await page.mouse.move(from.x, from.y)
+  await page.mouse.down()
+  await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 8 })
+  await page.mouse.move(to.x, to.y, { steps: 8 })
+  await page.waitForTimeout(600)
+  await page.mouse.up()
+  expect(await ends()).toEqual([null, 'sw-fa0-8'])
+  await page.waitForTimeout(400)
+  const plug = await locate(page, { cable: 0, end: 1 })
+  await page.mouse.move(plug.x, plug.y)
+  await page.mouse.down()
+  await page.mouse.move(plug.x, plug.y + 150, { steps: 8 })
+  await page.mouse.up()
+  expect(await ends()).toEqual([null, null])
+  await settled(page)
+})
+
+test('adds up to eight cables, then resets without leaking', async ({ page }) => {
+  for (let i = 0; i < 7; i++) await page.getByRole('button', { name: '+ Add Cable' }).click()
+  await expect(page.getByRole('status')).toContainText('Maximum 8 cables')
+  await page.waitForTimeout(500)
+  await page.getByRole('button', { name: 'Reset' }).click()
+  await page.waitForTimeout(800)
+  const { geometries } = await stats(page)
+  for (let i = 0; i < 5; i++) {
+    await page.getByRole('button', { name: '+ Add Cable' }).click()
+    await page.getByRole('button', { name: 'Auto-Wire' }).click()
+    await page.getByRole('button', { name: 'Reset' }).click()
+  }
+  await page.waitForTimeout(800)
+  expect((await stats(page)).geometries).toBeLessThanOrEqual(geometries)
+})
+
+test('pings from the command prompt and keeps the console separate', async ({ page }) => {
+  await page.getByRole('button', { name: 'Auto-Wire' }).click()
+  await page.getByRole('button', { name: 'CMD' }).click()
+  const input = page.getByLabel('Command Prompt input')
+  await expect(input).toBeFocused({ timeout: 15_000 })
+  await input.fill('ipconfig')
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('log')).toContainText('192.168.1.10')
+  await input.fill('ping -t 192.168.1.1')
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('log')).toContainText('Reply from 192.168.1.1')
+  await page.keyboard.press('Control+c')
+  await expect(page.getByRole('log')).toContainText('Ping statistics')
+  await page.screenshot({ path: `test-results/cmd-${test.info().project.name}.png` })
+  await page.getByRole('button', { name: 'Terminal', exact: true }).click()
+  await expect(page.getByTestId('prompt')).toHaveText('Switch>')
+  await expect(page.getByLabel('Console input')).toBeFocused()
+  await expect(page.getByRole('log')).not.toContainText('Ping')
+  await page.getByRole('button', { name: 'Step Back' }).click()
+  await expect(page.getByLabel('Console', { exact: true })).toHaveCount(0)
+  await page.screenshot({ path: `test-results/bench-${test.info().project.name}.png` })
+})
+
+test('connects laptop via AP1 + WLC1 CAPWAP, manages WLANs in WLC Browser GUI, pings internet, and persists', async ({ page }) => {
+  // Auto-Wire connects PC, Switch, Router, WLC1 (G1 -> Fa0/6), and AP1 (Eth0 -> Fa0/7)
+  await page.getByRole('button', { name: 'Auto-Wire' }).click()
+  await page.getByRole('button', { name: 'Laptop' }).click()
+  await expect(page.getByLabel('Laptop Wi-Fi')).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByLabel('Laptop Wi-Fi')).toContainText('AP1 Joined')
+
+  // Starts Open (no password): connects in one click
+  await page.getByRole('button', { name: 'Connect' }).click()
+  await expect(page.getByLabel('Laptop Wi-Fi')).toContainText('Connected · Lab-WiFi')
+  await expect(page.getByLabel('Laptop Wi-Fi')).toContainText('192.168.1.20')
+  await page.screenshot({ path: `test-results/laptop-wifi-ui-${test.info().project.name}.png` })
+
+  // Open WLC Web Management GUI in Browser tab (https://192.168.1.5)
+  await page.getByRole('button', { name: 'Browser', exact: true }).click()
+  await expect(page.getByLabel('Laptop Browser')).toContainText('Cisco WLC1')
+  await page.getByRole('button', { name: 'Edit' }).click()
+  await page.getByRole('button', { name: 'WPA2', exact: true }).click()
+  await page.getByRole('button', { name: 'Save WLAN' }).click()
+  await expect(page.getByRole('alert')).toContainText('Enter a WPA2-Personal passphrase')
+  await page.getByLabel('WLC WPA2 passphrase').fill('MyLabPass1')
+  await page.screenshot({ path: `test-results/wlc-browser-${test.info().project.name}.png` })
+  await page.getByRole('button', { name: 'Save WLAN' }).click()
+
+  // Switch back to Wi-Fi tab: WPA2 change dropped Open session, now requires key
+  await page.getByRole('button', { name: 'Wi-Fi', exact: true }).click()
+  await page.getByRole('button', { name: 'Connect' }).click()
+  await page.getByLabel('Wi-Fi passphrase').fill('wrong')
+  await page.getByRole('button', { name: 'Join' }).click()
+  await expect(page.getByRole('alert')).toContainText('Incorrect network security key')
+  await page.getByLabel('Wi-Fi passphrase').fill('MyLabPass1')
+  await page.getByRole('button', { name: 'Join' }).click()
+  await expect(page.getByLabel('Laptop Wi-Fi')).toContainText('Connected · Lab-WiFi')
+  await expect(page.getByLabel('Laptop Wi-Fi')).toContainText('192.168.1.20')
+
+  await page.getByRole('button', { name: 'Command Prompt', exact: true }).click()
+  const input = page.getByLabel('Laptop Command Prompt input')
+  await expect(input).toBeFocused({ timeout: 15_000 })
+  await input.fill('ping -n 2 8.8.8.8')
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('log')).toContainText('Reply from 8.8.8.8', { timeout: 10_000 })
+  await page.screenshot({ path: `test-results/laptop-${test.info().project.name}.png` })
+
+  await page.getByRole('button', { name: 'Step Back' }).click()
+  await expect(page.getByLabel('Laptop Command Prompt')).toHaveCount(0)
+  await page.waitForTimeout(1200)
+  await page.screenshot({ path: `test-results/bench-wifi-${test.info().project.name}.png` })
+
+  await page.reload()
+  await page.waitForFunction('window.lab')
+  await page.waitForTimeout(800)
+  await page.getByRole('button', { name: 'Laptop' }).click()
+  await expect(page.getByLabel('Laptop Wi-Fi')).toContainText('Connected · Lab-WiFi', { timeout: 15_000 })
+})
+
+test('plugs a console cable into the laptop USB port and configures the router', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'mouse drag')
+  await settled(page)
+
+  // Starter cable 1 is the RJ45-to-USB console cable: end 0 = USB, end 1 = RJ45 console
+  const usbPlug = await locate(page, { cable: 1, end: 0 })
+  const lapUsb = await locate(page, 'laptop-usb')
+  await page.mouse.move(usbPlug.x, usbPlug.y)
+  await page.mouse.down()
+  await page.mouse.move((usbPlug.x + lapUsb.x) / 2, (usbPlug.y + lapUsb.y) / 2, { steps: 10 })
+  await page.mouse.move(lapUsb.x, lapUsb.y, { steps: 10 })
+  await page.waitForTimeout(500)
+  await page.mouse.up()
+
+  const rjPlug = await locate(page, { cable: 1, end: 1 })
+  const rtrCon = await locate(page, 'rtr-con')
+  await page.mouse.move(rjPlug.x, rjPlug.y)
+  await page.mouse.down()
+  await page.mouse.move((rjPlug.x + rtrCon.x) / 2, (rjPlug.y + rtrCon.y) / 2, { steps: 10 })
+  await page.mouse.move(rtrCon.x, rtrCon.y, { steps: 10 })
+  await page.waitForTimeout(500)
+  await page.mouse.up()
+
+  expect(await page.evaluate('lab.session.lab.links[1].ends')).toEqual(['laptop-usb', 'rtr-con'])
+  await page.screenshot({ path: `test-results/laptop-usb-${test.info().project.name}.png` })
+
+  await page.getByRole('button', { name: 'Laptop' }).click()
+  await expect(page.getByLabel('Laptop Wi-Fi')).toBeVisible({ timeout: 15_000 })
+  await page.getByRole('button', { name: 'Terminal', exact: true }).click()
+  await expect(page.getByTestId('prompt')).toHaveText('Router>')
+  const input = page.getByLabel('Laptop Console input')
+  await expect(input).toBeFocused()
+  for (const c of ['en', 'conf t', 'hostname R-LAP', 'end']) {
+    await input.fill(c)
+    await page.keyboard.press('Enter')
+  }
+  await expect(page.getByTestId('prompt')).toHaveText('R-LAP#')
+})
+
+test('clicks the switch and router to zoom into their ports and steps back', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'mouse click')
+  await settled(page)
+
+  const sw = await locate(page, 'sw-fa0-4')
+  await page.mouse.click(sw.x, sw.y)
+  await expect(page.getByRole('button', { name: 'Step Back' })).toBeVisible()
+  await page.waitForTimeout(750)
+  await page.screenshot({ path: `test-results/zoom-switch-${test.info().project.name}.png` })
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('button', { name: 'Step Back' })).toHaveCount(0)
+  await page.waitForTimeout(750)
+
+  const rtr = await locate(page, 'rtr-gig0-1')
+  await page.mouse.click(rtr.x, rtr.y)
+  await expect(page.getByRole('button', { name: 'Step Back' })).toBeVisible()
+  await page.waitForTimeout(750)
+  await page.screenshot({ path: `test-results/zoom-router-${test.info().project.name}.png` })
+
+  // Dragging while zoomed in must NOT move the device
+  const poseBefore = await page.evaluate('lab.hw.getDevicePose("router")') as { x: number; z: number; rotY: number }
+  const zoomedRtr = await locate(page, { device: 'router' })
+  await page.mouse.move(zoomedRtr.x, zoomedRtr.y)
+  await page.mouse.down()
+  await page.mouse.move(zoomedRtr.x + 120, zoomedRtr.y + 40, { steps: 6 })
+  await page.mouse.up()
+  const poseAfter = await page.evaluate('lab.hw.getDevicePose("router")') as { x: number; z: number; rotY: number }
+  expect(poseAfter).toEqual(poseBefore)
+
+  // Clicking empty background outside the zoomed router exits zoom mode
+  await page.mouse.click(40, 40)
+  await expect(page.getByRole('button', { name: 'Step Back' })).toHaveCount(0)
+  await page.waitForTimeout(750)
+
+  // Click WLC and AP to zoom into their ports too
+  const wlc = await locate(page, 'wlc-g1')
+  await page.mouse.click(wlc.x, wlc.y)
+  await expect(page.getByRole('button', { name: 'Step Back' })).toBeVisible()
+  await page.waitForTimeout(750)
+  await page.screenshot({ path: `test-results/zoom-wlc-${test.info().project.name}.png` })
+  await page.mouse.click(40, 40)
+  await expect(page.getByRole('button', { name: 'Step Back' })).toHaveCount(0)
+  await page.waitForTimeout(750)
+
+  const ap = await locate(page, 'ap-eth0')
+  await page.mouse.click(ap.x, ap.y)
+  await expect(page.getByRole('button', { name: 'Step Back' })).toBeVisible()
+  await page.waitForTimeout(750)
+  await page.screenshot({ path: `test-results/zoom-ap-${test.info().project.name}.png` })
+  await page.mouse.click(40, 40)
+  await expect(page.getByRole('button', { name: 'Step Back' })).toHaveCount(0)
+})
+
+test('drags and rotates a device with attached cables, persists, and resets', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'mouse drag')
+  await page.getByRole('button', { name: 'Auto-Wire' }).click()
+  await settled(page)
+
+  const getPose = () => page.evaluate('lab.hw.getDevicePose("router")') as Promise<{ x: number; z: number; rotY: number }>
+  const before = await getPose()
+  const rtr = await locate(page, { device: 'router' })
+  await page.mouse.move(rtr.x, rtr.y)
+  await page.mouse.down()
+  await page.mouse.move(rtr.x + 120, rtr.y + 45, { steps: 10 })
+  await page.keyboard.press('r')
+  await page.mouse.up()
+
+  const after = await getPose()
+  expect(after.x).toBeGreaterThan(before.x + 1)
+  expect(after.rotY).not.toBeCloseTo(before.rotY, 2)
+  // Auto-wired cable between switch and router stays connected
+  expect(await page.evaluate('lab.session.lab.links[1].ends')).toEqual(['sw-fa0-8', 'rtr-gig0-1'])
+  await settled(page)
+  await page.screenshot({ path: `test-results/moved-devices-${test.info().project.name}.png` })
+
+  // Persists across reload
+  await page.waitForTimeout(1000)
+  await page.reload()
+  await page.waitForFunction('window.lab')
+  await page.waitForTimeout(500)
+  const restored = await getPose()
+  expect(restored.x).toBeCloseTo(after.x, 2)
+  expect(restored.z).toBeCloseTo(after.z, 2)
+  expect(restored.rotY).toBeCloseTo(after.rotY, 2)
+
+  // Reset restores factory position
+  await page.getByRole('button', { name: 'Reset' }).click()
+  const reset = await getPose()
+  expect(reset.x).toBeCloseTo(before.x, 2)
+  expect(reset.z).toBeCloseTo(before.z, 2)
+  expect(reset.rotY).toBeCloseTo(before.rotY, 2)
+})
+
+test('drags a plugged wire by invisible handles along its length without unplugging it', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'mouse drag')
+  await page.getByRole('button', { name: 'Auto-Wire' }).click()
+  await settled(page)
+
+  // Drag the yellow AP1 <-> Switch cable (index 4), which runs across the open right side of the desk
+  const getNode = (node: number) =>
+    page.evaluate(`({ x: lab.cables[4].body.pos[${node * 3}], z: lab.cables[4].body.pos[${node * 3 + 2}] })`) as Promise<{ x: number; z: number }>
+
+  for (const [node, dx, dy] of [[10, -40, 120], [20, 40, 140]] as const) {
+    const before = await getNode(node)
+    const pt = await locate(page, { handle: 4, node })
+    await page.mouse.move(pt.x, pt.y)
+    await page.mouse.down()
+    await page.mouse.move(pt.x + dx, pt.y + dy, { steps: 16 })
+    await page.waitForTimeout(250)
+    await page.mouse.up()
+    await settled(page)
+    const after = await getNode(node)
+    expect(Math.hypot(after.x - before.x, after.z - before.z)).toBeGreaterThan(0.5)
+  }
+
+  // Both ends stayed plugged into AP1 and Switch
+  expect(await page.evaluate('lab.session.lab.links[4].ends')).toEqual(['ap-eth0', 'sw-fa0-7'])
+  await page.screenshot({ path: `test-results/wire-handle-${test.info().project.name}.png` })
+})
+
+test('walks to the physical 3D equipment cabinet, picks devices off shelves, persists, and removes them', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'mouse click')
+  await settled(page)
+
+  // Open the physical 3D Equipment Cabinet view beside the workbench
+  await page.getByRole('button', { name: 'Cabinet' }).click()
+  await expect(page.getByLabel('Equipment Cabinet')).toBeVisible()
+  await page.waitForTimeout(750)
+  await page.screenshot({ path: `test-results/cabinet-3d-${test.info().project.name}.png` })
+
+  // Hover & click the actual 3D Desktop PC on the top-left cabinet shelf
+  const pcBay = await locate(page, { cabinet: 'pc' })
+  await page.mouse.move(pcBay.x, pcBay.y)
+  await expect(page.getByLabel('Hovered equipment')).toContainText('Desktop PC')
+  await page.screenshot({ path: `test-results/cabinet-hover-${test.info().project.name}.png` })
+  await page.mouse.click(pcBay.x, pcBay.y)
+  await expect(page.getByRole('status')).toContainText('Added PC2 (192.168.1.11)')
+
+  // Pick a second physical switch off the middle-left shelf
+  const swBay = await locate(page, { cabinet: 'switch' })
+  await page.mouse.click(swBay.x, swBay.y)
+  await expect(page.getByRole('status')).toContainText('Added Switch2')
+
+  // Step back to inspect PC2 and Switch2 placed on the oak workbench
+  await page.getByRole('button', { name: 'Step Back' }).click()
+  await expect(page.getByLabel('Equipment Cabinet')).toHaveCount(0)
+  await page.waitForTimeout(750)
+  await settled(page)
+  await page.screenshot({ path: `test-results/cabinet-bench-${test.info().project.name}.png` })
+
+  // Click PC2 on the 3D workbench and run hostname in its Command Prompt
+  const pc2 = await locate(page, { device: 'pc-2' })
+  await page.mouse.click(pc2.x, pc2.y)
+  await page.getByRole('button', { name: 'Command Prompt', exact: true }).click()
+  const cmdInput = page.getByLabel('Command Prompt input')
+  await expect(cmdInput).toBeFocused({ timeout: 15_000 })
+  await cmdInput.fill('hostname')
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('log')).toContainText('PC2')
+  await page.getByRole('button', { name: 'Step Back' }).click()
+  await page.waitForTimeout(900)
+
+  // Persist PC2 & Switch2 across page reload
+  await page.reload()
+  await page.waitForFunction('window.lab')
+  await page.waitForTimeout(500)
+  expect(await page.evaluate('Boolean(lab.session.lab.devices["pc-2"])')).toBe(true)
+  expect(await page.evaluate('Boolean(lab.session.lab.devices["switch-2"])')).toBe(true)
+
+  // Open cabinet again and return PC2 & Switch2
+  await page.getByRole('button', { name: 'Cabinet' }).click()
+  await page.waitForTimeout(700)
+  await page.getByLabel('Remove PC2').click()
+  await page.getByLabel('Remove Switch2').click()
+  expect(await page.evaluate('Boolean(lab.session.lab.devices["pc-2"])')).toBe(false)
+  expect(await page.evaluate('Boolean(lab.session.lab.devices["switch-2"])')).toBe(false)
+})
+
+test('right-clicks a device for View Front, View Rear, Open CLI, and red Remove Device', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'mouse right-click')
+  await settled(page)
+
+  // Right-click Router to verify context menu actions & disabled base removal
+  const rtr = await locate(page, { device: 'router' })
+  await page.mouse.click(rtr.x, rtr.y, { button: 'right' })
+  const menu = page.getByRole('menu', { name: 'Device actions' })
+  await expect(menu).toBeVisible()
+  await expect(menu.getByRole('menuitem', { name: /View Front/i })).toBeVisible()
+  await expect(menu.getByRole('menuitem', { name: /View Rear/i })).toBeVisible()
+  await expect(menu.getByRole('menuitem', { name: /Open CLI/i })).toBeVisible()
+  const removeBaseBtn = menu.getByRole('menuitem', { name: /Remove Device/i })
+  await expect(removeBaseBtn).toBeDisabled()
+  await page.screenshot({ path: 'test-results/context-menu-chromium.png' })
+
+  // View Rear glides behind the router
+  await menu.getByRole('menuitem', { name: /View Rear/i }).click()
+  await page.waitForTimeout(700)
+  await expect(page.getByRole('button', { name: 'Step Back (Esc)' })).toBeVisible()
+  expect(await page.evaluate('lab.camera.position.z < -2.2')).toBe(true)
+  await page.screenshot({ path: 'test-results/view-rear-chromium.png' })
+  await page.getByRole('button', { name: 'Step Back (Esc)' }).click()
+  await page.waitForTimeout(700)
+
+  // View Front glides in front of the router
+  const rtrAfter = await locate(page, { device: 'router' })
+  await page.mouse.click(rtrAfter.x, rtrAfter.y, { button: 'right' })
+  await expect(menu).toBeVisible()
+  await menu.getByRole('menuitem', { name: /View Front/i }).click()
+  await page.waitForTimeout(700)
+  expect(await page.evaluate('lab.camera.position.z > -1.0')).toBe(true)
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(700)
+
+  // Right-click Switch -> Open CLI opens Direct CLI modal & mutates Switch config
+  const sw = await locate(page, { device: 'switch' })
+  await page.mouse.click(sw.x, sw.y, { button: 'right' })
+  await expect(menu).toBeVisible()
+  await menu.getByRole('menuitem', { name: /Open CLI/i }).click()
+  const dialog = page.getByRole('dialog', { name: 'Direct CLI' })
+  await expect(dialog).toBeVisible()
+  const cliInput = page.getByLabel('Direct CLI input')
+  for (const cmd of ['enable', 'configure terminal', 'hostname SW-CTX']) {
+    await cliInput.fill(cmd)
+    await page.keyboard.press('Enter')
+  }
+  await expect(page.getByTestId('direct-cli-prompt')).toContainText('SW-CTX(config)#')
+  await dialog.getByRole('button', { name: 'Close' }).click()
+  await expect(dialog).toBeHidden()
+
+  // Spawn PC2 from Cabinet, right-click PC2, and remove it via red Remove Device
+  await page.getByRole('button', { name: 'Cabinet' }).click()
+  await page.waitForTimeout(750)
+  const pcBay = await locate(page, { cabinet: 'pc' })
+  await page.mouse.click(pcBay.x, pcBay.y)
+  await expect(page.getByRole('status')).toContainText('Added PC2')
+  await page.getByRole('button', { name: 'Step Back (Esc)' }).click()
+  await page.waitForTimeout(750)
+  await settled(page)
+  expect(await page.evaluate('Boolean(lab.session.lab.devices["pc-2"])')).toBe(true)
+
+  const pc2 = await locate(page, { device: 'pc-2' })
+  await page.mouse.click(pc2.x, pc2.y, { button: 'right' })
+  await expect(menu).toBeVisible()
+  const removePc2Btn = menu.getByRole('menuitem', { name: /Remove Device/i })
+  await expect(removePc2Btn).toBeEnabled()
+  await removePc2Btn.click()
+  expect(await page.evaluate('Boolean(lab.session.lab.devices["pc-2"])')).toBe(false)
+})
+
+test('moves in first person with WASD and mouse look without moving while typing', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'keyboard WASD')
+  await settled(page)
+
+  const cam = () =>
+    page.evaluate('({ x: lab.camera.position.x, y: lab.camera.position.y, z: lab.camera.position.z, ry: lab.camera.rotation.y })') as Promise<{
+      x: number; y: number; z: number; ry: number
+    }>
+
+  const before = await cam()
+
+  // Walk forward with W at steady eye height
+  await page.keyboard.down('KeyW')
+  await page.waitForTimeout(380)
+  await page.keyboard.up('KeyW')
+  await page.waitForTimeout(350)
+  const afterW = await cam()
+  expect(afterW.z).toBeLessThan(before.z - 1.5)
+  expect(Math.abs(afterW.y - before.y)).toBeLessThan(0.05)
+
+  // Strafe right with D
+  await page.keyboard.down('KeyD')
+  await page.waitForTimeout(320)
+  await page.keyboard.up('KeyD')
+  await page.waitForTimeout(350)
+  const afterD = await cam()
+  expect(afterD.x).toBeGreaterThan(afterW.x + 1.0)
+
+  // Lower eye height with Q
+  await page.keyboard.down('KeyQ')
+  await page.waitForTimeout(280)
+  await page.keyboard.up('KeyQ')
+  await page.waitForTimeout(350)
+  const afterQ = await cam()
+  expect(afterQ.y).toBeLessThan(afterD.y - 0.5)
+
+  // Drag across empty upper space to look around in place
+  await page.mouse.move(640, 90)
+  await page.mouse.down()
+  await page.mouse.move(780, 120, { steps: 10 })
+  await page.mouse.up()
+  const afterLook = await cam()
+  expect(Math.abs(afterLook.ry - afterQ.ry)).toBeGreaterThan(0.15)
+  expect(Math.hypot(afterLook.x - afterQ.x, afterLook.z - afterQ.z)).toBeLessThan(0.05)
+
+  // Bench stops drawing once first-person momentum settles
+  await page.waitForTimeout(500)
+  const framesBefore = (await stats(page)).frames
+  await page.waitForTimeout(1000)
+  expect((await stats(page)).frames - framesBefore).toBeLessThanOrEqual(1)
+
+  // Typing WASD inside Command Prompt must NOT move the camera
+  await page.getByRole('button', { name: 'C:\\ CMD' }).click()
+  await expect(page.getByLabel('Command Prompt input')).toBeFocused({ timeout: 15_000 })
+  const cmdCamBefore = await cam()
+  await page.keyboard.type('wasd')
+  await page.waitForTimeout(250)
+  const cmdCamAfter = await cam()
+  expect(Math.hypot(cmdCamAfter.x - cmdCamBefore.x, cmdCamAfter.z - cmdCamBefore.z)).toBeLessThan(0.05)
+})

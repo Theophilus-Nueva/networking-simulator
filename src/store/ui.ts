@@ -1,0 +1,71 @@
+import { create } from 'zustand'
+import type { CableColor } from '../scene/cable-view'
+
+export interface Rect { left: number; top: number; width: number; height: number; fontSize: number }
+
+/** Program on the PC's screen: serial terminal, command prompt, or WLC web browser. */
+export type PcApp = 'terminal' | 'cmd' | 'browser'
+/** Program on the laptop's screen: Wi-Fi manager, serial terminal, command prompt, or WLC web browser. */
+export type LaptopApp = 'wifi' | 'terminal' | 'cmd' | 'browser'
+export type FocusDevice = string
+export type PortFocusDevice = string
+export interface ContextMenuState {
+  deviceId: string
+  x: number
+  y: number
+}
+
+interface UiState {
+  status: 'loading' | 'ready' | 'unsupported'
+  color: Exclude<CableColor, 'console'>
+  cableCount: number
+  toast: { id: number; text: string } | null
+  /** Active floating device context menu on the workbench. */
+  contextMenu: ContextMenuState | null
+  /** Device ID opened in the direct CLI modal, when launched from context menu. */
+  directCliDevice: string | null
+  /** Camera is at, or heading to, a device screen. */
+  consoleOpen: boolean
+  focusDevice: FocusDevice
+  /** Camera is zoomed into the front ports of a switch, router, WLC, or AP. */
+  zoomedDevice: PortFocusDevice | null
+  /** Equipment cabinet camera view is active. */
+  cabinetOpen: boolean
+  /** Device bay currently hovered on the 3D cabinet shelves. */
+  hoveredCabinetKind: 'pc' | 'laptop' | 'switch' | 'router' | 'wlc' | 'ap' | null
+  /** Bumped whenever devices are added or removed from the workbench. */
+  devicesRev: number
+  app: PcApp
+  laptopApp: LaptopApp
+  /** Where the screen overlay sits, once the camera has arrived. */
+  consoleRect: Rect | null
+  /** Bumped whenever terminal content changes. */
+  terminalRev: number
+  /** Bumped whenever wireless state changes. */
+  wifiRev: number
+  wifiConnected: boolean
+}
+
+export const useUi = create<UiState>(() => ({
+  status: 'loading',
+  color: 'gray',
+  cableCount: 2,
+  toast: null,
+  contextMenu: null,
+  directCliDevice: null,
+  consoleOpen: false,
+  focusDevice: 'pc',
+  zoomedDevice: null,
+  cabinetOpen: false,
+  hoveredCabinetKind: null,
+  devicesRev: 0,
+  app: 'terminal',
+  laptopApp: 'wifi',
+  consoleRect: null,
+  terminalRev: 0,
+  wifiRev: 0,
+  wifiConnected: false,
+}))
+
+let toastId = 0
+export const showToast = (text: string) => useUi.setState({ toast: { id: ++toastId, text } })

@@ -1,0 +1,418 @@
+import { hostInfo, laptopLinkUp, pcLinkUp, pingFromLaptop, pingFromPc, type Echo } from '../network/reach'
+import type { Lab } from '../network/types'
+import {
+  activeLaptopWlan, AP_WIFI_BSSID_PREFIX, connectLaptopWifi, disconnectLaptopWifi, rssiToPercent,
+  scanWifiNetworks, setLaptopRadio,
+} from '../network/wireless'
+import { isValidIPv4 } from './utils'
+
+export type CmdHost = string
+
+const MAX_LINES = 400
+const PROMPT = 'C:\\>'
+const BANNER = ['Microsoft Windows [Version 10.0.19045]', '']
+const PC_COMMANDS = ['cls', 'exit', 'help', 'hostname', 'ipconfig', 'ping', 'tracert', 'ver']
+const LAPTOP_COMMANDS = ['cls', 'exit', 'help', 'hostname', 'ipconfig', 'netsh', 'ping', 'tracert', 'ver']
+const CONSOLE_ONLY = ['enable', 'en', 'configure', 'conf', 'show', 'sh', 'interface']
+
+const HELP_PC = `
+CLS        Clears the screen.
+EXIT       Closes the command prompt.
+HELP       Lists these commands.
+HOSTNAME   Prints the name of this PC.
+IPCONFIG   Displays the IP configuration. Add /all for details.
+PING       Tests a connection. Options: -t (until stopped), -n count.
+TRACERT    Traces the route to an address.
+VER        Displays the Windows version.
+`
+const HELP_LAPTOP = `
+CLS        Clears the screen.
+EXIT       Closes the command prompt.
+HELP       Lists these commands.
+HOSTNAME   Prints the name of this laptop.
+IPCONFIG   Displays the wireless IP configuration. Add /all for details.
+NETSH      Manages Wi-Fi (netsh wlan show networks | interfaces | connect | disconnect).
+PING       Tests a connection. Options: -t (until stopped), -n count.
+TRACERT    Traces the route to an address.
+VER        Displays the Windows version.
+`
+const NETSH_USAGE = `
+Usage:
+  netsh wlan show networks
+  netsh wlan show interfaces
+  netsh wlan connect name=<ssid> [key=<passphrase>]
+  netsh wlan disconnect
+  netsh wlan radio on|off
+`
+const PING_USAGE = `
+Usage: ping [-t] [-n count] target_name
+
+Options:
+    -t             Ping the specified host until stopped.
+                   To stop, type Control-C.
+    -n count       Number of echo requests to send.
+`
+
+// Windows lines its dots up in columns, whatever the label's length.
+const row = (label: string, value: string) =>
+  `   ${label}${Array.from({ length: 34 - label.length }, (_, i) => ((label.length + i) % 2 ? ' ' : '.')).join('')}: ${value}`
+
+/** A Windows-style command prompt for either the desktop PC or wireless laptop. */
+export class CmdSession {
+  readonly lines: string[] = [...BANNER]
+  onTerminal: () => void = () => {}
+  /** Wireless state changed (e.g. via `netsh wlan`). */
+  onNetwork: () => void = () => {}
+  /** The user typed `exit`. */
+  onExit: () => void = () => {}
+
+  private readonly history: string[] = []
+  private historyIndex = 0
+  private timer: ReturnType<typeof setTimeout> | undefined
+  /** Set while a command is still printing. Called on Ctrl+C. */
+  private stop: (() => void) | null = null
+
+  constructor(private readonly lab: Lab, readonly host: CmdHost = 'pc') {}
+
+  private get isLaptop() {
+    return this.lab.devices[this.host]?.kind === 'laptop' || this.host.startsWith('laptop')
+  }
+
+  private get info() {
+    return hostInfo(this.lab, this.host)
+  }
+
+  private linkUp() {
+    return this.isLaptop ? laptopLinkUp(this.lab, this.host) : pcLinkUp(this.lab, this.host)
+  }
+
+  private sendPing(target: string): Echo {
+    return this.isLaptop ? pingFromLaptop(this.lab, target, this.host) : pingFromPc(this.lab, target, this.host)
+  }
+
+  get busy() {
+    return this.stop !== null
+  }
+
+  get prompt() {
+    return this.busy ? '' : PROMPT
+  }
+
+  reset() {
+    clearTimeout(this.timer)
+    this.stop = null
+    this.history.length = this.historyIndex = 0
+    this.lines.splice(0, this.lines.length, ...BANNER)
+  }
+
+  execute(raw: string) {
+    if (this.busy) return
+    this.append(PROMPT + raw)
+    const text = raw.trim()
+    if (text) {
+      if (this.history[this.history.length - 1] !== text) this.history.push(text)
+      this.historyIndex = this.history.length
+      this.run(text.split(/\s+/))
+    }
+    this.onTerminal()
+  }
+
+  private run([name, ...args]: string[]) {
+    const cmd = name.toLowerCase().replace(/\.exe$/, '')
+    switch (cmd) {
+      case 'ping': return this.ping(args)
+      case 'tracert': return this.tracert(args)
+      case 'ipconfig': return this.append(this.ipconfig(args))
+      case 'netsh': return this.append(this.netsh(args))
+      case 'hostname': return this.append(`${this.info.hostname}\n`)
+      case 'ver': return this.append(`\n${BANNER[0]}\n`)
+      case 'help':
+      case '?': return this.append(this.isLaptop ? HELP_LAPTOP : HELP_PC)
+      case 'cls':
+        this.lines.length = 0
+        return
+      case 'exit': return this.onExit()
+    }
+    this.append(`'${name}' is not recognized as an internal or external command,\noperable program or batch file.`)
+    if (CONSOLE_ONLY.includes(cmd)) this.append('(Switch and router commands go in the Terminal tab.)')
+    this.append('')
+  }
+
+  private netsh(args: string[]): string {
+    if (!this.isLaptop) return '\nThere is no wireless interface on the system.\n'
+    if (args[0]?.toLowerCase() !== 'wlan') return NETSH_USAGE
+    const action = args[1]?.toLowerCase()
+    const laptopState = this.lab.wireless.laptops[this.host]
+    if (!laptopState) return '\nThere is no wireless interface on the system.\n'
+    if (action === 'show') {
+      const what = args[2]?.toLowerCase()
+      if (what === 'networks') {
+        const nets = scanWifiNetworks(this.lab, this.host)
+        if (!laptopState.radioOn) return '\nThe wireless interface is powered down. Run "netsh wlan radio on" first.\n'
+        const out = ['', 'Interface name : Wi-Fi', `There ${nets.length === 1 ? 'is 1 network' : `are ${nets.length} networks`} currently visible.`, '']
+        nets.forEach((n, i) => {
+          out.push(
+            `SSID ${i + 1} : ${n.ssid}${n.connected ? ' (Connected)' : ''}`,
+            '    Network type            : Infrastructure',
+            `    Authentication          : ${n.security}`,
+            `    Band                    : ${n.band} (Channel ${n.channel})`,
+            `    Signal                  : ${n.signalPct}% (${n.rssi} dBm)`,
+            `    BSSID                   : ${n.bssid}`,
+            '',
+          )
+        })
+        return out.join('\n')
+      }
+      if (what === 'interfaces') {
+        const wlan = activeLaptopWlan(this.lab, this.host)
+        const rssi = laptopState.rssi ?? -42
+        const out = [
+          '',
+          'There is 1 interface on the system:',
+          '',
+          '    Name                   : Wi-Fi',
+          '    Description            : Intel(R) Wi-Fi 6E AX211 160MHz',
+          `    Physical address       : ${this.info.mac.toLowerCase().replace(/-/g, ':')}`,
+          `    Radio status           : Hardware ${laptopState.radioOn ? 'On' : 'Off'}`,
+          `    State                  : ${wlan ? 'connected' : 'disconnected'}`,
+        ]
+        if (wlan) {
+          const bssid = `${AP_WIFI_BSSID_PREFIX}${wlan.id.toString(16).padStart(2, '0').toLowerCase()}`
+          out.push(
+            `    SSID                   : ${wlan.ssid}`,
+            `    BSSID                  : ${bssid.toLowerCase()}`,
+            '    Radio type             : 802.11ax',
+            `    Authentication         : ${wlan.security}`,
+            `    Channel                : ${wlan.channel} (${wlan.band})`,
+            `    Signal                 : ${rssiToPercent(rssi)}% (${rssi} dBm)`,
+          )
+        }
+        return [...out, ''].join('\n')
+      }
+      return NETSH_USAGE
+    }
+    if (action === 'connect') {
+      let ssid = ''
+      let key = ''
+      for (const tok of args.slice(2)) {
+        const eq = tok.indexOf('=')
+        if (eq !== -1) {
+          const k = tok.slice(0, eq).toLowerCase()
+          const v = tok.slice(eq + 1).replace(/^["']|["']$/g, '')
+          if (k === 'name' || k === 'ssid') ssid = v
+          else if (k === 'key' || k === 'passphrase' || k === 'password') key = v
+        } else if (!ssid) {
+          ssid = tok.replace(/^["']|["']$/g, '')
+        } else if (!key) {
+          key = tok.replace(/^["']|["']$/g, '')
+        }
+      }
+      if (!ssid) return NETSH_USAGE
+      const res = connectLaptopWifi(this.lab, ssid, key, this.host)
+      if (!res.ok) return `\nConnection failed: ${res.error}\n`
+      this.onNetwork()
+      return `\nConnection request was completed successfully for "${ssid}".\n`
+    }
+    if (action === 'disconnect') {
+      disconnectLaptopWifi(this.lab, this.host)
+      this.onNetwork()
+      return '\nDisconnection request was completed successfully for interface "Wi-Fi".\n'
+    }
+    if (action === 'radio' && (args[2]?.toLowerCase() === 'on' || args[2]?.toLowerCase() === 'off')) {
+      const on = args[2].toLowerCase() === 'on'
+      setLaptopRadio(this.lab, on, this.host)
+      this.onNetwork()
+      return `\nWi-Fi radio turned ${on ? 'on' : 'off'}.\n`
+    }
+    return NETSH_USAGE
+  }
+
+  private ipconfig(args: string[]): string {
+    const opt = args[0]?.toLowerCase().replace(/^-/, '/')
+    if (args.length > 1 || (opt && !['/all', '/release', '/renew'].includes(opt))) {
+      return '\nError: unrecognized or incomplete command line.\n\nUsage: ipconfig [/all | /release | /renew]\n'
+    }
+    const isLaptop = this.isLaptop
+    const adapter = isLaptop ? 'Wi-Fi' : 'Ethernet0'
+    const up = this.linkUp()
+    if (opt === '/release' || opt === '/renew') {
+      return up
+        ? `\nWindows IP Configuration\n\nThe operation failed as no adapter is in the state permissible for\nthis operation.\n(This ${isLaptop ? 'laptop' : 'PC'} uses a static address, not DHCP.)\n`
+        : `\nWindows IP Configuration\n\nNo operation can be performed on ${adapter} while it has its media\ndisconnected.\n`
+    }
+    const all = opt === '/all'
+    const hostInfo = this.info
+    const out = ['', 'Windows IP Configuration', '']
+    if (all) out.push(row('Host Name', hostInfo.hostname), row('IP Routing Enabled.', 'No'), '')
+    out.push(isLaptop ? 'Wireless LAN adapter Wi-Fi:' : 'Ethernet adapter Ethernet0:', '')
+    if (!up) out.push(row('Media State', 'Media disconnected'))
+    out.push(row('Connection-specific DNS Suffix', ''))
+    if (all) {
+      out.push(
+        row('Description', isLaptop ? 'Intel(R) Wi-Fi 6E AX211 160MHz' : 'Intel(R) Gigabit Network Connection'),
+        row('Physical Address', hostInfo.mac),
+        row('DHCP Enabled', 'No'),
+      )
+    }
+    if (up) {
+      out.push(row('IPv4 Address', hostInfo.ip), row('Subnet Mask', hostInfo.mask), row('Default Gateway', hostInfo.gateway))
+      if (all) out.push(row('DNS Servers', hostInfo.dns))
+    }
+    return [...out, ''].join('\n')
+  }
+
+  /** Resolves a typed host, or prints the error and returns null. */
+  private resolve(host: string, error: string): string | null {
+    const low = host.toLowerCase()
+    if (low === 'localhost') return '127.0.0.1'
+    for (const h of Object.values(this.lab.hosts)) {
+      if (low === h.hostname.toLowerCase()) return h.ip
+    }
+    for (const [id, wlc] of Object.entries(this.lab.wireless.wlcs)) {
+      if (low === wlc.hostname.toLowerCase() || low === id.toLowerCase()) return wlc.mgmtIp
+    }
+    for (const [id, ap] of Object.entries(this.lab.wireless.aps)) {
+      if (low === ap.name.toLowerCase() || low === id.toLowerCase()) return ap.ip
+    }
+    if (isValidIPv4(host)) return host.split('.').map(Number).join('.')
+    this.append(error)
+    return null
+  }
+
+  private ping(args: string[]) {
+    let count = 4
+    let host = ''
+    for (let i = 0; i < args.length; i++) {
+      const arg = args[i].toLowerCase().replace(/^\//, '-')
+      if (arg === '-t') count = Infinity
+      else if (arg === '-n') {
+        const n = args[++i]
+        if (!n || !/^\d+$/.test(n) || Number(n) < 1) return this.append('Bad value for option -n, valid range is from 1 to 4294967295.\n')
+        count = Number(n)
+      } else if (arg.startsWith('-')) return this.append(`Bad option ${args[i]}.\n${PING_USAGE}`)
+      else if (host) return this.append(`Bad parameter ${args[i]}.\n`)
+      else host = args[i]
+    }
+    if (!host) return this.append(PING_USAGE)
+    const target = this.resolve(host, `Ping request could not find host ${host}. Please check the name and try again.\n`)
+    if (!target) return
+
+    this.append(`\nPinging ${target} with 32 bytes of data:`)
+    let sent = 0
+    let received = 0
+    const times: number[] = []
+    const finish = () => {
+      const lost = sent - received
+      this.append(`\nPing statistics for ${target}:`)
+      this.append(`    Packets: Sent = ${sent}, Received = ${received}, Lost = ${lost} (${sent ? Math.floor((lost / sent) * 100) : 0}% loss),`)
+      if (times.length) {
+        const avg = Math.round(times.reduce((a, b) => a + b) / times.length)
+        this.append('Approximate round trip times in milli-seconds:')
+        this.append(`    Minimum = ${Math.min(...times)}ms, Maximum = ${Math.max(...times)}ms, Average = ${avg}ms`)
+      }
+      this.append('')
+      this.done()
+    }
+    // Each echo is checked when it is sent, so pulling a cable or dropping Wi-Fi mid-ping shows up.
+    const send = () => {
+      const echo = this.sendPing(target)
+      const ms = echo.kind === 'reply' ? vary(echo.ms, sent) : 0
+      sent++
+      if (echo.kind === 'reply') {
+        received++
+        times.push(ms)
+        if (times.length > 1000) times.shift()
+      } else if (echo.kind === 'unreachable') received++ // Windows counts these as received
+      const print = () => {
+        this.append(echoText(echo, ms))
+        if (sent >= count) finish()
+        this.onTerminal()
+      }
+      const late = echo.kind === 'timeout' ? 1500 : echo.kind === 'unreachable' ? 600 : 0
+      const next = () => {
+        print()
+        if (this.busy) this.timer = setTimeout(send, 1000)
+      }
+      if (late) this.timer = setTimeout(next, late)
+      else next()
+    }
+    this.stop = () => {
+      finish()
+      this.append('^C')
+    }
+    this.timer = setTimeout(send, 150)
+  }
+
+  private tracert(args: string[]) {
+    if (args.length !== 1) return this.append('\nUsage: tracert target_name\n')
+    const target = this.resolve(args[0], `Unable to resolve target system name ${args[0]}.\n`)
+    if (!target) return
+    this.append(`\nTracing route to ${target} over a maximum of 30 hops\n`)
+    const echo = this.sendPing(target)
+    const steps = echo.hops.map((ip, i) => hopRow(i + 1, hopTime(i), ip))
+    if (echo.kind === 'failed') steps.push(`${hopRow(1, '', '').slice(0, 3)}  General failure.`)
+    else if (echo.kind === 'unreachable') steps.push(`${String(steps.length + 1).padStart(3)}  ${echo.from}  reports: Destination host unreachable.`)
+    else if (echo.kind === 'timeout') {
+      for (let n = steps.length + 1; n <= 30; n++) steps.push(hopRow(n, '*', 'Request timed out.'))
+    }
+    const finish = () => {
+      this.append('\nTrace complete.\n')
+      this.done()
+    }
+    this.stop = () => {
+      this.append('^C')
+      this.done()
+    }
+    const next = () => {
+      this.append(steps.shift()!)
+      if (steps.length) this.timer = setTimeout(next, 350)
+      else finish()
+      this.onTerminal()
+    }
+    this.timer = setTimeout(next, 350)
+  }
+
+  private done() {
+    clearTimeout(this.timer)
+    this.stop = null
+  }
+
+  /** Ctrl+C: stop the running command, or abandon the typed line. */
+  interrupt(typed: string) {
+    if (this.stop) this.stop()
+    else this.append(`${PROMPT}${typed}^C`)
+    this.onTerminal()
+  }
+
+  complete(value: string): string {
+    const low = value.trim().toLowerCase()
+    const list = this.isLaptop ? LAPTOP_COMMANDS : PC_COMMANDS
+    const hits = low ? list.filter((c) => c.startsWith(low)) : []
+    return hits.length === 1 && !/\s/.test(value) ? `${hits[0]} ` : value
+  }
+
+  historyStep(dir: -1 | 1): string | null {
+    const next = this.historyIndex + dir
+    if (next < 0) return null
+    this.historyIndex = Math.min(next, this.history.length)
+    return this.history[this.historyIndex] ?? ''
+  }
+
+  private append(text: string) {
+    this.lines.push(...text.split('\n'))
+    if (this.lines.length > MAX_LINES) this.lines.splice(0, this.lines.length - MAX_LINES)
+  }
+}
+
+const vary = (ms: number, i: number) => (ms < 2 ? ms : ms + [0, 1, -1, 0, 2][i % 5])
+const hopTime = (i: number) => ['<1 ms', '4 ms', '11 ms'][i] ?? '12 ms'
+const hopRow = (n: number, time: string, text: string) => `${String(n).padStart(3)}${time.padStart(9).repeat(3)}  ${text}`
+
+function echoText(echo: Echo, ms: number): string {
+  switch (echo.kind) {
+    case 'reply': return `Reply from ${echo.from}: bytes=32 time${ms < 1 ? '<1' : `=${ms}`}ms TTL=${echo.ttl}`
+    case 'unreachable': return `Reply from ${echo.from}: Destination host unreachable.`
+    case 'timeout': return 'Request timed out.'
+    case 'failed': return 'PING: transmit failed. General failure.'
+  }
+}

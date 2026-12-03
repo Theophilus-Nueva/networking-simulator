@@ -1,0 +1,12 @@
+export const NODES = 32
+export const CABLE_LENGTH = 21.6
+export const SEGMENT_LEN = CABLE_LENGTH / (NODES - 1)
+export const CABLE_RADIUS = 0.044
+export const PLUG_RADIUS = 0.092
+export const GRAVITY = -18.5
+export const CONSTRAINT_ITERS = 14
+export const FIXED_DT = 1 / 120
+export const MAX_STEPS_PER_FRAME = 6
+export const MAX_CABLES = 8
+export const DESK_WIDTH = 38
+export const DESK_DEPTH = 15

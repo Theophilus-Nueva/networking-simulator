@@ -1,0 +1,4081 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Interactive 3D Network Lab Simulator</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #f2f4f7;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    .font-mono-tech {
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+    #canvas-container canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    .glass-light {
+      background: rgba(255, 255, 255, 0.84);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(15, 23, 42, 0.08);
+      box-shadow: 0 10px 30px rgba(15, 23, 42, 0.09);
+    }
+    #console-screen {
+      user-select: text;
+      -webkit-user-select: text;
+      scrollbar-width: thin;
+      scrollbar-color: #27272a #000000;
+    }
+    #console-screen::-webkit-scrollbar {
+      width: 5px;
+    }
+    #console-screen::-webkit-scrollbar-track {
+      background: #000000;
+    }
+    #console-screen::-webkit-scrollbar-thumb {
+      background: #27272a;
+    }
+    @keyframes term-box-blink {
+      0%, 49% {
+        background-color: #e4e4e7;
+        color: #000000;
+      }
+      50%, 100% {
+        background-color: transparent;
+        color: #e4e4e7;
+      }
+    }
+    .term-cursor {
+      display: inline-block;
+      min-width: 0.6em;
+      background-color: #e4e4e7;
+      color: #000000;
+      animation: term-box-blink 1.05s step-end infinite;
+    }
+  </style>
+</head>
+<body>
+  <!-- 3D WebGL Canvas Container -->
+  <div id="canvas-container"></div>
+
+  <!-- Subtle Bottom-Center Cable & Lab Toolbar -->
+  <div id="bottom-toolbar" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-20 transition-all duration-200 max-w-[96vw]">
+    <div class="glass-light rounded-2xl px-3 py-2 flex flex-wrap items-center justify-center gap-2 sm:gap-2.5">
+      <!-- Cat6 Color Swatches -->
+      <div class="flex items-center gap-1.5 pr-1 border-r border-slate-200/80">
+        <button data-color="gray" title="Dark Gray Cat6" class="color-swatch w-5 h-5 rounded-full bg-slate-800 ring-2 ring-offset-2 ring-slate-900 transition cursor-pointer"></button>
+        <button data-color="blue" title="Blue Cat6" class="color-swatch w-5 h-5 rounded-full bg-blue-600 ring-1 ring-slate-300 hover:scale-110 transition cursor-pointer"></button>
+        <button data-color="yellow" title="Yellow Cat6" class="color-swatch w-5 h-5 rounded-full bg-amber-400 ring-1 ring-slate-300 hover:scale-110 transition cursor-pointer"></button>
+        <button data-color="red" title="Red Cat6" class="color-swatch w-5 h-5 rounded-full bg-rose-500 ring-1 ring-slate-300 hover:scale-110 transition cursor-pointer"></button>
+      </div>
+
+      <!-- Cable Actions -->
+      <div class="flex items-center gap-1.5">
+        <button id="btn-add-cable" class="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 active:scale-95 text-xs font-medium text-white shadow-sm transition cursor-pointer">
+          + Add Cable
+        </button>
+        <button id="btn-add-console" title="Spawn a sky-blue RJ45-to-USB Console Cable" class="px-3 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-600 active:scale-95 text-xs font-medium text-white shadow-sm transition cursor-pointer">
+          + Console Cable
+        </button>
+        <span id="cable-counter" class="font-mono-tech text-[10px] text-slate-500 hidden sm:inline">2 / 8</span>
+      </div>
+
+      <div class="h-5 w-px bg-slate-200/80 hidden sm:block"></div>
+
+      <!-- Utility Actions -->
+      <div class="flex items-center gap-1.5">
+        <button id="btn-open-console" class="px-2.5 py-1.5 rounded-xl bg-white hover:bg-slate-100 active:scale-95 text-xs font-mono-tech font-medium text-slate-800 border border-slate-200 shadow-sm transition cursor-pointer">
+          &gt;_ Console
+        </button>
+        <button id="btn-autowire" class="px-2.5 py-1.5 rounded-xl bg-white hover:bg-slate-100 active:scale-95 text-xs font-medium text-slate-700 border border-slate-200 shadow-sm transition cursor-pointer">
+          Auto-Wire
+        </button>
+        <button id="btn-reset" class="px-2.5 py-1.5 rounded-xl bg-white hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 active:scale-95 text-xs font-medium text-slate-600 border border-slate-200 shadow-sm transition cursor-pointer">
+          Reset
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Step Back Button (Shown when zoomed into Monitor Console View) -->
+  <button id="btn-step-back" class="fixed top-4 right-4 z-40 hidden px-3.5 py-2 rounded-xl glass-light text-xs font-medium text-slate-800 hover:bg-white active:scale-95 transition cursor-pointer">
+    Step Back (Esc)
+  </button>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed top-4 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 -translate-y-2 transition-all duration-200">
+    <div id="toast-text" class="px-3.5 py-1.5 rounded-xl bg-slate-900/90 text-white text-xs font-medium shadow-lg"></div>
+  </div>
+
+  <!-- Interactive Plain PC Serial Console Terminal (Projected directly inside the 3D Monitor Screen) -->
+  <div id="console-modal" class="fixed z-30 hidden opacity-0 transition-opacity duration-150 bg-black overflow-hidden">
+    <!-- Top-to-Bottom Raw Terminal Viewport -->
+    <div id="console-screen" class="w-full h-full overflow-y-auto p-3 font-mono-tech text-[12px] leading-[1.4] text-zinc-200 bg-black cursor-text">
+      <pre id="console-output" class="whitespace-pre-wrap break-words m-0 p-0"></pre>
+      <div id="console-active-line" class="whitespace-pre-wrap break-words m-0 p-0"><span id="console-prompt"></span><span id="console-typed-before"></span><span id="console-cursor" class="term-cursor">&nbsp;</span><span id="console-typed-after"></span></div>
+    </div>
+    <!-- Hidden Input Sink for Keyboard, Mobile & Caret Capture -->
+    <form id="console-form" class="fixed -top-24 -left-24 w-px h-px opacity-0 overflow-hidden" autocomplete="off">
+      <input
+        id="console-input"
+        type="text"
+        spellcheck="false"
+        autocomplete="off"
+        autocorrect="off"
+        autocapitalize="off"
+      />
+    </form>
+  </div>
+
+  <!-- Three.js r128 + OrbitControls -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+  <script>
+    // =========================================================================
+    // CONSTANTS & GLOBAL STATE
+    // =========================================================================
+    const VERLET_NODES = 32;
+    const CABLE_LENGTH = 10.6;
+    const SEGMENT_LEN = CABLE_LENGTH / (VERLET_NODES - 1);
+    const CABLE_RADIUS = 0.044;
+    const PLUG_RADIUS = 0.092;
+    const GRAVITY = -18.5;
+    const CONSTRAINT_ITERS = 14;
+    const POV_SNAP_RADIUS_MOUSE = 46; // Screen-space pixels from cursor to port in user's POV
+    const POV_SNAP_RADIUS_TOUCH = 60;
+    const FIXED_DT = 1 / 120;
+    const MAX_CABLES = 8;
+
+    const CABLE_COLORS = {
+      gray:    { name: 'Dark Gray', hex: 0x23272e, bootHex: 0x16191e, cableType: 'ethernet' },
+      blue:    { name: 'Blue',      hex: 0x2563eb, bootHex: 0x1d4ed8, cableType: 'ethernet' },
+      yellow:  { name: 'Yellow',    hex: 0xeab308, bootHex: 0xca8a04, cableType: 'ethernet' },
+      red:     { name: 'Red',       hex: 0xe11d48, bootHex: 0xbe123c, cableType: 'ethernet' },
+      console: { name: 'Console',   hex: 0x56a8ec, bootHex: 0x4596db, cableType: 'console'  },
+    };
+
+    let scene, camera, renderer, controls, clock;
+    let selectedColorKey = 'gray';
+    let physicsAccumulator = 0;
+
+    const ports = [];
+    const cables = [];
+    const plugHitMeshes = [];
+    const deviceColliders = []; // Oriented Bounding Boxes (OBBs) for realistic wire collisions
+    const pcInteractMeshes = []; // Meshes that focus the PC monitor when clicked
+
+    let monitorScreenMesh = null;
+    let monitorCanvas = null;
+    let monitorCtx = null;
+    let monitorTexture = null;
+    let monitorDirty = true;
+
+    // Network Live Status
+    const networkState = {
+      pcConnected: false,
+      pcToSwitch: false,
+      switchToRouter: false,
+      pcToRouter: false,
+      vlanIsolated: false,
+      activeVlan: 1,
+      consoleConnectedDevice: null,
+      links: [],
+    };
+
+    // Console Terminal State
+    const consoleLinesBuffer = [];
+    const MAX_CONSOLE_LINES = 400;
+
+    const consoleState = {
+      isOpen: false,
+      connectedDevice: null,
+      mode: 'user', // 'user' | 'priv' | 'config' | 'if' | 'if-range' | 'vlan' | 'line' | 'dhcp'
+      selectedIfs: [],
+      selectedVlan: null,
+      selectedLine: null,
+      selectedDhcpPool: null,
+      awaitingPassword: null, // null | 'console' | 'enable'
+      awaitingConfirm: null,  // null | 'reload' | 'erase' | 'copy'
+      authenticatedConsole: false,
+      history: [],
+      historyIndex: -1,
+    };
+
+    // Smooth Camera Focus State (Monitor Console View)
+    const cameraTransition = {
+      active: false,
+      progress: 0,
+      duration: 0.55,
+      startPos: new THREE.Vector3(),
+      endPos: new THREE.Vector3(),
+      startTarget: new THREE.Vector3(),
+      endTarget: new THREE.Vector3(),
+      onComplete: null,
+    };
+    const savedCameraState = {
+      pos: new THREE.Vector3(-0.15, 7.6, 11.6),
+      target: new THREE.Vector3(-0.15, 1.1, 0.0),
+      hasSaved: false,
+    };
+
+    // Drag & Pointer State
+    const raycaster = new THREE.Raycaster();
+    const pointerNDC = new THREE.Vector2();
+    const dragPlane = new THREE.Plane();
+    const deskDragPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.62);
+    const dragTargetPos = new THREE.Vector3();
+    let activeDrag = null; // { cable, endIndex, hoveredPort, pointerId, pointerType }
+    let pcClickStart = null;
+    let toastTimeout = null;
+
+    // Scratch vectors (reused in hot loops to prevent GC stalls)
+    const _vA = new THREE.Vector3();
+    const _vB = new THREE.Vector3();
+    const _vC = new THREE.Vector3();
+    const _vD = new THREE.Vector3();
+    const _vE = new THREE.Vector3();
+    const _vF = new THREE.Vector3();
+    const _m4 = new THREE.Matrix4();
+    const _qA = new THREE.Quaternion();
+
+    // =========================================================================
+    // CISCO IOS DEVICE CONFIGURATIONS (RUNNING & STARTUP NVRAM)
+    // =========================================================================
+    function createInitialDeviceConfigs() {
+      const swPorts = {};
+      for (let i = 1; i <= 8; i++) {
+        swPorts[`Fa0/${i}`] = {
+          name: `Fa0/${i}`,
+          fullName: `FastEthernet0/${i}`,
+          mac: `0001.64A2.000${i}`,
+          adminUp: true,
+          description: '',
+          mode: 'access', // 'access' | 'trunk'
+          vlan: 1,
+          nativeVlan: 1,
+          allowedVlans: '1-4094',
+          duplex: 'auto',
+          speed: 'auto',
+          portSecurity: {
+            enabled: false,
+            maximum: 1,
+            violation: 'shutdown',
+            sticky: false,
+            macAddresses: [],
+          },
+          ip: 'unassigned',
+          mask: '',
+        };
+      }
+
+      const rtrPorts = {
+        'Gig0/0': { name: 'Gig0/0', fullName: 'GigabitEthernet0/0', mac: '0002.B9C4.1000', adminUp: true,  description: 'WAN Uplink', ip: '203.0.113.2',  mask: '255.255.255.252', duplex: 'auto', speed: 'auto', aclIn: '', aclOut: '' },
+        'Gig0/1': { name: 'Gig0/1', fullName: 'GigabitEthernet0/1', mac: '0002.B9C4.1001', adminUp: true,  description: 'LAN Gateway', ip: '192.168.1.1',  mask: '255.255.255.0',   duplex: 'auto', speed: 'auto', aclIn: '', aclOut: '' },
+        'Gig0/2': { name: 'Gig0/2', fullName: 'GigabitEthernet0/2', mac: '0002.B9C4.1002', adminUp: false, description: '',            ip: 'unassigned',   mask: '',                duplex: 'auto', speed: 'auto', aclIn: '', aclOut: '' },
+        'Gig0/3': { name: 'Gig0/3', fullName: 'GigabitEthernet0/3', mac: '0002.B9C4.1003', adminUp: false, description: '',            ip: 'unassigned',   mask: '',                duplex: 'auto', speed: 'auto', aclIn: '', aclOut: '' },
+      };
+
+      const base = {
+        switch: {
+          type: 'switch',
+          model: 'WS-C2960-8TT-L',
+          iosVersion: '15.0(2)SE4',
+          iosImage: 'c2960-lanbasek9-mz.150-2.SE4.bin',
+          serial: 'FOC1928Z04L',
+          baseMac: '0001.64A2.0000',
+          hostname: 'Switch',
+          bootTime: Date.now() - 420000,
+          enableSecret: '',
+          enablePassword: '',
+          servicePasswordEncryption: false,
+          ipDomainLookup: true,
+          bannerMotd: '',
+          defaultGateway: '',
+          vlans: {
+            1:    { name: 'default',          status: 'active' },
+            1002: { name: 'fddi-default',     status: 'act/unsup' },
+            1003: { name: 'token-ring-default', status: 'act/unsup' },
+            1004: { name: 'fddinet-default',  status: 'act/unsup' },
+            1005: { name: 'trnet-default',    status: 'act/unsup' },
+          },
+          svis: {
+            1: { name: 'Vlan1', adminUp: false, ip: 'unassigned', mask: '', description: '' },
+          },
+          ports: swPorts,
+          lines: {
+            'console 0': { password: '', login: false, loggingSync: false, execTimeout: '10 0', transportInput: 'all' },
+            'vty 0 15':  { password: '', login: false, loggingSync: false, execTimeout: '10 0', transportInput: 'all' },
+          },
+          acls: {},
+          startupConfig: null,
+        },
+        router: {
+          type: 'router',
+          model: 'CISCO2911/K9',
+          iosVersion: '15.1(4)M4',
+          iosImage: 'c2900-universalk9-mz.SPA.151-4.M4.bin',
+          serial: 'FTX1734A9K2',
+          baseMac: '0002.B9C4.1000',
+          hostname: 'Router',
+          bootTime: Date.now() - 680000,
+          enableSecret: '',
+          enablePassword: '',
+          servicePasswordEncryption: false,
+          ipDomainLookup: true,
+          bannerMotd: '',
+          ports: rtrPorts,
+          staticRoutes: [
+            { dest: '0.0.0.0', mask: '0.0.0.0', nextHop: '203.0.113.1' },
+          ],
+          dhcpExcluded: [],
+          dhcpPools: {},
+          acls: {},
+          lines: {
+            'console 0': { password: '', login: false, loggingSync: false, execTimeout: '10 0', transportInput: 'all' },
+            'vty 0 4':   { password: '', login: false, loggingSync: false, execTimeout: '10 0', transportInput: 'all' },
+          },
+          startupConfig: null,
+        },
+      };
+      return base;
+    }
+
+    let deviceConfigs = createInitialDeviceConfigs();
+
+    // =========================================================================
+    // TOAST HELPER (NO alert/confirm)
+    // =========================================================================
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      const txt = document.getElementById('toast-text');
+      if (!el || !txt) return;
+      txt.textContent = msg;
+      el.classList.remove('opacity-0', '-translate-y-2');
+      el.classList.add('opacity-100', 'translate-y-0');
+      clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => {
+        el.classList.remove('opacity-100', 'translate-y-0');
+        el.classList.add('opacity-0', '-translate-y-2');
+      }, 2200);
+    }
+
+    // =========================================================================
+    // PROCEDURAL TEXTURES (LIGHT OAK WOOD & TINY PORT LABELS)
+    // =========================================================================
+    function createOakWoodTexture() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 1024;
+      canvas.height = 1024;
+      const ctx = canvas.getContext('2d');
+
+      // Warm light oak base
+      ctx.fillStyle = '#dec29b';
+      ctx.fillRect(0, 0, 1024, 1024);
+
+      const plankCount = 8;
+      const plankH = 1024 / plankCount;
+      const tones = ['#e4caa6', '#d8ba91', '#e0c49c', '#d5b68a', '#e6cea9', '#dcbf97', '#e2c7a0', '#d9bc92'];
+
+      for (let p = 0; p < plankCount; p++) {
+        const y0 = p * plankH;
+        ctx.fillStyle = tones[p % tones.length];
+        ctx.fillRect(0, y0, 1024, plankH);
+
+        // Subtle longitudinal wood grain fibers
+        for (let g = 0; g < 65; g++) {
+          const gy = y0 + (g / 65) * plankH + (Math.sin(p * 3.1 + g) * 2.2);
+          ctx.strokeStyle = g % 3 === 0 ? 'rgba(138, 98, 56, 0.09)' : 'rgba(255, 248, 235, 0.14)';
+          ctx.lineWidth = 0.8 + (g % 3) * 0.7;
+          ctx.beginPath();
+          ctx.moveTo(0, gy);
+          for (let x = 0; x <= 1024; x += 64) {
+            const wave = Math.sin(x * 0.008 + p * 1.9 + g * 0.25) * 2.6;
+            ctx.lineTo(x, gy + wave);
+          }
+          ctx.stroke();
+        }
+
+        // Occasional subtle oak knot
+        if (p === 1 || p === 5) {
+          const kx = p === 1 ? 310 : 740;
+          const ky = y0 + plankH * 0.52;
+          const grad = ctx.createRadialGradient(kx, ky, 2, kx, ky, 24);
+          grad.addColorStop(0, 'rgba(122, 84, 44, 0.28)');
+          grad.addColorStop(0.6, 'rgba(148, 106, 62, 0.12)');
+          grad.addColorStop(1, 'rgba(148, 106, 62, 0)');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.ellipse(kx, ky, 28, 10, 0.05, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Plank seam
+        ctx.fillStyle = 'rgba(115, 82, 48, 0.22)';
+        ctx.fillRect(0, y0, 1024, 1.8);
+        ctx.fillStyle = 'rgba(255, 248, 236, 0.28)';
+        ctx.fillRect(0, y0 + 1.8, 1024, 1.2);
+      }
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(2.2, 1.5);
+      tex.anisotropy = 8;
+      return tex;
+    }
+
+    function createPortLabelSprite(text, isBlue = false) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 160;
+      canvas.height = 56;
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.font = '600 28px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = isBlue ? '#0284c7' : '#475569';
+      ctx.fillText(text, 80, 28);
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.anisotropy = 4;
+      const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false });
+      const geo = new THREE.PlaneGeometry(0.32, 0.11);
+      return new THREE.Mesh(geo, mat);
+    }
+
+    // =========================================================================
+    // ORIENTED BOUNDING BOX (OBB) COLLIDER REGISTRATION
+    // =========================================================================
+    function addDeviceOBB(mesh, margin = 0.03) {
+      mesh.updateWorldMatrix(true, false);
+      mesh.geometry.computeBoundingBox();
+      const bb = mesh.geometry.boundingBox;
+      const localCenter = new THREE.Vector3();
+      const halfExtents = new THREE.Vector3();
+      bb.getCenter(localCenter);
+      bb.getSize(halfExtents).multiplyScalar(0.5);
+
+      const worldScale = new THREE.Vector3();
+      const worldQuat = new THREE.Quaternion();
+      const worldPos = new THREE.Vector3();
+      mesh.matrixWorld.decompose(worldPos, worldQuat, worldScale);
+
+      halfExtents.multiply(worldScale);
+      halfExtents.addScalar(margin);
+
+      const center = localCenter.clone().applyMatrix4(mesh.matrixWorld);
+      const invQuat = worldQuat.clone().invert();
+
+      deviceColliders.push({ center, halfExtents, quat: worldQuat, invQuat });
+    }
+
+    // =========================================================================
+    // RJ45, CONSOLE & USB PORT BUILDER
+    // =========================================================================
+    function createPort({
+      id,
+      deviceId,
+      deviceName,
+      portName,
+      portType = 'ethernet', // 'ethernet' | 'console' | 'usb-console'
+      parent,
+      localPos,
+      localNormal = new THREE.Vector3(0, 0, 1),
+      showLabel = true,
+    }) {
+      const portGroup = new THREE.Group();
+      portGroup.position.copy(localPos);
+
+      // Align port +Z along localNormal
+      const q = new THREE.Quaternion().setFromUnitVectors(
+        new THREE.Vector3(0, 0, 1),
+        localNormal.clone().normalize()
+      );
+      portGroup.quaternion.copy(q);
+
+      const isConsole = portType === 'console';
+      const isUsbConsole = portType === 'usb-console';
+
+      const recessMat = new THREE.MeshStandardMaterial({
+        color: 0x0f172a,
+        roughness: 0.9,
+        metalness: 0.1,
+      });
+
+      if (isUsbConsole) {
+        // Metallic brushed-silver USB Type-A receptacle bezel
+        const usbShellMat = new THREE.MeshStandardMaterial({
+          color: 0xf1f5f9,
+          roughness: 0.26,
+          metalness: 0.30,
+          emissive: 0x2b3340,
+          emissiveIntensity: 0.20,
+        });
+        const shell = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.145, 0.08), usbShellMat);
+        portGroup.add(shell);
+
+        // Dark USB interior slot
+        const slot = new THREE.Mesh(new THREE.BoxGeometry(0.245, 0.095, 0.086), recessMat);
+        slot.position.z = 0.008;
+        portGroup.add(slot);
+
+        // Sky-blue USB serial tongue wafer inside slot
+        const tongueMat = new THREE.MeshStandardMaterial({
+          color: 0x0284c7,
+          roughness: 0.35,
+          metalness: 0.1,
+        });
+        const tongue = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.028, 0.072), tongueMat);
+        tongue.position.set(0, 0.02, 0.018);
+        portGroup.add(tongue);
+      } else {
+        // Outer metallic/painted RJ45 bezel
+        const collarMat = new THREE.MeshStandardMaterial({
+          color: isConsole ? 0x38bdf8 : 0xcbd5e1,
+          roughness: 0.35,
+          metalness: isConsole ? 0.15 : 0.45,
+        });
+        const collar = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.23, 0.08), collarMat);
+        portGroup.add(collar);
+
+        // Dark inner RJ45 socket recess
+        const recess = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.16, 0.085), recessMat);
+        recess.position.z = 0.008;
+        portGroup.add(recess);
+
+        // Tiny gold contact pins inside recess
+        const pinMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.3, metalness: 0.85 });
+        for (let i = -3; i <= 3; i++) {
+          const pin = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.04, 0.03), pinMat);
+          pin.position.set(i * 0.022, -0.04, 0.032);
+          portGroup.add(pin);
+        }
+      }
+
+      // Status LED above socket
+      const ledMat = new THREE.MeshStandardMaterial({
+        color: 0x94a3b8,
+        emissive: 0x000000,
+        emissiveIntensity: 1.4,
+        roughness: 0.25,
+      });
+      const ledMesh = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.032, 0.03), ledMat);
+      ledMesh.position.set(0, isUsbConsole ? 0.115 : 0.145, 0.035);
+      portGroup.add(ledMesh);
+
+      // Magnetic snap highlight ring (visible while dragging matching plug type)
+      const ringGeo = new THREE.RingGeometry(0.15, 0.205, 24);
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: (isConsole || isUsbConsole) ? 0x0284c7 : 0x10b981,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+      });
+      const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+      ringMesh.position.z = 0.056;
+      portGroup.add(ringMesh);
+
+      // Tiny clean port identifier below port
+      if (showLabel) {
+        const labelMesh = createPortLabelSprite(portName, isConsole || isUsbConsole);
+        labelMesh.position.set(0, isUsbConsole ? -0.145 : -0.175, 0.046);
+        portGroup.add(labelMesh);
+      }
+
+      parent.add(portGroup);
+      parent.updateWorldMatrix(true, true);
+
+      const worldPos = new THREE.Vector3(0, 0, 0.08).applyMatrix4(portGroup.matrixWorld);
+      const worldNormal = new THREE.Vector3(0, 0, 1)
+        .applyQuaternion(portGroup.getWorldQuaternion(new THREE.Quaternion()))
+        .normalize();
+
+      const portObj = {
+        id,
+        deviceId,
+        deviceName,
+        portName,
+        portType,
+        group: portGroup,
+        worldPos,
+        worldNormal,
+        ledMat,
+        ringMat,
+        ringMesh,
+        occupiedBy: null, // { cable, endIndex }
+      };
+      ports.push(portObj);
+      return portObj;
+    }
+
+    // =========================================================================
+    // SCENE, STUDIO LIGHTING & LIGHT OAK WORKBENCH
+    // =========================================================================
+    function buildWorkbenchAndRoom() {
+      // Soft matte studio backdrop wall & floor plane
+      const floorGeo = new THREE.PlaneGeometry(80, 80);
+      const floorMat = new THREE.MeshStandardMaterial({ color: 0xeef1f5, roughness: 0.95, metalness: 0.0 });
+      const floor = new THREE.Mesh(floorGeo, floorMat);
+      floor.rotation.x = -Math.PI / 2;
+      floor.position.y = -0.36;
+      floor.receiveShadow = true;
+      scene.add(floor);
+
+      // Light Oak Wooden Workbench Slab (top sits cleanly at y = 0)
+      const oakTex = createOakWoodTexture();
+      const topMat = new THREE.MeshStandardMaterial({
+        map: oakTex,
+        roughness: 0.62,
+        metalness: 0.02,
+      });
+      const edgeMat = new THREE.MeshStandardMaterial({
+        color: 0xc9a87c,
+        roughness: 0.68,
+        metalness: 0.02,
+      });
+
+      const deskGeo = new THREE.BoxGeometry(19.2, 0.34, 11.2);
+      const deskMesh = new THREE.Mesh(deskGeo, [edgeMat, edgeMat, topMat, edgeMat, edgeMat, edgeMat]);
+      deskMesh.position.set(0, -0.17, 0);
+      deskMesh.receiveShadow = true;
+      deskMesh.castShadow = true;
+      scene.add(deskMesh);
+
+      // Subtle warm chamfered under-trim
+      const trimGeo = new THREE.BoxGeometry(19.34, 0.05, 11.34);
+      const trimMat = new THREE.MeshStandardMaterial({ color: 0xbfa074, roughness: 0.72 });
+      const trimMesh = new THREE.Mesh(trimGeo, trimMat);
+      trimMesh.position.set(0, -0.32, 0);
+      scene.add(trimMesh);
+    }
+
+    // =========================================================================
+    // 3D HARDWARE BUILDERS (UNLABELLED MATTE WHITE & BRUSHED SILVER)
+    // =========================================================================
+    function buildSwitch() {
+      const swGroup = new THREE.Group();
+      swGroup.position.set(0.25, 0, -2.45);
+      scene.add(swGroup);
+
+      const whiteChassisMat = new THREE.MeshStandardMaterial({ color: 0xf4f6f9, roughness: 0.38, metalness: 0.08 });
+      const silverFaceMat   = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.32, metalness: 0.38 });
+      const ventMat         = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.7, metalness: 0.2 });
+
+      // Main 1U switch chassis
+      const body = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.76, 2.3), whiteChassisMat);
+      body.position.set(0, 0.42, 0);
+      body.castShadow = true;
+      body.receiveShadow = true;
+      swGroup.add(body);
+
+      // Brushed silver front faceplate
+      const faceplate = new THREE.Mesh(new THREE.BoxGeometry(4.74, 0.7, 0.06), silverFaceMat);
+      faceplate.position.set(0, 0.42, 1.15);
+      faceplate.receiveShadow = true;
+      swGroup.add(faceplate);
+
+      // Rubber feet
+      const footMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.9 });
+      [[-2.1, -0.9], [2.1, -0.9], [-2.1, 0.9], [2.1, 0.9]].forEach(([fx, fz]) => {
+        const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.05, 12), footMat);
+        foot.position.set(fx, 0.025, fz);
+        swGroup.add(foot);
+      });
+
+      // Side ventilation slots
+      for (let i = 0; i < 6; i++) {
+        const ventL = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.32, 0.12), ventMat);
+        ventL.position.set(-2.405, 0.42, -0.65 + i * 0.26);
+        swGroup.add(ventL);
+        const ventR = ventL.clone();
+        ventR.position.x = 2.405;
+        swGroup.add(ventR);
+      }
+
+      // Power & System status LEDs on left
+      const pwrLed = new THREE.Mesh(
+        new THREE.SphereGeometry(0.035, 10, 10),
+        new THREE.MeshStandardMaterial({ color: 0x10b981, emissive: 0x10b981, emissiveIntensity: 1.6 })
+      );
+      pwrLed.position.set(-2.12, 0.56, 1.185);
+      swGroup.add(pwrLed);
+
+      const sysLed = new THREE.Mesh(
+        new THREE.SphereGeometry(0.035, 10, 10),
+        new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 1.2 })
+      );
+      sysLed.position.set(-2.12, 0.40, 1.185);
+      swGroup.add(sysLed);
+
+      // 8 FastEthernet Ports (Fa0/1 - Fa0/8)
+      for (let i = 0; i < 8; i++) {
+        const px = -1.55 + i * 0.42;
+        createPort({
+          id: `sw-fa0-${i + 1}`,
+          deviceId: 'switch',
+          deviceName: 'Switch',
+          portName: `Fa0/${i + 1}`,
+          portType: 'ethernet',
+          parent: swGroup,
+          localPos: new THREE.Vector3(px, 0.43, 1.18),
+        });
+      }
+
+      // Dedicated Sky-Blue Console Port (CON) on right side
+      createPort({
+        id: 'sw-con',
+        deviceId: 'switch',
+        deviceName: 'Switch',
+        portName: 'CON',
+        portType: 'console',
+        parent: swGroup,
+        localPos: new THREE.Vector3(2.02, 0.43, 1.18),
+      });
+
+      addDeviceOBB(body, 0.04);
+    }
+
+    function buildRouter() {
+      const rtrGroup = new THREE.Group();
+      rtrGroup.position.set(4.85, 0, -1.65);
+      rtrGroup.rotation.y = -0.28;
+      scene.add(rtrGroup);
+
+      const whiteChassisMat = new THREE.MeshStandardMaterial({ color: 0xf4f6f9, roughness: 0.36, metalness: 0.08 });
+      const silverFaceMat   = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.32, metalness: 0.38 });
+      const accentMat       = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.4, metalness: 0.3 });
+
+      // Main router chassis
+      const body = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.86, 2.2), whiteChassisMat);
+      body.position.set(0, 0.47, 0);
+      body.castShadow = true;
+      body.receiveShadow = true;
+      rtrGroup.add(body);
+
+      // Silver front faceplate
+      const faceplate = new THREE.Mesh(new THREE.BoxGeometry(3.14, 0.8, 0.06), silverFaceMat);
+      faceplate.position.set(0, 0.47, 1.10);
+      rtrGroup.add(faceplate);
+
+      // Subtle top recessed bevel
+      const topAccent = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.04, 1.8), accentMat);
+      topAccent.position.set(0, 0.91, 0);
+      rtrGroup.add(topAccent);
+
+      // Rubber feet
+      const footMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.9 });
+      [[-1.35, -0.85], [1.35, -0.85], [-1.35, 0.85], [1.35, 0.85]].forEach(([fx, fz]) => {
+        const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.05, 12), footMat);
+        foot.position.set(fx, 0.025, fz);
+        rtrGroup.add(foot);
+      });
+
+      // Dual matte-white articulated antennas on rear
+      [-1.15, 1.15].forEach((ax) => {
+        const joint = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 0.18, 12), accentMat);
+        joint.position.set(ax, 0.62, -1.16);
+        joint.rotation.x = Math.PI / 2;
+        rtrGroup.add(joint);
+
+        const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.07, 1.95, 14), whiteChassisMat);
+        ant.position.set(ax, 1.54, -1.24);
+        ant.rotation.z = ax < 0 ? 0.08 : -0.08;
+        ant.castShadow = true;
+        rtrGroup.add(ant);
+        addDeviceOBB(ant, 0.02);
+      });
+
+      // Power LED
+      const pwrLed = new THREE.Mesh(
+        new THREE.SphereGeometry(0.036, 10, 10),
+        new THREE.MeshStandardMaterial({ color: 0x10b981, emissive: 0x10b981, emissiveIntensity: 1.6 })
+      );
+      pwrLed.position.set(-1.35, 0.65, 1.135);
+      rtrGroup.add(pwrLed);
+
+      // 4 GigabitEthernet Ports (Gig0/0 - Gig0/3)
+      const portNames = ['Gig0/0', 'Gig0/1', 'Gig0/2', 'Gig0/3'];
+      portNames.forEach((pName, idx) => {
+        createPort({
+          id: `rtr-gig0-${idx}`,
+          deviceId: 'router',
+          deviceName: 'Router',
+          portName: pName,
+          portType: 'ethernet',
+          parent: rtrGroup,
+          localPos: new THREE.Vector3(-0.98 + idx * 0.46, 0.46, 1.13),
+        });
+      });
+
+      // Router Sky-Blue Console Port (CON)
+      createPort({
+        id: 'rtr-con',
+        deviceId: 'router',
+        deviceName: 'Router',
+        portName: 'CON',
+        portType: 'console',
+        parent: rtrGroup,
+        localPos: new THREE.Vector3(1.12, 0.46, 1.13),
+      });
+
+      addDeviceOBB(body, 0.04);
+    }
+
+    function buildPCStation() {
+      const pcStationGroup = new THREE.Group();
+      pcStationGroup.position.set(-5.05, 0, -1.55);
+      pcStationGroup.rotation.y = 0.30;
+      scene.add(pcStationGroup);
+
+      const whiteChassisMat = new THREE.MeshStandardMaterial({ color: 0xf4f6f9, roughness: 0.36, metalness: 0.08 });
+      const silverMat       = new THREE.MeshStandardMaterial({ color: 0xdbe3ec, roughness: 0.28, metalness: 0.45 });
+      const darkBezelMat    = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.15 });
+
+      // ---- Slim Studio Monitor (Left/Center of PC Station) ----
+      const standBase = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.06, 0.82), silverMat);
+      standBase.position.set(-0.62, 0.03, 0.05);
+      standBase.castShadow = true;
+      standBase.receiveShadow = true;
+      pcStationGroup.add(standBase);
+
+      const standNeck = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.95, 0.12), silverMat);
+      standNeck.position.set(-0.62, 0.52, -0.14);
+      standNeck.rotation.x = -0.1;
+      standNeck.castShadow = true;
+      pcStationGroup.add(standNeck);
+
+      const monitorBody = new THREE.Mesh(new THREE.BoxGeometry(2.75, 1.72, 0.14), whiteChassisMat);
+      monitorBody.position.set(-0.62, 1.62, -0.02);
+      monitorBody.castShadow = true;
+      monitorBody.receiveShadow = true;
+      pcStationGroup.add(monitorBody);
+
+      const bezel = new THREE.Mesh(new THREE.BoxGeometry(2.65, 1.62, 0.03), darkBezelMat);
+      bezel.position.set(-0.62, 1.62, 0.055);
+      pcStationGroup.add(bezel);
+
+      // Live Monitor Diagnostic / Console Canvas Texture
+      monitorCanvas = document.createElement('canvas');
+      monitorCanvas.width = 640;
+      monitorCanvas.height = 384;
+      monitorCtx = monitorCanvas.getContext('2d');
+      monitorTexture = new THREE.CanvasTexture(monitorCanvas);
+      monitorTexture.minFilter = THREE.LinearFilter;
+      monitorTexture.magFilter = THREE.LinearFilter;
+
+      const screenGeo = new THREE.PlaneGeometry(2.50, 1.48);
+      const screenMat = new THREE.MeshBasicMaterial({ map: monitorTexture });
+      monitorScreenMesh = new THREE.Mesh(screenGeo, screenMat);
+      monitorScreenMesh.position.set(-0.62, 1.62, 0.074);
+      pcStationGroup.add(monitorScreenMesh);
+
+      // ---- Compact Workstation PC Tower (Right side of PC Station, facing workbench) ----
+      const towerBody = new THREE.Mesh(new THREE.BoxGeometry(1.18, 2.28, 2.24), whiteChassisMat);
+      towerBody.position.set(1.56, 1.16, 0.02);
+      towerBody.castShadow = true;
+      towerBody.receiveShadow = true;
+      pcStationGroup.add(towerBody);
+
+      const towerFace = new THREE.Mesh(new THREE.BoxGeometry(1.12, 2.20, 0.05), silverMat);
+      towerFace.position.set(1.56, 1.16, 1.13);
+      pcStationGroup.add(towerFace);
+
+      // Minimalist power button + LED on tower front
+      const pwrBtn = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.03, 18), whiteChassisMat);
+      pwrBtn.rotation.x = Math.PI / 2;
+      pwrBtn.position.set(1.56, 1.92, 1.16);
+      pcStationGroup.add(pwrBtn);
+
+      const pwrGlow = new THREE.Mesh(
+        new THREE.RingGeometry(0.05, 0.068, 18),
+        new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide })
+      );
+      pwrGlow.position.set(1.56, 1.92, 1.178);
+      pcStationGroup.add(pwrGlow);
+
+      // Subtle lower intake grille lines
+      const grilleMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.7 });
+      for (let i = 0; i < 4; i++) {
+        const slit = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.025, 0.03), grilleMat);
+        slit.position.set(1.56, 1.48 - i * 0.11, 1.15);
+        pcStationGroup.add(slit);
+      }
+
+      // PC Ethernet Port (Eth0)
+      createPort({
+        id: 'pc-eth0',
+        deviceId: 'pc',
+        deviceName: 'PC',
+        portName: 'Eth0',
+        portType: 'ethernet',
+        parent: pcStationGroup,
+        localPos: new THREE.Vector3(1.30, 0.56, 1.16),
+        localNormal: new THREE.Vector3(0, 0, 1),
+      });
+
+      // PC USB Type-A Port for RJ45-to-USB Console Cable
+      createPort({
+        id: 'pc-usb',
+        deviceId: 'pc',
+        deviceName: 'PC',
+        portName: 'USB',
+        portType: 'usb-console',
+        parent: pcStationGroup,
+        localPos: new THREE.Vector3(1.82, 0.56, 1.16),
+        localNormal: new THREE.Vector3(0, 0, 1),
+      });
+
+      // Register PC & Monitor meshes as clickable to zoom into Console View
+      pcInteractMeshes.push(monitorScreenMesh, bezel, monitorBody, towerBody, towerFace);
+
+      // Register OBB colliders
+      addDeviceOBB(standBase, 0.03);
+      addDeviceOBB(standNeck, 0.03);
+      addDeviceOBB(monitorBody, 0.04);
+      addDeviceOBB(towerBody, 0.04);
+    }
+
+    // =========================================================================
+    // 3D MONITOR LIVE CANVAS RENDERER (MIRRORS RAW SERIAL TERMINAL)
+    // =========================================================================
+    function renderMonitorScreen() {
+      if (!monitorCtx || !monitorTexture) return;
+      const ctx = monitorCtx;
+      const W = monitorCanvas.width;
+      const H = monitorCanvas.height;
+
+      // Pure black plain terminal screen (no menu/title bar)
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(0, 0, W, H);
+
+      ctx.font = '400 13px "JetBrains Mono", monospace';
+      const lineH = 19;
+      const padX = 14;
+      let y = 26;
+
+      if (consoleLinesBuffer.length > 0) {
+        // Mirror top-to-bottom terminal lines onto the 3D monitor screen
+        const maxRows = 18;
+        const wrapped = [];
+        for (const rawLine of consoleLinesBuffer.slice(-36)) {
+          const line = String(rawLine);
+          if (line.length <= 72) {
+            wrapped.push(line);
+          } else {
+            for (let i = 0; i < line.length; i += 72) {
+              wrapped.push(line.slice(i, i + 72));
+            }
+          }
+        }
+        const visible = wrapped.slice(-maxRows);
+        ctx.fillStyle = '#e4e4e7';
+        for (const l of visible) {
+          ctx.fillText(l, padX, y);
+          y += lineH;
+        }
+      }
+
+      // Draw active prompt + solid box cursor right underneath output (starting at top)
+      const promptStr = getConsolePrompt();
+      ctx.fillStyle = '#e4e4e7';
+      if (promptStr) {
+        ctx.fillText(promptStr, padX, y);
+      }
+      const cursorX = padX + ctx.measureText(promptStr).width;
+      ctx.fillRect(cursorX, Math.min(y - 11, H - 18), 8, 14);
+
+      monitorTexture.needsUpdate = true;
+      monitorDirty = false;
+    }
+
+    // =========================================================================
+    // REALISTIC VERLET CABLE ENGINE (STIFFNESS, OBB + WIRE COLLISIONS, NO FLING)
+    // =========================================================================
+    class VerletCable {
+      constructor(colorKey, startPos, endPos) {
+        this.colorKey = colorKey;
+        this.colorSpec = CABLE_COLORS[colorKey] || CABLE_COLORS.gray;
+        this.cableType = this.colorSpec.cableType;
+        this.isConsole = this.cableType === 'console';
+
+        // Cross-section dimensions: flat ribbon profile for console cable, round for Cat6
+        this.wireRadiusX = this.isConsole ? 0.070 : CABLE_RADIUS;
+        this.wireRadiusY = this.isConsole ? 0.021 : CABLE_RADIUS;
+
+        // End-specific connector/port compatibility:
+        // Console cable = End 0 (USB-A -> PC USB port) to End 1 (RJ45 -> Switch/Router CON port)
+        // Ethernet cable = End 0 (RJ45) to End 1 (RJ45)
+        this.endPortTypes = this.isConsole ? ['usb-console', 'console'] : ['ethernet', 'ethernet'];
+
+        // Bending stiffness: Cat6 is noticeably stiffer than flat rollover console cable
+        this.bendStiffness2 = this.isConsole ? 0.24 : 0.42;
+        this.bendStiffness3 = this.isConsole ? 0.12 : 0.22;
+
+        this.nodes = [];
+        this.prevNodes = [];
+        this.ports = [null, null]; // Attached port objects for end 0 and end 1
+        this.dragEnd = -1;         // 0 or 1 while actively dragged
+
+        // Initialize natural resting curve along the workbench
+        for (let i = 0; i < VERLET_NODES; i++) {
+          const t = i / (VERLET_NODES - 1);
+          const p = new THREE.Vector3().lerpVectors(startPos, endPos, t);
+          // Slight natural slack bow forward on the desk so it starts untensioned
+          const slackZ = Math.sin(t * Math.PI) * 0.65;
+          p.z += slackZ;
+          p.y = Math.max(i === 0 || i === VERLET_NODES - 1 ? PLUG_RADIUS : this.wireRadiusY, p.y);
+          this.nodes.push(p);
+          this.prevNodes.push(p.clone());
+        }
+
+        // Precompute 2D cross-section profile & exact outward normals (flat ribbon vs round wire)
+        this.radialSegments = 12;
+        this.buildCrossSectionProfile();
+
+        // Parallel-transport tube mesh (zero per-frame geometry allocation)
+        this.tubeGeo = this.createTubeGeometry();
+        this.tubeMat = new THREE.MeshStandardMaterial({
+          color: this.colorSpec.hex,
+          roughness: this.isConsole ? 0.44 : 0.58,
+          metalness: 0.04,
+        });
+        this.tubeMesh = new THREE.Mesh(this.tubeGeo, this.tubeMat);
+        this.tubeMesh.castShadow = true;
+        this.tubeMesh.receiveShadow = true;
+        this.tubeMesh.frustumCulled = false;
+        scene.add(this.tubeMesh);
+
+        // Molded Connectors at ends 0 and 1
+        this.plugs = [this.createPlugMesh(0), this.createPlugMesh(1)];
+        this.updateGeometry();
+      }
+
+      buildCrossSectionProfile() {
+        const segs = this.radialSegments;
+        this.profilePts = new Float32Array((segs + 1) * 2);
+        this.profileNorms = new Float32Array((segs + 1) * 2);
+
+        // Superellipse exponent flattens top & bottom for the console ribbon wire
+        const exp = this.isConsole ? 0.66 : 1.0;
+
+        for (let j = 0; j <= segs; j++) {
+          const angle = (j / segs) * Math.PI * 2;
+          const ca = Math.cos(angle);
+          const sa = Math.sin(angle);
+          const px = Math.sign(ca) * Math.pow(Math.abs(ca), exp) * this.wireRadiusX;
+          const py = Math.sign(sa) * Math.pow(Math.abs(sa), exp) * this.wireRadiusY;
+          this.profilePts[j * 2] = px;
+          this.profilePts[j * 2 + 1] = py;
+        }
+
+        // Compute smooth outward 2D normals from adjacent profile vertices
+        for (let j = 0; j <= segs; j++) {
+          const prev = (j === 0 ? segs - 1 : j - 1) * 2;
+          const next = (j === segs ? 1 : j + 1) * 2;
+          const dx = this.profilePts[next] - this.profilePts[prev];
+          const dy = this.profilePts[next + 1] - this.profilePts[prev + 1];
+          const len = Math.hypot(dx, dy) || 1;
+          // Outward normal for CCW profile loop is (dy, -dx)
+          this.profileNorms[j * 2] = dy / len;
+          this.profileNorms[j * 2 + 1] = -dx / len;
+        }
+      }
+
+      getRequiredPortType(endIndex) {
+        return this.endPortTypes[endIndex];
+      }
+
+      getPlugAnchorOffset(endIndex) {
+        return this.endPortTypes[endIndex] === 'usb-console' ? 0.30 : 0.21;
+      }
+
+      createTubeGeometry() {
+        const ringCount = VERLET_NODES;
+        const radSegs = this.radialSegments;
+        const vertCount = ringCount * (radSegs + 1);
+        const positions = new Float32Array(vertCount * 3);
+        const normals = new Float32Array(vertCount * 3);
+        const indices = [];
+
+        for (let i = 0; i < ringCount - 1; i++) {
+          for (let j = 0; j < radSegs; j++) {
+            const a = i * (radSegs + 1) + j;
+            const b = (i + 1) * (radSegs + 1) + j;
+            const c = (i + 1) * (radSegs + 1) + (j + 1);
+            const d = i * (radSegs + 1) + (j + 1);
+            // Outward-facing CCW winding
+            indices.push(a, d, b);
+            indices.push(b, d, c);
+          }
+        }
+
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+        geo.setIndex(indices);
+        return geo;
+      }
+
+      createPlugMesh(endIndex) {
+        const group = new THREE.Group();
+        const plugType = this.endPortTypes[endIndex];
+        let headMat = null;
+        const bootMat = new THREE.MeshStandardMaterial({
+          color: this.colorSpec.bootHex,
+          roughness: this.isConsole ? 0.40 : 0.46,
+          metalness: 0.05,
+        });
+
+        // Local +Z = connector nose/tip (inserts into socket)
+        // Local -Z = strain-relief exit (joins the cable)
+        if (plugType === 'usb-console') {
+          // Flat-to-rounded slotted strain-relief neck matching classic Cisco USB console cable
+          const neck = new THREE.Mesh(new THREE.BoxGeometry(0.155, 0.068, 0.13), bootMat);
+          neck.position.z = -0.055;
+          neck.castShadow = true;
+          group.add(neck);
+
+          // Strain-relief flex slots on top & bottom of neck
+          const slotMat = new THREE.MeshStandardMaterial({ color: 0x2f75b5, roughness: 0.62 });
+          for (let s = 0; s < 3; s++) {
+            const slot = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.072, 0.014), slotMat);
+            slot.position.set(0, 0, -0.09 + s * 0.028);
+            group.add(slot);
+          }
+
+          // Smooth blue molded USB-to-Serial adapter housing
+          const grip = new THREE.Mesh(new THREE.BoxGeometry(0.245, 0.12, 0.28), bootMat);
+          grip.position.z = 0.13;
+          grip.castShadow = true;
+          group.add(grip);
+
+          // Slightly recessed thumb-grip oval dimple on top
+          const dimpleMat = new THREE.MeshStandardMaterial({ color: 0x3b86c8, roughness: 0.45 });
+          const dimple = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 0.008, 16), dimpleMat);
+          dimple.scale.set(0.85, 1, 1.35);
+          dimple.position.set(0, 0.061, 0.09);
+          group.add(dimple);
+
+          // Bright brushed-silver USB Type-A male connector sleeve protruding forward at +Z
+          headMat = new THREE.MeshStandardMaterial({
+            color: 0xf4f7fb,
+            roughness: 0.25,
+            metalness: 0.28,
+            emissive: 0x333c48,
+            emissiveIntensity: 0.24,
+          });
+          const metalTip = new THREE.Mesh(new THREE.BoxGeometry(0.195, 0.078, 0.175), headMat);
+          metalTip.position.z = 0.345;
+          metalTip.castShadow = true;
+          group.add(metalTip);
+
+          // Retention cutouts on top of silver metal sleeve
+          const cutoutMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.75 });
+          [-0.048, 0.048].forEach((cx) => {
+            const cut = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.012, 0.032), cutoutMat);
+            cut.position.set(cx, 0.038, 0.365);
+            group.add(cut);
+          });
+
+          // Internal USB wafer inside front tip
+          const waferMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.35 });
+          const wafer = new THREE.Mesh(new THREE.BoxGeometry(0.165, 0.024, 0.04), waferMat);
+          wafer.position.set(0, -0.012, 0.405);
+          group.add(wafer);
+        } else {
+          if (this.isConsole) {
+            // Flat ribbon enters directly into the clear RJ45 plug (authentic rollover style, no chunky boot)
+            const flatEntry = new THREE.Mesh(
+              new THREE.BoxGeometry(0.136, 0.044, 0.09),
+              new THREE.MeshStandardMaterial({ color: this.colorSpec.hex, roughness: 0.44 })
+            );
+            flatEntry.position.z = 0.025;
+            flatEntry.castShadow = true;
+            group.add(flatEntry);
+
+            // 8 tiny colored rollover wire strands visible inside the clear polycarbonate RJ45 housing
+            const strandColors = [0xf8fafc, 0x38bdf8, 0xf59e0b, 0x22c55e, 0xef4444, 0x1e293b, 0xeab308, 0x92400e];
+            for (let w = 0; w < 8; w++) {
+              const wx = (w - 3.5) * 0.0155;
+              const strand = new THREE.Mesh(
+                new THREE.BoxGeometry(0.011, 0.018, 0.16),
+                new THREE.MeshStandardMaterial({ color: strandColors[w], roughness: 0.45 })
+              );
+              strand.position.set(wx, -0.01, 0.145);
+              group.add(strand);
+            }
+          } else {
+            // Dark gray / Cat6 molded tapered strain-relief boot (wide at +Z housing, narrow at -Z cable)
+            const boot = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.048, 0.20, 12), bootMat);
+            boot.rotation.x = Math.PI / 2;
+            boot.position.z = -0.04;
+            boot.castShadow = true;
+            group.add(boot);
+
+            // Inner cable jacket stub visible inside the back of the clear RJ45 housing
+            const jacketStub = new THREE.Mesh(
+              new THREE.CylinderGeometry(0.044, 0.044, 0.10, 10),
+              new THREE.MeshStandardMaterial({ color: this.colorSpec.hex, roughness: 0.55 })
+            );
+            jacketStub.rotation.x = Math.PI / 2;
+            jacketStub.position.z = 0.09;
+            group.add(jacketStub);
+          }
+
+          // Translucent polycarbonate RJ45 8P8C modular plug body protruding forward at +Z
+          headMat = new THREE.MeshStandardMaterial({
+            color: 0xf8fafc,
+            roughness: 0.18,
+            metalness: 0.08,
+            transparent: true,
+            opacity: this.isConsole ? 0.62 : 0.80,
+          });
+          const head = new THREE.Mesh(new THREE.BoxGeometry(0.165, 0.135, 0.24), headMat);
+          head.position.z = 0.17;
+          head.castShadow = true;
+          group.add(head);
+
+          // 8 individual gold contact pins along the RJ45 nose
+          const contactMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.28, metalness: 0.88 });
+          for (let p = -3.5; p <= 3.5; p += 1) {
+            const pin = new THREE.Mesh(new THREE.BoxGeometry(0.011, 0.036, 0.065), contactMat);
+            pin.position.set(p * 0.017, -0.052, 0.248);
+            group.add(pin);
+          }
+
+          // Authentic RJ45 latch clip hinged at front nose (+Z) angling back/up toward rear
+          const clip = new THREE.Mesh(new THREE.BoxGeometry(0.062, 0.026, 0.18), headMat);
+          clip.position.set(0, 0.092, 0.155);
+          clip.rotation.x = 0.24;
+          group.add(clip);
+
+          // Clip thumb-release tab near the rear of the latch
+          const clipTab = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.032, 0.035), headMat);
+          clipTab.position.set(0, 0.118, 0.075);
+          group.add(clipTab);
+        }
+
+        // Generous invisible hit sphere centered on connector body for effortless grabbing
+        const hitGeo = new THREE.SphereGeometry(0.30, 12, 12);
+        const hitMat = new THREE.MeshBasicMaterial({ visible: false });
+        const hitMesh = new THREE.Mesh(hitGeo, hitMat);
+        hitMesh.position.z = 0.14;
+        hitMesh.userData = { cable: this, endIndex };
+        group.add(hitMesh);
+
+        plugHitMeshes.push(hitMesh);
+        scene.add(group);
+        return { group, hitMesh, headMat, bootMat };
+      }
+
+      isPinned(nodeIdx) {
+        if (nodeIdx === 0) return this.ports[0] !== null || this.dragEnd === 0;
+        if (nodeIdx === VERLET_NODES - 1) return this.ports[1] !== null || this.dragEnd === 1;
+        return false;
+      }
+
+      dampenAllVelocity(factor = 0.15) {
+        for (let i = 0; i < VERLET_NODES; i++) {
+          const vx = (this.nodes[i].x - this.prevNodes[i].x) * factor;
+          const vy = (this.nodes[i].y - this.prevNodes[i].y) * factor;
+          const vz = (this.nodes[i].z - this.prevNodes[i].z) * factor;
+          this.prevNodes[i].set(this.nodes[i].x - vx, this.nodes[i].y - vy, this.nodes[i].z - vz);
+        }
+      }
+
+      attachToPort(endIndex, port, silent = false) {
+        if (this.ports[endIndex]) this.detachFromPort(endIndex, true);
+        this.ports[endIndex] = port;
+        port.occupiedBy = { cable: this, endIndex };
+
+        const idx = endIndex === 0 ? 0 : VERLET_NODES - 1;
+        const anchorDist = this.getPlugAnchorOffset(endIndex) + 0.02;
+        const anchor = port.worldPos.clone().addScaledVector(port.worldNormal, anchorDist);
+        this.nodes[idx].copy(anchor);
+        this.prevNodes[idx].copy(anchor);
+
+        // Settle strain-relief exit node cleanly out of socket & kill whip momentum
+        const nextIdx = endIndex === 0 ? 1 : VERLET_NODES - 2;
+        this.nodes[nextIdx].copy(anchor).addScaledVector(port.worldNormal, SEGMENT_LEN);
+        this.prevNodes[nextIdx].copy(this.nodes[nextIdx]);
+        this.dampenAllVelocity(0.08);
+
+        if (!silent) {
+          recomputeNetworkTopology();
+        }
+      }
+
+      detachFromPort(endIndex, silent = false) {
+        const port = this.ports[endIndex];
+        if (!port) return;
+        port.occupiedBy = null;
+        this.ports[endIndex] = null;
+        const idx = endIndex === 0 ? 0 : VERLET_NODES - 1;
+        this.prevNodes[idx].copy(this.nodes[idx]);
+        if (!silent) {
+          recomputeNetworkTopology();
+        }
+      }
+
+      integrate(dt) {
+        const dt2 = dt * dt;
+        const airDrag = 0.986;
+        const maxStepVel = 0.085; // Prevent runaway energy spikes
+
+        for (let i = 0; i < VERLET_NODES; i++) {
+          const cur = this.nodes[i];
+          const prev = this.prevNodes[i];
+
+          if (this.isPinned(i)) {
+            // Keep prev synced on pinned/dragged nodes so releasing NEVER flings the cable
+            prev.copy(cur);
+            continue;
+          }
+
+          let vx = (cur.x - prev.x) * airDrag;
+          let vy = (cur.y - prev.y) * airDrag;
+          let vz = (cur.z - prev.z) * airDrag;
+
+          // Desk friction & sleep threshold when resting on the oak surface
+          const nodeRad = (i === 0 || i === VERLET_NODES - 1) ? PLUG_RADIUS : this.wireRadiusY;
+          if (cur.y <= nodeRad + 0.008) {
+            vx *= 0.80;
+            vz *= 0.80;
+            if (Math.abs(vx) < 0.00025) vx = 0;
+            if (Math.abs(vz) < 0.00025) vz = 0;
+          }
+
+          // Clamp per-step displacement
+          const speedSq = vx * vx + vy * vy + vz * vz;
+          if (speedSq > maxStepVel * maxStepVel) {
+            const s = maxStepVel / Math.sqrt(speedSq);
+            vx *= s; vy *= s; vz *= s;
+          }
+
+          prev.copy(cur);
+          cur.x += vx;
+          cur.y += vy + GRAVITY * dt2;
+          cur.z += vz;
+        }
+      }
+
+      solveConstraints(iterIndex) {
+        const n = VERLET_NODES;
+
+        // 1. Anchor plugged-in ends & enforce molded strain-relief exit direction
+        if (this.ports[0]) {
+          const p = this.ports[0];
+          const anchorDist = this.getPlugAnchorOffset(0) + 0.02;
+          this.nodes[0].copy(p.worldPos).addScaledVector(p.worldNormal, anchorDist);
+          this.prevNodes[0].copy(this.nodes[0]);
+          const exitTarget = _vA.copy(this.nodes[0]).addScaledVector(p.worldNormal, SEGMENT_LEN);
+          this.nodes[1].lerp(exitTarget, 0.45);
+        }
+        if (this.ports[1]) {
+          const p = this.ports[1];
+          const anchorDist = this.getPlugAnchorOffset(1) + 0.02;
+          this.nodes[n - 1].copy(p.worldPos).addScaledVector(p.worldNormal, anchorDist);
+          this.prevNodes[n - 1].copy(this.nodes[n - 1]);
+          const exitTarget = _vA.copy(this.nodes[n - 1]).addScaledVector(p.worldNormal, SEGMENT_LEN);
+          this.nodes[n - 2].lerp(exitTarget, 0.45);
+        }
+
+        // 2. Actively dragged end moves smoothly (capped step, zero fling)
+        if (this.dragEnd !== -1) {
+          const idx = this.dragEnd === 0 ? 0 : n - 1;
+          const otherIdx = this.dragEnd === 0 ? n - 1 : 0;
+
+          // Respect physical cable reach when the opposite end is plugged in
+          const goal = _vB.copy(dragTargetPos);
+          if (this.ports[1 - this.dragEnd]) {
+            const anchor = this.nodes[otherIdx];
+            const dist = goal.distanceTo(anchor);
+            const maxReach = CABLE_LENGTH * 0.965;
+            if (dist > maxReach) {
+              goal.sub(anchor).multiplyScalar(maxReach / dist).add(anchor);
+            }
+          }
+
+          this.nodes[idx].lerp(goal, 0.55);
+          this.prevNodes[idx].copy(this.nodes[idx]);
+        }
+
+        // 3. Structural segment-length constraints (alternating sweep reduces bias)
+        const forward = (iterIndex % 2 === 0);
+        for (let step = 0; step < n - 1; step++) {
+          const i = forward ? step : (n - 2 - step);
+          const a = this.nodes[i];
+          const b = this.nodes[i + 1];
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const dz = b.z - a.z;
+          const dist = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-6;
+          const diff = (dist - SEGMENT_LEN) / dist;
+
+          const pinA = this.isPinned(i);
+          const pinB = this.isPinned(i + 1);
+
+          if (!pinA && !pinB) {
+            const hx = dx * diff * 0.5;
+            const hy = dy * diff * 0.5;
+            const hz = dz * diff * 0.5;
+            a.x += hx; a.y += hy; a.z += hz;
+            b.x -= hx; b.y -= hy; b.z -= hz;
+          } else if (pinA && !pinB) {
+            b.x -= dx * diff; b.y -= dy * diff; b.z -= dz * diff;
+          } else if (!pinA && pinB) {
+            a.x += dx * diff; a.y += dy * diff; a.z += dz * diff;
+          }
+        }
+
+        // 4. Bending stiffness (2-hop & 3-hop) so wires hold gentle natural curves
+        const rest2 = SEGMENT_LEN * 2.0;
+        const k2 = this.bendStiffness2 / CONSTRAINT_ITERS;
+        for (let i = 0; i < n - 2; i++) {
+          const a = this.nodes[i];
+          const b = this.nodes[i + 2];
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const dz = b.z - a.z;
+          const dist = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-6;
+          if (dist < rest2) {
+            const diff = ((dist - rest2) / dist) * k2;
+            const pinA = this.isPinned(i);
+            const pinB = this.isPinned(i + 2);
+            if (!pinA && !pinB) {
+              a.x += dx * diff * 0.5; a.y += dy * diff * 0.5; a.z += dz * diff * 0.5;
+              b.x -= dx * diff * 0.5; b.y -= dy * diff * 0.5; b.z -= dz * diff * 0.5;
+            } else if (pinA && !pinB) {
+              b.x -= dx * diff; b.y -= dy * diff; b.z -= dz * diff;
+            } else if (!pinA && pinB) {
+              a.x += dx * diff; a.y += dy * diff; a.z += dz * diff;
+            }
+          }
+        }
+
+        const rest3 = SEGMENT_LEN * 3.0;
+        const k3 = this.bendStiffness3 / CONSTRAINT_ITERS;
+        for (let i = 0; i < n - 3; i++) {
+          const a = this.nodes[i];
+          const b = this.nodes[i + 3];
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const dz = b.z - a.z;
+          const dist = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-6;
+          if (dist < rest3) {
+            const diff = ((dist - rest3) / dist) * k3;
+            const pinA = this.isPinned(i);
+            const pinB = this.isPinned(i + 3);
+            if (!pinA && !pinB) {
+              a.x += dx * diff * 0.5; a.y += dy * diff * 0.5; a.z += dz * diff * 0.5;
+              b.x -= dx * diff * 0.5; b.y -= dy * diff * 0.5; b.z -= dz * diff * 0.5;
+            } else if (pinA && !pinB) {
+              b.x -= dx * diff; b.y -= dy * diff; b.z -= dz * diff;
+            } else if (!pinA && pinB) {
+              a.x += dx * diff; a.y += dy * diff; a.z += dz * diff;
+            }
+          }
+        }
+
+        // 5. Desk surface & Oriented Bounding Box (OBB) hardware collisions
+        for (let i = 0; i < n; i++) {
+          if (this.isPinned(i)) continue;
+          const p = this.nodes[i];
+          const rad = (i === 0 || i === n - 1) ? PLUG_RADIUS : this.wireRadiusY;
+
+          // Keep wire on workbench surface
+          if (p.y < rad) p.y = rad;
+          if (p.x < -9.2) p.x = -9.2;
+          if (p.x >  9.2) p.x =  9.2;
+          if (p.z < -5.3) p.z = -5.3;
+          if (p.z >  5.2) p.z =  5.2;
+
+          // OBB hardware collision resolution
+          for (let c = 0; c < deviceColliders.length; c++) {
+            const obb = deviceColliders[c];
+            _vC.copy(p).sub(obb.center).applyQuaternion(obb.invQuat);
+
+            const hx = obb.halfExtents.x + rad;
+            const hy = obb.halfExtents.y + rad;
+            const hz = obb.halfExtents.z + rad;
+
+            if (Math.abs(_vC.x) < hx && Math.abs(_vC.y) < hy && Math.abs(_vC.z) < hz) {
+              const ox = hx - Math.abs(_vC.x);
+              const oy = hy - Math.abs(_vC.y);
+              const oz = hz - Math.abs(_vC.z);
+
+              if (oy <= ox && oy <= oz) {
+                _vC.y = _vC.y >= 0 ? hy : -hy;
+              } else if (ox <= oz) {
+                _vC.x = _vC.x >= 0 ? hx : -hx;
+              } else {
+                _vC.z = _vC.z >= 0 ? hz : -hz;
+              }
+
+              p.copy(_vC).applyQuaternion(obb.quat).add(obb.center);
+              if (p.y < rad) p.y = rad;
+            }
+          }
+        }
+      }
+
+      updateGeometry() {
+        const posAttr = this.tubeGeo.attributes.position;
+        const normAttr = this.tubeGeo.attributes.normal;
+        const radSegs = this.radialSegments;
+        const n = VERLET_NODES;
+        const worldUp = _vB.set(0, 1, 0);
+
+        // Parallel-transport frame with gentle up-stabilization so flat ribbon cables lie flat naturally
+        let prevTangent = _vD.subVectors(this.nodes[1], this.nodes[0]);
+        if (prevTangent.lengthSq() < 1e-8) prevTangent.set(0, 0, 1);
+        else prevTangent.normalize();
+
+        const frameUp = new THREE.Vector3().copy(worldUp);
+        if (Math.abs(prevTangent.dot(frameUp)) > 0.92) {
+          frameUp.set(0, 0, 1);
+        }
+        frameUp.addScaledVector(prevTangent, -frameUp.dot(prevTangent)).normalize();
+        const frameSide = new THREE.Vector3();
+
+        for (let i = 0; i < n; i++) {
+          const p = this.nodes[i];
+          const tangent = _vE;
+          if (i === 0) {
+            tangent.subVectors(this.nodes[1], this.nodes[0]);
+          } else if (i === n - 1) {
+            tangent.subVectors(this.nodes[n - 1], this.nodes[n - 2]);
+          } else {
+            tangent.subVectors(this.nodes[i + 1], this.nodes[i - 1]);
+          }
+          if (tangent.lengthSq() < 1e-8) tangent.set(0, 0, 1);
+          else tangent.normalize();
+
+          if (i > 0) {
+            _qA.setFromUnitVectors(prevTangent, tangent);
+            frameUp.applyQuaternion(_qA);
+            // Gently level the flat ribbon wire against world Up so it lies flat on the desk & matches ports
+            if (this.isConsole && Math.abs(tangent.y) < 0.90) {
+              frameUp.lerp(worldUp, 0.35);
+            }
+            frameUp.addScaledVector(tangent, -frameUp.dot(tangent)).normalize();
+            prevTangent.copy(tangent);
+          }
+
+          // Right-handed basis: (frameSide, frameUp, tangent) with frameSide horizontal (wide axis)
+          frameSide.crossVectors(frameUp, tangent).normalize();
+
+          for (let j = 0; j <= radSegs; j++) {
+            const px = this.profilePts[j * 2];
+            const py = this.profilePts[j * 2 + 1];
+            const nx2 = this.profileNorms[j * 2];
+            const ny2 = this.profileNorms[j * 2 + 1];
+
+            const idx = i * (radSegs + 1) + j;
+            posAttr.setXYZ(
+              idx,
+              p.x + frameSide.x * px + frameUp.x * py,
+              p.y + frameSide.y * px + frameUp.y * py,
+              p.z + frameSide.z * px + frameUp.z * py
+            );
+            normAttr.setXYZ(
+              idx,
+              frameSide.x * nx2 + frameUp.x * ny2,
+              frameSide.y * nx2 + frameUp.y * ny2,
+              frameSide.z * nx2 + frameUp.z * ny2
+            );
+          }
+        }
+
+        posAttr.needsUpdate = true;
+        normAttr.needsUpdate = true;
+
+        // Orient & place molded connectors at both ends
+        this.updatePlugTransform(0);
+        this.updatePlugTransform(1);
+      }
+
+      updatePlugTransform(endIndex) {
+        const plug = this.plugs[endIndex];
+        const idx = endIndex === 0 ? 0 : VERLET_NODES - 1;
+        const innerIdx = endIndex === 0 ? 1 : VERLET_NODES - 2;
+        const port = this.ports[endIndex];
+        const upVec = _vB.set(0, 1, 0);
+
+        if (port) {
+          // Seated cleanly inside the socket: local +Z (RJ45 nose / USB tip) points INTO port
+          const offset = this.getPlugAnchorOffset(endIndex);
+          plug.group.position.copy(port.worldPos).addScaledVector(port.worldNormal, offset);
+          const intoPort = _vF.copy(port.worldNormal).negate();
+          // Matrix4.lookAt(eye, target, up) maps +Z to (eye - target), so pass (pos + dir, pos)
+          _m4.lookAt(_vA.copy(plug.group.position).add(intoPort), plug.group.position, upVec);
+          plug.group.quaternion.setFromRotationMatrix(_m4);
+        } else if (activeDrag && activeDrag.cable === this && activeDrag.endIndex === endIndex && activeDrag.hoveredPort) {
+          // POV-hovered port preview: align RJ45/USB nose straight toward the socket opening
+          const hp = activeDrag.hoveredPort;
+          plug.group.position.copy(this.nodes[idx]);
+          const intoPort = _vF.copy(hp.worldNormal).negate();
+          _m4.lookAt(_vA.copy(plug.group.position).add(intoPort), plug.group.position, upVec);
+          plug.group.quaternion.setFromRotationMatrix(_m4);
+        } else {
+          // Free resting or free dragging: local +Z (RJ45/USB nose) points outward from cable end
+          plug.group.position.copy(this.nodes[idx]);
+          const dir = _vF.subVectors(this.nodes[idx], this.nodes[innerIdx]);
+          if (dir.lengthSq() < 1e-6) dir.set(0, 0, 1);
+          else dir.normalize();
+          // Keep resting plug mostly level on the desk
+          if (plug.group.position.y <= PLUG_RADIUS + 0.03 && this.dragEnd !== endIndex) {
+            dir.y *= 0.25;
+            dir.normalize();
+          }
+          if (Math.abs(dir.y) > 0.96) upVec.set(0, 0, 1);
+          _m4.lookAt(_vA.copy(plug.group.position).add(dir), plug.group.position, upVec);
+          plug.group.quaternion.setFromRotationMatrix(_m4);
+        }
+      }
+
+      dispose() {
+        this.detachFromPort(0, true);
+        this.detachFromPort(1, true);
+        scene.remove(this.tubeMesh);
+        this.tubeGeo.dispose();
+        this.tubeMat.dispose();
+        for (const p of this.plugs) {
+          scene.remove(p.group);
+          const idx = plugHitMeshes.indexOf(p.hitMesh);
+          if (idx !== -1) plugHitMeshes.splice(idx, 1);
+        }
+      }
+    }
+
+    // Capsule-to-capsule wire-to-wire & self-collision solver
+    function resolveCableCollisions() {
+      // Inter-cable collisions
+      for (let aIdx = 0; aIdx < cables.length; aIdx++) {
+        const cA = cables[aIdx];
+        for (let bIdx = aIdx; bIdx < cables.length; bIdx++) {
+          const cB = cables[bIdx];
+          const sameCable = (aIdx === bIdx);
+          const minDist = (cA.wireRadiusY + cB.wireRadiusY) * 1.15 + 0.014;
+          const minDistSq = minDist * minDist;
+
+          for (let i = 1; i < VERLET_NODES - 1; i++) {
+            const pA = cA.nodes[i];
+            const jStart = sameCable ? i + 3 : 1;
+            for (let j = jStart; j < VERLET_NODES - 1; j++) {
+              const pB = cB.nodes[j];
+              const dx = pB.x - pA.x;
+              const dy = pB.y - pA.y;
+              const dz = pB.z - pA.z;
+              const dSq = dx * dx + dy * dy + dz * dz;
+              if (dSq > 1e-8 && dSq < minDistSq) {
+                const dist = Math.sqrt(dSq);
+                const push = (minDist - dist) * 0.45 / dist;
+                const px = dx * push;
+                const py = dy * push;
+                const pz = dz * push;
+
+                const pinA = cA.isPinned(i);
+                const pinB = cB.isPinned(j);
+                if (!pinA && !pinB) {
+                  pA.x -= px; pA.y = Math.max(cA.wireRadiusY, pA.y - py); pA.z -= pz;
+                  pB.x += px; pB.y = Math.max(cB.wireRadiusY, pB.y + py); pB.z += pz;
+                } else if (pinA && !pinB) {
+                  pB.x += px * 2; pB.y = Math.max(cB.wireRadiusY, pB.y + py * 2); pB.z += pz * 2;
+                } else if (!pinA && pinB) {
+                  pA.x -= px * 2; pA.y = Math.max(cA.wireRadiusY, pA.y - py * 2); pA.z -= pz * 2;
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    function stepPhysics(dt) {
+      for (let i = 0; i < cables.length; i++) {
+        cables[i].integrate(dt);
+      }
+      for (let iter = 0; iter < CONSTRAINT_ITERS; iter++) {
+        for (let i = 0; i < cables.length; i++) {
+          cables[i].solveConstraints(iter);
+        }
+        if (iter === 4 || iter === CONSTRAINT_ITERS - 1) {
+          resolveCableCollisions();
+        }
+      }
+      for (let i = 0; i < cables.length; i++) {
+        cables[i].updateGeometry();
+      }
+    }
+
+    // =========================================================================
+    // CABLE SPAWNING, AUTO-WIRE & LAB RESET
+    // =========================================================================
+    function updateCableCounter() {
+      const el = document.getElementById('cable-counter');
+      if (el) el.textContent = `${cables.length} / ${MAX_CABLES}`;
+    }
+
+    function spawnLooseCable(colorKey) {
+      if (cables.length >= MAX_CABLES) {
+        showToast(`Maximum ${MAX_CABLES} cables on workbench`);
+        return null;
+      }
+      const offset = (cables.length % 4) * 0.52 - 0.78;
+      // Console cable: End 0 (USB) starts toward PC on left, End 1 (RJ45) toward Switch/Router on right
+      const startPos = colorKey === 'console'
+        ? new THREE.Vector3(-4.1 + offset * 0.3, PLUG_RADIUS + 0.05, 2.55 + offset * 0.38)
+        : new THREE.Vector3(-4.0 + offset * 0.4, PLUG_RADIUS + 0.05, 2.35 + offset * 0.38);
+      const endPos = colorKey === 'console'
+        ? new THREE.Vector3( 3.6 + offset * 0.3, PLUG_RADIUS + 0.05, 2.35 + offset * 0.38)
+        : new THREE.Vector3( 4.0 + offset * 0.4, PLUG_RADIUS + 0.05, 2.55 + offset * 0.38);
+      const cable = new VerletCable(colorKey, startPos, endPos);
+      cables.push(cable);
+      updateCableCounter();
+      showToast(colorKey === 'console' ? 'Added RJ45-to-USB Console Cable' : `Added ${CABLE_COLORS[colorKey].name} Cat6 Cable`);
+      return cable;
+    }
+
+    function resetLab() {
+      while (cables.length > 0) {
+        cables.pop().dispose();
+      }
+      deviceConfigs = createInitialDeviceConfigs();
+      consoleLinesBuffer.length = 0;
+      const outEl = document.getElementById('console-output');
+      if (outEl) outEl.textContent = '';
+
+      // Spawn 2 clean starting cables on desk (Dark Gray Cat6 + Flat Console Cable)
+      const c1 = new VerletCable('gray', new THREE.Vector3(-4.1, PLUG_RADIUS, 2.15), new THREE.Vector3(3.8, PLUG_RADIUS, 2.15));
+      const c2 = new VerletCable('console', new THREE.Vector3(-4.2, PLUG_RADIUS, 3.15), new THREE.Vector3(3.4, PLUG_RADIUS, 3.15));
+      cables.push(c1, c2);
+
+      updateCableCounter();
+      recomputeNetworkTopology();
+      showToast('Workbench reset');
+    }
+
+    function autoWireLab() {
+      while (cables.length > 0) {
+        cables.pop().dispose();
+      }
+      const pPcEth = ports.find(p => p.id === 'pc-eth0');
+      const pSw1   = ports.find(p => p.id === 'sw-fa0-1');
+      const pSw8   = ports.find(p => p.id === 'sw-fa0-8');
+      const pRtr1  = ports.find(p => p.id === 'rtr-gig0-1');
+      const pPcUsb = ports.find(p => p.id === 'pc-usb');
+      const pSwCon = ports.find(p => p.id === 'sw-con');
+
+      const cPcSw = new VerletCable('gray', pPcEth.worldPos, pSw1.worldPos);
+      cPcSw.attachToPort(0, pPcEth, true);
+      cPcSw.attachToPort(1, pSw1, true);
+
+      const cSwRtr = new VerletCable('gray', pSw8.worldPos, pRtr1.worldPos);
+      cSwRtr.attachToPort(0, pSw8, true);
+      cSwRtr.attachToPort(1, pRtr1, true);
+
+      // End 0 (USB) -> PC USB port, End 1 (RJ45) -> Switch CON port
+      const cConsole = new VerletCable('console', pPcUsb.worldPos, pSwCon.worldPos);
+      cConsole.attachToPort(0, pPcUsb, true);
+      cConsole.attachToPort(1, pSwCon, true);
+
+      cables.push(cPcSw, cSwRtr, cConsole);
+      updateCableCounter();
+      recomputeNetworkTopology();
+      showToast('Auto-wired LAN + RJ45-to-USB Console');
+    }
+
+    // =========================================================================
+    // LIVE NETWORK TOPOLOGY, LEDS & VLAN ENGINE
+    // =========================================================================
+    function isPortAdminUp(port) {
+      if (port.deviceId === 'pc' || port.portType === 'console' || port.portType === 'usb-console') return true;
+      const cfg = deviceConfigs[port.deviceId];
+      const pCfg = cfg && cfg.ports && cfg.ports[port.portName];
+      return pCfg ? pCfg.adminUp : true;
+    }
+
+    function isPortLinkUp(port) {
+      if (!port || !port.occupiedBy) return false;
+      if (!isPortAdminUp(port)) return false;
+      const otherPort = port.occupiedBy.cable.ports[1 - port.occupiedBy.endIndex];
+      if (!otherPort) return false;
+      return isPortAdminUp(otherPort);
+    }
+
+    function getPhysicalPeer(deviceId, portName) {
+      const port = ports.find(p => p.deviceId === deviceId && p.portName === portName);
+      if (!port || !port.occupiedBy) return null;
+      return port.occupiedBy.cable.ports[1 - port.occupiedBy.endIndex];
+    }
+
+    function vlanAllowedOnSwitchPort(pCfg, vlanId) {
+      if (pCfg.mode === 'access') return pCfg.vlan === vlanId;
+      if (!pCfg.allowedVlans || pCfg.allowedVlans === 'all' || pCfg.allowedVlans === '1-4094') return true;
+      const parts = pCfg.allowedVlans.split(',');
+      for (const part of parts) {
+        const trimmed = part.trim();
+        if (trimmed.includes('-')) {
+          const [s, e] = trimmed.split('-').map(Number);
+          if (vlanId >= s && vlanId <= e) return true;
+        } else if (Number(trimmed) === vlanId) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    function recomputeNetworkTopology() {
+      networkState.pcConnected = false;
+      networkState.pcToSwitch = false;
+      networkState.switchToRouter = false;
+      networkState.pcToRouter = false;
+      networkState.vlanIsolated = false;
+      networkState.activeVlan = 1;
+      networkState.consoleConnectedDevice = null;
+      networkState.links = [];
+
+      let pcSwitchPortCfg = null;
+      let routerSwitchPortCfgs = [];
+
+      for (const cable of cables) {
+        const p0 = cable.ports[0];
+        const p1 = cable.ports[1];
+        if (!p0 || !p1) continue;
+
+        // Console cable: PC USB <-> Switch/Router CON
+        if (cable.isConsole) {
+          if (p0.deviceId === 'pc' && (p1.deviceId === 'switch' || p1.deviceId === 'router')) {
+            networkState.consoleConnectedDevice = p1.deviceId;
+          } else if (p1.deviceId === 'pc' && (p0.deviceId === 'switch' || p0.deviceId === 'router')) {
+            networkState.consoleConnectedDevice = p0.deviceId;
+          }
+          continue;
+        }
+
+        // Ethernet links
+        if (!isPortAdminUp(p0) || !isPortAdminUp(p1)) continue;
+
+        networkState.links.push({ a: p0, b: p1 });
+
+        const devs = [p0.deviceId, p1.deviceId];
+        if (devs.includes('pc')) {
+          networkState.pcConnected = true;
+          if (devs.includes('switch')) {
+            networkState.pcToSwitch = true;
+            const swPort = p0.deviceId === 'switch' ? p0 : p1;
+            pcSwitchPortCfg = deviceConfigs.switch.ports[swPort.portName];
+            networkState.activeVlan = pcSwitchPortCfg.mode === 'access' ? pcSwitchPortCfg.vlan : pcSwitchPortCfg.nativeVlan;
+          }
+          if (devs.includes('router')) {
+            networkState.pcToRouter = true;
+          }
+        }
+        if (devs.includes('switch') && devs.includes('router')) {
+          networkState.switchToRouter = true;
+          const swPort = p0.deviceId === 'switch' ? p0 : p1;
+          routerSwitchPortCfgs.push(deviceConfigs.switch.ports[swPort.portName]);
+        }
+      }
+
+      // Check VLAN path between PC and Router via Switch
+      if (!networkState.pcToRouter && networkState.pcToSwitch && networkState.switchToRouter && pcSwitchPortCfg) {
+        const pcVlan = networkState.activeVlan;
+        const swHasVlan = !!deviceConfigs.switch.vlans[pcVlan];
+        const sharesVlan = swHasVlan && routerSwitchPortCfgs.some(rSwCfg => vlanAllowedOnSwitchPort(rSwCfg, pcVlan));
+        if (sharesVlan) {
+          networkState.pcToRouter = true;
+        } else {
+          networkState.vlanIsolated = true;
+        }
+      }
+
+      // Update 3D port status LEDs
+      for (const port of ports) {
+        const adminUp = isPortAdminUp(port);
+        if (!adminUp) {
+          port.ledMat.color.setHex(0xef4444);
+          port.ledMat.emissive.setHex(0xdc2626);
+          port.ledMat.emissiveIntensity = 1.6;
+        } else if (port.occupiedBy) {
+          const otherEnd = port.occupiedBy.cable.ports[1 - port.occupiedBy.endIndex];
+          if (otherEnd && isPortAdminUp(otherEnd)) {
+            if (port.portType === 'console' || port.portType === 'usb-console') {
+              port.ledMat.color.setHex(0x38bdf8);
+              port.ledMat.emissive.setHex(0x0284c7);
+              port.ledMat.emissiveIntensity = 1.8;
+            } else {
+              port.ledMat.color.setHex(0x10b981);
+              port.ledMat.emissive.setHex(0x059669);
+              port.ledMat.emissiveIntensity = 1.8;
+            }
+          } else {
+            port.ledMat.color.setHex(0xf59e0b);
+            port.ledMat.emissive.setHex(0xd97706);
+            port.ledMat.emissiveIntensity = 1.1;
+          }
+        } else {
+          port.ledMat.color.setHex(0x94a3b8);
+          port.ledMat.emissive.setHex(0x000000);
+          port.ledMat.emissiveIntensity = 0;
+        }
+      }
+
+      syncConsoleConnection();
+      monitorDirty = true;
+    }
+
+    // =========================================================================
+    // CISCO IOS EDUCATIONAL CLI ENGINE
+    // =========================================================================
+    function formatUptime(bootTime) {
+      const sec = Math.max(1, Math.floor((Date.now() - bootTime) / 1000));
+      const mins = Math.floor(sec / 60);
+      const hrs = Math.floor(mins / 60);
+      return `${hrs} hours, ${mins % 60} minutes, ${sec % 60} seconds`;
+    }
+
+    function isValidIPv4(ip) {
+      const parts = ip.split('.');
+      if (parts.length !== 4) return false;
+      return parts.every(p => /^\d+$/.test(p) && Number(p) >= 0 && Number(p) <= 255);
+    }
+
+    function maskToCidr(mask) {
+      if (!isValidIPv4(mask)) return 24;
+      return mask.split('.').reduce((acc, oct) => acc + Number(oct).toString(2).split('1').length - 1, 0);
+    }
+
+    function computeNetworkAddr(ip, mask) {
+      const a = ip.split('.').map(Number);
+      const b = mask.split('.').map(Number);
+      return a.map((v, i) => v & b[i]).join('.');
+    }
+
+    function matchAbbrev(input, candidates) {
+      if (!input) return null;
+      const low = input.toLowerCase();
+      const exact = candidates.find(c => c.toLowerCase() === low);
+      if (exact) return exact;
+      const matches = candidates.filter(c => c.toLowerCase().startsWith(low));
+      return matches.length === 1 ? matches[0] : (matches.length > 1 ? '__AMBIGUOUS__' : null);
+    }
+
+    function resolveInterfaceName(devId, rawStr) {
+      const cfg = deviceConfigs[devId];
+      const s = rawStr.toLowerCase().replace(/\s+/g, '');
+      if (devId === 'switch') {
+        const mVlan = s.match(/^(?:vl|vla|vlan)(\d+)$/);
+        if (mVlan) {
+          const id = Number(mVlan[1]);
+          if (id >= 1 && id <= 4094) return `Vlan${id}`;
+        }
+        const mFa = s.match(/^(?:f|fa|fas|fast|fastethernet)(?:0\/)?(\d+)$/);
+        if (mFa) {
+          const num = Number(mFa[1]);
+          if (cfg.ports[`Fa0/${num}`]) return `Fa0/${num}`;
+        }
+      } else {
+        const mGig = s.match(/^(?:g|gi|gig|giga|gigabit|gigabitethernet)(?:0\/)?(\d+)$/);
+        if (mGig) {
+          const num = Number(mGig[1]);
+          if (cfg.ports[`Gig0/${num}`]) return `Gig0/${num}`;
+        }
+      }
+      return null;
+    }
+
+    function parseInterfaceRange(devId, rawRange) {
+      const results = [];
+      const chunks = rawRange.split(',').map(c => c.trim()).filter(Boolean);
+      for (const chunk of chunks) {
+        const m = chunk.toLowerCase().match(/^(f|fa|fastethernet|g|gi|gig|gigabitethernet)\s*0\/(\d+)\s*-\s*(\d+)$/);
+        if (m) {
+          const prefix = devId === 'switch' ? 'Fa0/' : 'Gig0/';
+          const start = Number(m[2]);
+          const end = Number(m[3]);
+          if (start <= end) {
+            for (let i = start; i <= end; i++) {
+              const name = `${prefix}${i}`;
+              if (deviceConfigs[devId].ports[name]) results.push(name);
+            }
+          }
+        } else {
+          const single = resolveInterfaceName(devId, chunk);
+          if (single && deviceConfigs[devId].ports[single]) results.push(single);
+        }
+      }
+      return [...new Set(results)];
+    }
+
+    function applyPipeFilter(text, pipeStr) {
+      if (!pipeStr) return text;
+      const tokens = pipeStr.trim().split(/\s+/);
+      const op = matchAbbrev(tokens[0], ['include', 'exclude', 'begin', 'section']);
+      const pattern = tokens.slice(1).join(' ');
+      if (!op || op === '__AMBIGUOUS__' || !pattern) return '% Invalid input detected at \'^\' marker.';
+      let regex;
+      try {
+        regex = new RegExp(pattern, 'i');
+      } catch (_) {
+        regex = new RegExp(pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+      }
+      const lines = text.split('\n');
+      if (op === 'include') return lines.filter(l => regex.test(l)).join('\n');
+      if (op === 'exclude') return lines.filter(l => !regex.test(l)).join('\n');
+      if (op === 'begin') {
+        const idx = lines.findIndex(l => regex.test(l));
+        return idx === -1 ? '' : lines.slice(idx).join('\n');
+      }
+      if (op === 'section') {
+        const out = [];
+        let capturing = false;
+        for (const l of lines) {
+          if (!l.startsWith(' ') && regex.test(l)) {
+            capturing = true;
+            out.push(l);
+          } else if (capturing) {
+            if (l.startsWith(' ')) out.push(l);
+            else capturing = false;
+          }
+        }
+        return out.join('\n');
+      }
+      return text;
+    }
+
+    function buildRunningConfig(devId) {
+      const cfg = deviceConfigs[devId];
+      const out = [
+        'Building configuration...',
+        '',
+        'Current configuration : 1842 bytes',
+        '!',
+        `version ${cfg.iosVersion.split('(')[0]}`,
+        'no service timestamps log datetime msec',
+        'no service timestamps debug datetime msec',
+        cfg.servicePasswordEncryption ? 'service password-encryption' : 'no service password-encryption',
+        '!',
+        `hostname ${cfg.hostname}`,
+        '!',
+      ];
+
+      if (cfg.enableSecret) out.push(`enable secret 5 $1$mERr$9cTjUIEqNGurQiFU.ZeCi1`);
+      if (cfg.enablePassword) out.push(`enable password ${cfg.servicePasswordEncryption ? '7 0822455D0A16' : cfg.enablePassword}`);
+      if (!cfg.ipDomainLookup) out.push('no ip domain-lookup');
+      out.push('!');
+
+      if (devId === 'router') {
+        for (const ex of cfg.dhcpExcluded) {
+          out.push(`ip dhcp excluded-address ${ex}`);
+        }
+        for (const [poolName, pool] of Object.entries(cfg.dhcpPools)) {
+          out.push(`ip dhcp pool ${poolName}`);
+          if (pool.network) out.push(` network ${pool.network} ${pool.mask}`);
+          if (pool.defaultRouter) out.push(` default-router ${pool.defaultRouter}`);
+          if (pool.dnsServer) out.push(` dns-server ${pool.dnsServer}`);
+          if (pool.domainName) out.push(` domain-name ${pool.domainName}`);
+          out.push('!');
+        }
+      }
+
+      for (const pCfg of Object.values(cfg.ports)) {
+        out.push(`interface ${pCfg.fullName}`);
+        if (pCfg.description) out.push(` description ${pCfg.description}`);
+        if (devId === 'switch') {
+          if (pCfg.mode === 'trunk') {
+            out.push(' switchport mode trunk');
+            if (pCfg.nativeVlan !== 1) out.push(` switchport trunk native vlan ${pCfg.nativeVlan}`);
+            if (pCfg.allowedVlans !== '1-4094') out.push(` switchport trunk allowed vlan ${pCfg.allowedVlans}`);
+          } else {
+            if (pCfg.vlan !== 1) out.push(` switchport access vlan ${pCfg.vlan}`);
+            out.push(' switchport mode access');
+          }
+          if (pCfg.portSecurity.enabled) {
+            out.push(' switchport port-security');
+            if (pCfg.portSecurity.maximum !== 1) out.push(` switchport port-security maximum ${pCfg.portSecurity.maximum}`);
+            if (pCfg.portSecurity.violation !== 'shutdown') out.push(` switchport port-security violation ${pCfg.portSecurity.violation}`);
+            if (pCfg.portSecurity.sticky) out.push(' switchport port-security mac-address sticky');
+          }
+        } else {
+          if (pCfg.ip !== 'unassigned') out.push(` ip address ${pCfg.ip} ${pCfg.mask}`);
+          else out.push(' no ip address');
+          if (pCfg.aclIn) out.push(` ip access-group ${pCfg.aclIn} in`);
+          if (pCfg.aclOut) out.push(` ip access-group ${pCfg.aclOut} out`);
+        }
+        if (pCfg.duplex !== 'auto') out.push(` duplex ${pCfg.duplex}`);
+        if (pCfg.speed !== 'auto') out.push(` speed ${pCfg.speed}`);
+        if (!pCfg.adminUp) out.push(' shutdown');
+        out.push('!');
+      }
+
+      if (devId === 'switch') {
+        for (const [vid, svi] of Object.entries(cfg.svis)) {
+          out.push(`interface Vlan${vid}`);
+          if (svi.description) out.push(` description ${svi.description}`);
+          if (svi.ip !== 'unassigned') out.push(` ip address ${svi.ip} ${svi.mask}`);
+          else out.push(' no ip address');
+          if (!svi.adminUp) out.push(' shutdown');
+          out.push('!');
+        }
+        if (cfg.defaultGateway) out.push(`ip default-gateway ${cfg.defaultGateway}\n!`);
+      } else {
+        for (const r of cfg.staticRoutes) {
+          out.push(`ip route ${r.dest} ${r.mask} ${r.nextHop}`);
+        }
+        if (cfg.staticRoutes.length) out.push('!');
+      }
+
+      for (const [aclId, entries] of Object.entries(cfg.acls)) {
+        for (const entry of entries) {
+          out.push(`access-list ${aclId} ${entry}`);
+        }
+      }
+      if (Object.keys(cfg.acls).length) out.push('!');
+
+      if (cfg.bannerMotd) {
+        out.push(`banner motd ^C${cfg.bannerMotd}^C`);
+        out.push('!');
+      }
+
+      for (const [lineKey, lCfg] of Object.entries(cfg.lines)) {
+        out.push(`line ${lineKey.replace('console', 'con')}`);
+        if (lCfg.execTimeout !== '10 0') out.push(` exec-timeout ${lCfg.execTimeout}`);
+        if (lCfg.password) out.push(` password ${cfg.servicePasswordEncryption ? '7 0822455D0A16' : lCfg.password}`);
+        if (lCfg.loggingSync) out.push(' logging synchronous');
+        if (lCfg.login) out.push(' login');
+        if (lCfg.transportInput !== 'all') out.push(` transport input ${lCfg.transportInput}`);
+      }
+      out.push('!');
+      out.push('end');
+      return out.join('\n');
+    }
+
+    function executeShowCommand(devId, args) {
+      const cfg = deviceConfigs[devId];
+      if (args.length === 0) return '% Incomplete command.';
+
+      const subList = [
+        'running-config', 'startup-config', 'version', 'ip', 'interfaces', 'vlan',
+        'mac', 'spanning-tree', 'port-security', 'cdp', 'arp', 'access-lists',
+        'clock', 'history',
+      ];
+      const sub = matchAbbrev(args[0], subList);
+      if (sub === '__AMBIGUOUS__') return `% Ambiguous command:  "show ${args.join(' ')}"`;
+      if (!sub) return '% Invalid input detected at \'^\' marker.';
+
+      if (sub === 'running-config') {
+        if (consoleState.mode === 'user') return '% Invalid input detected at \'^\' marker.';
+        return buildRunningConfig(devId);
+      }
+
+      if (sub === 'startup-config') {
+        if (consoleState.mode === 'user') return '% Invalid input detected at \'^\' marker.';
+        return cfg.startupConfig ? cfg.startupConfig : 'startup-config is not present';
+      }
+
+      if (sub === 'version') {
+        return [
+          `Cisco IOS Software, ${cfg.model} Software (${cfg.iosImage}), Version ${cfg.iosVersion}, RELEASE SOFTWARE (fc1)`,
+          `System image file is "flash:/${cfg.iosImage}"`,
+          '',
+          `cisco ${cfg.model} processor with 262144K bytes of memory.`,
+          `Processor board ID ${cfg.serial}`,
+          devId === 'switch' ? '8 FastEthernet interfaces' : '4 Gigabit Ethernet interfaces',
+          `Base ethernet MAC Address       : ${cfg.baseMac}`,
+          `${cfg.hostname} uptime is ${formatUptime(cfg.bootTime)}`,
+          'Configuration register is 0x2102',
+        ].join('\n');
+      }
+
+      if (sub === 'clock') {
+        const now = new Date();
+        return now.toUTCString().replace('GMT', 'UTC');
+      }
+
+      if (sub === 'history') {
+        return consoleState.history.slice(-15).map(h => `  ${h}`).join('\n');
+      }
+
+      if (sub === 'access-lists') {
+        const keys = Object.keys(cfg.acls);
+        if (!keys.length) return '';
+        const out = [];
+        for (const id of keys) {
+          const isExt = Number(id) >= 100;
+          out.push(`${isExt ? 'Extended' : 'Standard'} IP access list ${id}`);
+          cfg.acls[id].forEach((rule, i) => out.push(`    ${(i + 1) * 10} ${rule}`));
+        }
+        return out.join('\n');
+      }
+
+      if (sub === 'ip') {
+        if (args.length < 2) return '% Incomplete command.';
+        const ipSub = matchAbbrev(args[1], ['interface', 'route', 'dhcp', 'arp']);
+        if (!ipSub || ipSub === '__AMBIGUOUS__') return '% Invalid input detected at \'^\' marker.';
+
+        if (ipSub === 'interface') {
+          const header = 'Interface              IP-Address      OK? Method Status                Protocol';
+          const rows = [header];
+          for (const pCfg of Object.values(cfg.ports)) {
+            const pObj = ports.find(p => p.deviceId === devId && p.portName === pCfg.name);
+            const linked = isPortLinkUp(pObj);
+            const status = !pCfg.adminUp ? 'administratively down' : (linked ? 'up' : 'down');
+            const proto = (pCfg.adminUp && linked) ? 'up' : 'down';
+            const ip = pCfg.ip || 'unassigned';
+            const method = ip === 'unassigned' ? 'unset' : 'manual';
+            rows.push(
+              pCfg.fullName.padEnd(23) +
+              ip.padEnd(16) +
+              'YES '.padEnd(4) +
+              method.padEnd(7) +
+              status.padEnd(22) +
+              proto
+            );
+          }
+          if (devId === 'switch') {
+            for (const svi of Object.values(cfg.svis)) {
+              const status = svi.adminUp ? 'up' : 'administratively down';
+              const proto = svi.adminUp ? 'up' : 'down';
+              rows.push(
+                svi.name.padEnd(23) +
+                svi.ip.padEnd(16) +
+                'YES '.padEnd(4) +
+                (svi.ip === 'unassigned' ? 'unset' : 'manual').padEnd(7) +
+                status.padEnd(22) +
+                proto
+              );
+            }
+          }
+          return rows.join('\n');
+        }
+
+        if (ipSub === 'route') {
+          if (devId === 'switch') {
+            return cfg.defaultGateway
+              ? `Default gateway is ${cfg.defaultGateway}`
+              : 'Default gateway is not set';
+          }
+          const out = [
+            'Codes: L - local, C - connected, S - static, R - RIP, O - OSPF, * - candidate default',
+            '',
+          ];
+          const hasDefault = cfg.staticRoutes.find(r => r.dest === '0.0.0.0' && r.mask === '0.0.0.0');
+          out.push(hasDefault ? `Gateway of last resort is ${hasDefault.nextHop} to network 0.0.0.0` : 'Gateway of last resort is not set');
+          out.push('');
+
+          for (const pCfg of Object.values(cfg.ports)) {
+            const pObj = ports.find(p => p.deviceId === 'router' && p.portName === pCfg.name);
+            if (pCfg.ip !== 'unassigned' && pCfg.adminUp && (pCfg.name === 'Gig0/0' || isPortLinkUp(pObj))) {
+              const net = computeNetworkAddr(pCfg.ip, pCfg.mask);
+              const cidr = maskToCidr(pCfg.mask);
+              out.push(`C    ${net}/${cidr} is directly connected, ${pCfg.fullName}`);
+              out.push(`L    ${pCfg.ip}/32 is directly connected, ${pCfg.fullName}`);
+            }
+          }
+          for (const r of cfg.staticRoutes) {
+            const isDef = r.dest === '0.0.0.0' && r.mask === '0.0.0.0';
+            out.push(`${isDef ? 'S*' : 'S '}   ${r.dest}/${maskToCidr(r.mask)} [1/0] via ${r.nextHop}`);
+          }
+          return out.join('\n');
+        }
+
+        if (ipSub === 'dhcp') {
+          if (devId !== 'router') return '% Invalid input detected at \'^\' marker.';
+          const pools = Object.entries(cfg.dhcpPools);
+          if (!pools.length) return 'No DHCP pools configured.';
+          const out = [];
+          for (const [name, p] of pools) {
+            out.push(`Pool ${name} :`);
+            out.push(` Network        : ${p.network || 'unset'} ${p.mask || ''}`);
+            out.push(` Default-router : ${p.defaultRouter || 'unset'}`);
+            out.push(` DNS-server     : ${p.dnsServer || 'unset'}`);
+            out.push('');
+          }
+          return out.join('\n').trimEnd();
+        }
+      }
+
+      if (sub === 'interfaces') {
+        if (args[1]) {
+          const opt = matchAbbrev(args[1], ['status', 'trunk', 'switchport']);
+          if (opt === 'status' && devId === 'switch') {
+            const rows = ['Port      Name               Status       Vlan       Duplex  Speed Type'];
+            for (const pCfg of Object.values(cfg.ports)) {
+              const pObj = ports.find(p => p.deviceId === 'switch' && p.portName === pCfg.name);
+              const st = !pCfg.adminUp ? 'disabled' : (isPortLinkUp(pObj) ? 'connected' : 'notconnect');
+              const vl = pCfg.mode === 'trunk' ? 'trunk' : String(pCfg.vlan);
+              rows.push(
+                pCfg.name.padEnd(10) +
+                (pCfg.description || '').slice(0, 18).padEnd(19) +
+                st.padEnd(13) +
+                vl.padEnd(11) +
+                pCfg.duplex.padEnd(8) +
+                pCfg.speed.padEnd(6) +
+                '10/100BaseTX'
+              );
+            }
+            return rows.join('\n');
+          }
+          if (opt === 'trunk' && devId === 'switch') {
+            const trunks = Object.values(cfg.ports).filter(p => p.mode === 'trunk');
+            if (!trunks.length) return '';
+            const rows = ['Port        Mode         Encapsulation  Status        Native vlan'];
+            for (const t of trunks) {
+              const pObj = ports.find(p => p.deviceId === 'switch' && p.portName === t.name);
+              rows.push(
+                t.name.padEnd(12) +
+                'on'.padEnd(13) +
+                '802.1q'.padEnd(15) +
+                (isPortLinkUp(pObj) ? 'trunking' : 'not-trunking').padEnd(14) +
+                String(t.nativeVlan)
+              );
+            }
+            rows.push('', 'Port        Vlans allowed on trunk');
+            for (const t of trunks) {
+              rows.push(`${t.name.padEnd(12)}${t.allowedVlans}`);
+            }
+            return rows.join('\n');
+          }
+          if (opt === 'switchport' && devId === 'switch') {
+            const out = [];
+            for (const pCfg of Object.values(cfg.ports)) {
+              out.push(
+                `Name: ${pCfg.name}`,
+                `Switchport: Enabled`,
+                `Administrative Mode: static ${pCfg.mode}`,
+                `Access Mode VLAN: ${pCfg.vlan} (${(cfg.vlans[pCfg.vlan] && cfg.vlans[pCfg.vlan].name) || 'inactive'})`,
+                `Trunking Native Mode VLAN: ${pCfg.nativeVlan}`,
+                ''
+              );
+            }
+            return out.join('\n').trimEnd();
+          }
+          const targetIf = resolveInterfaceName(devId, args.slice(1).join(''));
+          if (targetIf && cfg.ports[targetIf]) {
+            const pCfg = cfg.ports[targetIf];
+            const pObj = ports.find(p => p.deviceId === devId && p.portName === targetIf);
+            const up = isPortLinkUp(pObj);
+            return [
+              `${pCfg.fullName} is ${!pCfg.adminUp ? 'administratively down' : (up ? 'up' : 'down')}, line protocol is ${up ? 'up (connected)' : 'down (notconnect)'}`,
+              `  Hardware is ${devId === 'switch' ? 'Fast Ethernet' : 'CN Gigabit Ethernet'}, address is ${pCfg.mac}`,
+              pCfg.description ? `  Description: ${pCfg.description}` : null,
+              pCfg.ip !== 'unassigned' ? `  Internet address is ${pCfg.ip}/${maskToCidr(pCfg.mask)}` : null,
+              `  MTU 1500 bytes, BW ${devId === 'switch' ? '100000' : '1000000'} Kbit/sec, DLY 100 usec`,
+              `  Encapsulation ARPA, loopback not set`,
+              `  ${pCfg.duplex}-duplex, ${pCfg.speed}-speed`,
+            ].filter(Boolean).join('\n');
+          }
+          return '% Invalid input detected at \'^\' marker.';
+        }
+
+        // Default brief list for all interfaces
+        const out = [];
+        for (const pCfg of Object.values(cfg.ports)) {
+          const pObj = ports.find(p => p.deviceId === devId && p.portName === pCfg.name);
+          const up = isPortLinkUp(pObj);
+          out.push(`${pCfg.fullName} is ${!pCfg.adminUp ? 'administratively down' : (up ? 'up' : 'down')}, line protocol is ${up ? 'up' : 'down'}`);
+          out.push(`  Hardware address is ${pCfg.mac}, MTU 1500 bytes`);
+        }
+        return out.join('\n');
+      }
+
+      if (sub === 'vlan') {
+        if (devId !== 'switch') return '% Invalid input detected at \'^\' marker.';
+        const rows = [
+          'VLAN Name                             Status    Ports',
+          '---- -------------------------------- --------- -------------------------------',
+        ];
+        const vids = Object.keys(cfg.vlans).map(Number).sort((a, b) => a - b);
+        for (const vid of vids) {
+          const v = cfg.vlans[vid];
+          const assigned = Object.values(cfg.ports)
+            .filter(p => p.mode === 'access' && p.vlan === vid)
+            .map(p => p.name)
+            .join(', ');
+          rows.push(
+            String(vid).padEnd(5) +
+            v.name.slice(0, 32).padEnd(33) +
+            v.status.padEnd(10) +
+            assigned
+          );
+        }
+        return rows.join('\n');
+      }
+
+      if (sub === 'mac') {
+        if (devId !== 'switch') return '% Invalid input detected at \'^\' marker.';
+        const rows = [
+          '          Mac Address Table',
+          '-------------------------------------------',
+          'Vlan    Mac Address       Type        Ports',
+          '----    -----------       --------    -----',
+        ];
+        for (const pCfg of Object.values(cfg.ports)) {
+          const pObj = ports.find(p => p.deviceId === 'switch' && p.portName === pCfg.name);
+          if (!isPortLinkUp(pObj)) continue;
+          const peer = getPhysicalPeer('switch', pCfg.name);
+          if (!peer) continue;
+          let peerMac = '0050.56C0.0008';
+          if (peer.deviceId === 'router') {
+            peerMac = deviceConfigs.router.ports[peer.portName].mac;
+          } else if (peer.deviceId === 'switch') {
+            peerMac = deviceConfigs.switch.ports[peer.portName].mac;
+          }
+          const vid = pCfg.mode === 'access' ? pCfg.vlan : pCfg.nativeVlan;
+          const type = pCfg.portSecurity.sticky ? 'STATIC' : 'DYNAMIC';
+          rows.push(`${String(vid).padStart(4)}    ${peerMac.padEnd(18)}${type.padEnd(12)}${pCfg.name}`);
+        }
+        return rows.join('\n');
+      }
+
+      if (sub === 'spanning-tree') {
+        if (devId !== 'switch') return '% Invalid input detected at \'^\' marker.';
+        const rows = [
+          'VLAN0001',
+          '  Spanning tree enabled protocol ieee',
+          `  Root ID    Priority    32769`,
+          `             Address     ${cfg.baseMac}`,
+          '             This bridge is the root',
+          '  Bridge ID  Priority    32769  (priority 32768 sys-id-ext 1)',
+          `             Address     ${cfg.baseMac}`,
+          '',
+          'Interface        Role Sts Cost      Prio.Nbr Type',
+          '---------------- ---- --- --------- -------- --------------------------------',
+        ];
+        for (const pCfg of Object.values(cfg.ports)) {
+          const pObj = ports.find(p => p.deviceId === 'switch' && p.portName === pCfg.name);
+          if (isPortLinkUp(pObj) && (pCfg.vlan === 1 || pCfg.mode === 'trunk')) {
+            const num = pCfg.name.split('/')[1];
+            rows.push(`${pCfg.name.padEnd(17)}Desg FWD 19        128.${num.padEnd(5)}P2p`);
+          }
+        }
+        return rows.join('\n');
+      }
+
+      if (sub === 'port-security') {
+        if (devId !== 'switch') return '% Invalid input detected at \'^\' marker.';
+        const rows = [
+          'Secure Port  MaxSecureAddr  CurrentAddr  SecurityViolation  Security Action',
+          '                (Count)       (Count)          (Count)',
+          '---------------------------------------------------------------------------',
+        ];
+        for (const pCfg of Object.values(cfg.ports)) {
+          if (!pCfg.portSecurity.enabled) continue;
+          const pObj = ports.find(p => p.deviceId === 'switch' && p.portName === pCfg.name);
+          const cur = isPortLinkUp(pObj) ? 1 : 0;
+          rows.push(
+            pCfg.name.padEnd(13) +
+            String(pCfg.portSecurity.maximum).padStart(10) +
+            String(cur).padStart(14) +
+            '0'.padStart(19) +
+            '  ' + pCfg.portSecurity.violation
+          );
+        }
+        return rows.join('\n');
+      }
+
+      if (sub === 'cdp') {
+        const detail = args.some(a => a.toLowerCase().startsWith('det'));
+        const neighbors = [];
+        for (const pCfg of Object.values(cfg.ports)) {
+          const pObj = ports.find(p => p.deviceId === devId && p.portName === pCfg.name);
+          if (!isPortLinkUp(pObj)) continue;
+          const peer = getPhysicalPeer(devId, pCfg.name);
+          if (!peer || peer.deviceId === 'pc') continue;
+          const peerCfg = deviceConfigs[peer.deviceId];
+          neighbors.push({
+            localIf: pCfg.name,
+            peerHost: peerCfg.hostname,
+            peerModel: peerCfg.model,
+            peerCap: peer.deviceId === 'router' ? 'R S I' : 'S I',
+            peerPort: peer.portName,
+            peerIp: peer.deviceId === 'router'
+              ? peerCfg.ports[peer.portName].ip
+              : (peerCfg.svis[1] ? peerCfg.svis[1].ip : 'unassigned'),
+            peerIos: peerCfg.iosVersion,
+          });
+        }
+        if (detail) {
+          if (!neighbors.length) return 'No CDP neighbors found.';
+          return neighbors.map(n => [
+            '-------------------------',
+            `Device ID: ${n.peerHost}`,
+            'Entry address(es):',
+            `  IP address: ${n.peerIp}`,
+            `Platform: cisco ${n.peerModel},  Capabilities: ${n.peerCap}`,
+            `Interface: ${n.localIf},  Port ID (outgoing port): ${n.peerPort}`,
+            'Holdtime : 154 sec',
+            `Version : Cisco IOS Software, Version ${n.peerIos}`,
+          ].join('\n')).join('\n');
+        }
+        const rows = [
+          'Capability Codes: R - Router, T - Trans Bridge, B - Source Route Bridge',
+          '                  S - Switch, H - Host, I - IGMP, r - Repeater',
+          '',
+          'Device ID        Local Intrfce     Holdtme    Capability  Platform  Port ID',
+        ];
+        for (const n of neighbors) {
+          rows.push(
+            n.peerHost.padEnd(17) +
+            n.localIf.padEnd(18) +
+            '154'.padEnd(11) +
+            n.peerCap.padEnd(12) +
+            n.peerModel.slice(0, 9).padEnd(10) +
+            n.peerPort
+          );
+        }
+        return rows.join('\n');
+      }
+
+      if (sub === 'arp') {
+        const rows = ['Protocol  Address          Age (min)  Hardware Addr   Type   Interface'];
+        if (devId === 'router') {
+          for (const pCfg of Object.values(cfg.ports)) {
+            if (pCfg.ip !== 'unassigned' && pCfg.adminUp) {
+              rows.push(`Internet  ${pCfg.ip.padEnd(17)}-          ${pCfg.mac}  ARPA   ${pCfg.fullName}`);
+            }
+          }
+          if (networkState.pcToRouter) {
+            rows.push(`Internet  ${'192.168.1.10'.padEnd(17)}2          0050.56C0.0008  ARPA   GigabitEthernet0/1`);
+          }
+        } else {
+          for (const svi of Object.values(cfg.svis)) {
+            if (svi.ip !== 'unassigned' && svi.adminUp) {
+              rows.push(`Internet  ${svi.ip.padEnd(17)}-          ${cfg.baseMac}  ARPA   ${svi.name}`);
+            }
+          }
+        }
+        return rows.join('\n');
+      }
+
+      return '% Invalid input detected at \'^\' marker.';
+    }
+
+    function getContextHelp(devId) {
+      const m = consoleState.mode;
+      if (m === 'user') {
+        return [
+          'Exec commands:',
+          '  enable            Turn on privileged commands',
+          '  exit              Exit from the EXEC',
+          '  ping              Send echo messages',
+          '  show              Show running system information',
+          '  traceroute        Trace route to destination',
+        ].join('\n');
+      }
+      if (m === 'priv') {
+        return [
+          'Exec commands:',
+          '  clear             Reset functions',
+          '  configure         Enter configuration mode',
+          '  copy              Copy from one file to another',
+          '  disable           Turn off privileged commands',
+          '  erase             Erase a filesystem',
+          '  exit              Exit from the EXEC',
+          '  ping              Send echo messages',
+          '  reload            Halt and perform a cold restart',
+          '  show              Show running system information',
+          '  traceroute        Trace route to destination',
+          '  write             Write running configuration to memory',
+        ].join('\n');
+      }
+      if (m === 'config') {
+        const base = [
+          'Configure commands:',
+          '  access-list       Add an access list entry',
+          '  banner            Define a login banner',
+          '  do                To run exec commands in config mode',
+          '  enable            Modify enable password parameters',
+          '  end               Exit from configure mode',
+          '  exit              Exit from configure mode',
+          '  hostname          Set system\'s network name',
+          '  interface         Select an interface to configure',
+          '  ip                Global IP configuration subcommands',
+          '  line              Configure a terminal line',
+          '  no                Negate a command or set its defaults',
+          '  service           Modify use of network based services',
+        ];
+        if (devId === 'switch') base.push('  vlan              Vlan commands');
+        return base.join('\n');
+      }
+      if (m === 'if' || m === 'if-range') {
+        const base = [
+          'Interface configuration commands:',
+          '  description       Interface specific description',
+          '  do                To run exec commands in config mode',
+          '  duplex            Configure duplex operation',
+          '  end               Exit from configure mode',
+          '  exit              Exit from interface configuration mode',
+          '  ip                Interface Internet Protocol config commands',
+          '  no                Negate a command or set its defaults',
+          '  shutdown          Shutdown the selected interface',
+          '  speed             Configure speed operation',
+        ];
+        if (devId === 'switch') base.push('  switchport        Set switching mode characteristics');
+        return base.join('\n');
+      }
+      if (m === 'vlan') {
+        return ['VLAN configuration commands:', '  exit              Apply changes and exit', '  name              Ascii name of the VLAN'].join('\n');
+      }
+      if (m === 'line') {
+        return [
+          'Line configuration commands:',
+          '  exec-timeout      Set the EXEC timeout',
+          '  exit              Exit from line configuration mode',
+          '  logging           Modify message logging facilities',
+          '  login             Enable password checking',
+          '  password          Set a password',
+          '  transport         Define transport protocols for line',
+        ].join('\n');
+      }
+      if (m === 'dhcp') {
+        return [
+          'DHCP pool configuration commands:',
+          '  default-router    Default routers',
+          '  dns-server        DNS servers',
+          '  domain-name       Domain name',
+          '  exit              Exit from DHCP pool configuration mode',
+          '  network           Network number and mask',
+        ].join('\n');
+      }
+      return '';
+    }
+
+    function getConsolePrompt() {
+      const devId = consoleState.connectedDevice;
+      if (!devId) return '';
+      if (consoleState.awaitingPassword) return 'Password: ';
+      if (consoleState.awaitingConfirm === 'copy') return 'Destination filename [startup-config]? ';
+      if (consoleState.awaitingConfirm === 'reload') return 'Proceed with reload? [confirm]';
+      if (consoleState.awaitingConfirm === 'erase') return 'Erasing the nvram filesystem will remove all configuration files! Continue? [confirm]';
+
+      const host = deviceConfigs[devId].hostname;
+      switch (consoleState.mode) {
+        case 'user':     return `${host}>`;
+        case 'priv':     return `${host}#`;
+        case 'config':   return `${host}(config)#`;
+        case 'if':       return `${host}(config-if)#`;
+        case 'if-range': return `${host}(config-if-range)#`;
+        case 'vlan':     return `${host}(config-vlan)#`;
+        case 'line':     return `${host}(config-line)#`;
+        case 'dhcp':     return `${host}(dhcp-config)#`;
+        default:         return `${host}>`;
+      }
+    }
+
+    function appendConsoleLine(text = '') {
+      const lines = String(text).split('\n');
+      for (const l of lines) {
+        consoleLinesBuffer.push(l);
+      }
+      while (consoleLinesBuffer.length > MAX_CONSOLE_LINES) {
+        consoleLinesBuffer.shift();
+      }
+      const outEl = document.getElementById('console-output');
+      const screenEl = document.getElementById('console-screen');
+      if (outEl) {
+        outEl.textContent = consoleLinesBuffer.join('\n');
+      }
+      if (screenEl) {
+        screenEl.scrollTop = screenEl.scrollHeight;
+      }
+      monitorDirty = true;
+    }
+
+    function renderConsoleActiveLine() {
+      const promptEl = document.getElementById('console-prompt');
+      const beforeEl = document.getElementById('console-typed-before');
+      const cursorEl = document.getElementById('console-cursor');
+      const afterEl = document.getElementById('console-typed-after');
+      const inputEl = document.getElementById('console-input');
+      const screenEl = document.getElementById('console-screen');
+      if (!promptEl || !beforeEl || !cursorEl || !afterEl || !inputEl) return;
+
+      const devId = consoleState.connectedDevice;
+      promptEl.textContent = getConsolePrompt();
+
+      if (!devId || consoleState.awaitingPassword) {
+        beforeEl.textContent = '';
+        cursorEl.textContent = '\u00A0';
+        afterEl.textContent = '';
+      } else {
+        const val = inputEl.value;
+        const pos = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : val.length;
+        beforeEl.textContent = val.slice(0, pos);
+        cursorEl.textContent = pos < val.length ? val[pos] : '\u00A0';
+        afterEl.textContent = pos < val.length ? val.slice(pos + 1) : '';
+      }
+
+      if (screenEl) {
+        screenEl.scrollTop = screenEl.scrollHeight;
+      }
+    }
+
+    function updateConsoleUI() {
+      const devId = consoleState.connectedDevice;
+      const inputEl = document.getElementById('console-input');
+
+      if (inputEl) {
+        inputEl.disabled = !devId;
+        inputEl.type = consoleState.awaitingPassword ? 'password' : 'text';
+        if (!devId) inputEl.value = '';
+      }
+      renderConsoleActiveLine();
+      monitorDirty = true;
+    }
+
+    function syncConsoleConnection() {
+      const newDev = networkState.consoleConnectedDevice;
+      if (newDev === consoleState.connectedDevice) {
+        updateConsoleUI();
+        return;
+      }
+
+      consoleState.connectedDevice = newDev;
+      consoleState.mode = 'user';
+      consoleState.selectedIfs = [];
+      consoleState.selectedVlan = null;
+      consoleState.selectedLine = null;
+      consoleState.selectedDhcpPool = null;
+      consoleState.awaitingPassword = null;
+      consoleState.awaitingConfirm = null;
+      consoleState.authenticatedConsole = false;
+
+      if (newDev) {
+        const cfg = deviceConfigs[newDev];
+        if (consoleLinesBuffer.length > 0) appendConsoleLine('');
+        if (cfg.bannerMotd) {
+          appendConsoleLine(cfg.bannerMotd);
+          appendConsoleLine('');
+        }
+        const conLine = cfg.lines['console 0'];
+        if (conLine && conLine.login && conLine.password) {
+          appendConsoleLine('User Access Verification');
+          consoleState.awaitingPassword = 'console';
+        }
+      } else if (consoleLinesBuffer.length > 0) {
+        appendConsoleLine('');
+      }
+      updateConsoleUI();
+    }
+
+    function executeConsoleCommand(rawInput) {
+      const devId = consoleState.connectedDevice;
+      if (!devId) return;
+      const cfg = deviceConfigs[devId];
+
+      // Handle interactive password prompts
+      if (consoleState.awaitingPassword) {
+        const kind = consoleState.awaitingPassword;
+        appendConsoleLine(getConsolePrompt());
+        if (kind === 'console') {
+          if (rawInput === cfg.lines['console 0'].password) {
+            consoleState.awaitingPassword = null;
+            consoleState.authenticatedConsole = true;
+          } else {
+            appendConsoleLine('% Bad passwords');
+          }
+        } else if (kind === 'enable') {
+          const expected = cfg.enableSecret || cfg.enablePassword;
+          if (rawInput === expected) {
+            consoleState.awaitingPassword = null;
+            consoleState.mode = 'priv';
+          } else {
+            appendConsoleLine('% Access denied');
+            consoleState.awaitingPassword = null;
+          }
+        }
+        updateConsoleUI();
+        return;
+      }
+
+      // Handle interactive confirmations (copy / reload / erase)
+      if (consoleState.awaitingConfirm) {
+        const confirmKind = consoleState.awaitingConfirm;
+        appendConsoleLine(`${getConsolePrompt()}${rawInput}`);
+        consoleState.awaitingConfirm = null;
+        const low = rawInput.trim().toLowerCase();
+        if (low === '' || low === 'y' || low === 'yes' || (confirmKind === 'copy' && low === 'startup-config')) {
+          if (confirmKind === 'copy') {
+            cfg.startupConfig = buildRunningConfig(devId);
+            appendConsoleLine('Building configuration...\n[OK]');
+          } else if (confirmKind === 'erase') {
+            cfg.startupConfig = null;
+            appendConsoleLine('Erase of nvram: complete');
+          } else if (confirmKind === 'reload') {
+            appendConsoleLine('System Bootstrap, Version 15.0(2)SE4\nReloading...');
+            const fresh = createInitialDeviceConfigs()[devId];
+            if (cfg.startupConfig) {
+              fresh.startupConfig = cfg.startupConfig;
+            }
+            deviceConfigs[devId] = fresh;
+            consoleState.mode = 'user';
+            consoleState.selectedIfs = [];
+            recomputeNetworkTopology();
+          }
+        }
+        updateConsoleUI();
+        return;
+      }
+
+      const promptStr = getConsolePrompt();
+      const trimmed = rawInput.trim();
+      appendConsoleLine(`${promptStr}${rawInput}`);
+      if (!trimmed) {
+        updateConsoleUI();
+        return;
+      }
+
+      if (consoleState.history[consoleState.history.length - 1] !== trimmed) {
+        consoleState.history.push(trimmed);
+      }
+      consoleState.historyIndex = consoleState.history.length;
+
+      // Context-sensitive ? help
+      if (trimmed === '?' || trimmed.endsWith(' ?')) {
+        appendConsoleLine(getContextHelp(devId));
+        updateConsoleUI();
+        return;
+      }
+
+      // Split optional output pipe filter (| include / exclude / begin / section)
+      let cmdPart = trimmed;
+      let pipePart = null;
+      const pipeIdx = trimmed.indexOf('|');
+      if (pipeIdx !== -1) {
+        cmdPart = trimmed.slice(0, pipeIdx).trim();
+        pipePart = trimmed.slice(pipeIdx + 1).trim();
+      }
+
+      const tokens = cmdPart.split(/\s+/);
+      const isNo = tokens[0].toLowerCase() === 'no';
+      const activeTokens = isNo ? tokens.slice(1) : tokens;
+      if (!activeTokens.length) {
+        appendConsoleLine('% Incomplete command.');
+        updateConsoleUI();
+        return;
+      }
+
+      // Handle `do <exec-cmd>` inside any configuration mode
+      if (!isNo && consoleState.mode !== 'user' && consoleState.mode !== 'priv' && tokens[0].toLowerCase() === 'do') {
+        const savedMode = consoleState.mode;
+        consoleState.mode = 'priv';
+        const doCmd = tokens.slice(1).join(' ') + (pipePart ? ` | ${pipePart}` : '');
+        const res = runExecCommand(devId, doCmd);
+        consoleState.mode = savedMode;
+        if (res) appendConsoleLine(res);
+        updateConsoleUI();
+        return;
+      }
+
+      let output = '';
+      if (consoleState.mode === 'user' || consoleState.mode === 'priv') {
+        output = runExecCommand(devId, cmdPart + (pipePart ? ` | ${pipePart}` : ''));
+      } else if (consoleState.mode === 'config') {
+        output = runGlobalConfigCommand(devId, isNo, activeTokens, cmdPart);
+      } else if (consoleState.mode === 'if' || consoleState.mode === 'if-range') {
+        output = runInterfaceConfigCommand(devId, isNo, activeTokens, cmdPart);
+      } else if (consoleState.mode === 'vlan') {
+        output = runVlanConfigCommand(devId, isNo, activeTokens);
+      } else if (consoleState.mode === 'line') {
+        output = runLineConfigCommand(devId, isNo, activeTokens);
+      } else if (consoleState.mode === 'dhcp') {
+        output = runDhcpConfigCommand(devId, isNo, activeTokens);
+      }
+
+      if (output) appendConsoleLine(output);
+      recomputeNetworkTopology();
+      updateConsoleUI();
+    }
+
+    function runExecCommand(devId, fullCmd) {
+      const cfg = deviceConfigs[devId];
+      let cmdPart = fullCmd;
+      let pipePart = null;
+      const pipeIdx = fullCmd.indexOf('|');
+      if (pipeIdx !== -1) {
+        cmdPart = fullCmd.slice(0, pipeIdx).trim();
+        pipePart = fullCmd.slice(pipeIdx + 1).trim();
+      }
+      const tokens = cmdPart.split(/\s+/);
+      const isPriv = consoleState.mode === 'priv';
+
+      const cmds = isPriv
+        ? ['show', 'configure', 'disable', 'exit', 'logout', 'ping', 'traceroute', 'copy', 'write', 'erase', 'reload', 'clear', 'terminal']
+        : ['enable', 'show', 'exit', 'logout', 'ping', 'traceroute', 'terminal'];
+
+      const verb = matchAbbrev(tokens[0], cmds);
+      if (verb === '__AMBIGUOUS__') return `% Ambiguous command:  "${cmdPart}"`;
+      if (!verb) return `% Unknown command or computer name, or unable to find computer address`;
+
+      if (verb === 'enable') {
+        if (cfg.enableSecret || cfg.enablePassword) {
+          consoleState.awaitingPassword = 'enable';
+          return '';
+        }
+        consoleState.mode = 'priv';
+        return '';
+      }
+      if (verb === 'disable') {
+        consoleState.mode = 'user';
+        return '';
+      }
+      if (verb === 'exit' || verb === 'logout') {
+        consoleState.mode = 'user';
+        return '';
+      }
+      if (verb === 'terminal') {
+        return '';
+      }
+      if (verb === 'show') {
+        const res = executeShowCommand(devId, tokens.slice(1));
+        return pipePart ? applyPipeFilter(res, pipePart) : res;
+      }
+      if (verb === 'configure') {
+        const arg = tokens[1] ? matchAbbrev(tokens[1], ['terminal']) : 'terminal';
+        if (arg === 'terminal') {
+          consoleState.mode = 'config';
+          return 'Enter configuration commands, one per line.  End with CNTL/Z.';
+        }
+        return '% Invalid input detected at \'^\' marker.';
+      }
+      if (verb === 'write') {
+        const sub = tokens[1] ? matchAbbrev(tokens[1], ['memory', 'erase']) : 'memory';
+        if (sub === 'erase') {
+          consoleState.awaitingConfirm = 'erase';
+          return '';
+        }
+        cfg.startupConfig = buildRunningConfig(devId);
+        return 'Building configuration...\n[OK]';
+      }
+      if (verb === 'copy') {
+        if (tokens.length >= 3 && tokens[1].toLowerCase().startsWith('run') && tokens[2].toLowerCase().startsWith('st')) {
+          consoleState.awaitingConfirm = 'copy';
+          return '';
+        }
+        return '% Incomplete command.';
+      }
+      if (verb === 'erase') {
+        if (tokens[1] && tokens[1].toLowerCase().startsWith('st')) {
+          consoleState.awaitingConfirm = 'erase';
+          return '';
+        }
+        return '% Incomplete command.';
+      }
+      if (verb === 'reload') {
+        consoleState.awaitingConfirm = 'reload';
+        return '';
+      }
+      if (verb === 'clear') {
+        return '';
+      }
+      if (verb === 'ping') {
+        const target = tokens[1];
+        if (!target || !isValidIPv4(target)) return '% Incomplete command.';
+        let reachable = false;
+        // Self interface IP check
+        for (const p of Object.values(cfg.ports)) {
+          if (p.ip === target && p.adminUp) reachable = true;
+        }
+        if (devId === 'switch') {
+          for (const svi of Object.values(cfg.svis)) {
+            if (svi.ip === target && svi.adminUp) reachable = true;
+          }
+          if (target === '192.168.1.1' && networkState.switchToRouter && cfg.svis[1] && cfg.svis[1].adminUp) reachable = true;
+          if (target === '192.168.1.10' && networkState.pcToSwitch && cfg.svis[1] && cfg.svis[1].adminUp) reachable = true;
+        } else {
+          if (target === '192.168.1.10' && networkState.pcToRouter) reachable = true;
+          if (target === '203.0.113.1' && cfg.ports['Gig0/0'].adminUp) reachable = true;
+          if (target === '8.8.8.8' && cfg.ports['Gig0/0'].adminUp && cfg.staticRoutes.some(r => r.dest === '0.0.0.0')) reachable = true;
+          const swSvi = deviceConfigs.switch.svis[1];
+          if (swSvi && swSvi.adminUp && swSvi.ip === target && networkState.switchToRouter) reachable = true;
+        }
+
+        const seq = reachable ? '!!!!!' : '.....';
+        const pct = reachable ? '100 percent (5/5), round-trip min/avg/max = 1/2/4 ms' : '0 percent (0/5)';
+        return [
+          `Type escape sequence to abort.`,
+          `Sending 5, 100-byte ICMP Echos to ${target}, timeout is 2 seconds:`,
+          seq,
+          `Success rate is ${pct}`,
+        ].join('\n');
+      }
+      if (verb === 'traceroute') {
+        const target = tokens[1];
+        if (!target || !isValidIPv4(target)) return '% Incomplete command.';
+        if (devId === 'router' && cfg.ports['Gig0/0'].adminUp && (target === '8.8.8.8' || target === '203.0.113.1')) {
+          return `Type escape sequence to abort.\nTracing the route to ${target}\n  1 203.0.113.1 4 msec 2 msec 2 msec${target === '8.8.8.8' ? '\n  2 8.8.8.8 11 msec 9 msec 10 msec' : ''}`;
+        }
+        return `Type escape sequence to abort.\nTracing the route to ${target}\n  1  *  *  *`;
+      }
+      return '';
+    }
+
+    function runGlobalConfigCommand(devId, isNo, tokens, rawCmd) {
+      const cfg = deviceConfigs[devId];
+      const cmds = ['hostname', 'interface', 'vlan', 'line', 'ip', 'enable', 'service', 'banner', 'access-list', 'exit', 'end'];
+      const verb = matchAbbrev(tokens[0], cmds);
+      if (!verb || verb === '__AMBIGUOUS__') return '% Invalid input detected at \'^\' marker.';
+
+      if (verb === 'exit' || verb === 'end') {
+        consoleState.mode = 'priv';
+        return '%SYS-5-CONFIG_I: Configured from console by console';
+      }
+
+      if (verb === 'hostname') {
+        if (isNo) {
+          cfg.hostname = devId === 'switch' ? 'Switch' : 'Router';
+          return '';
+        }
+        if (!tokens[1]) return '% Incomplete command.';
+        cfg.hostname = tokens[1].slice(0, 20);
+        return '';
+      }
+
+      if (verb === 'enable') {
+        const sub = matchAbbrev(tokens[1], ['secret', 'password']);
+        if (!sub) return '% Invalid input detected at \'^\' marker.';
+        if (isNo) {
+          if (sub === 'secret') cfg.enableSecret = '';
+          else cfg.enablePassword = '';
+          return '';
+        }
+        if (!tokens[2]) return '% Incomplete command.';
+        if (sub === 'secret') cfg.enableSecret = tokens.slice(2).join(' ');
+        else cfg.enablePassword = tokens.slice(2).join(' ');
+        return '';
+      }
+
+      if (verb === 'service') {
+        if (tokens[1] && tokens[1].toLowerCase().startsWith('pass')) {
+          cfg.servicePasswordEncryption = !isNo;
+          return '';
+        }
+        return '% Invalid input detected at \'^\' marker.';
+      }
+
+      if (verb === 'banner') {
+        if (isNo) {
+          cfg.bannerMotd = '';
+          return '';
+        }
+        const m = rawCmd.match(/banner\s+motd\s+(.)(.*)\1/i);
+        if (m) {
+          cfg.bannerMotd = m[2];
+          return '';
+        }
+        if (tokens.length >= 3) {
+          cfg.bannerMotd = tokens.slice(2).join(' ');
+          return '';
+        }
+        return '% Incomplete command.';
+      }
+
+      if (verb === 'vlan') {
+        if (devId !== 'switch') return '% Invalid input detected at \'^\' marker.';
+        const vid = Number(tokens[1]);
+        if (!Number.isInteger(vid) || vid < 1 || vid > 4094) return '% Invalid VLAN ID.';
+        if (isNo) {
+          if (vid === 1) return 'Default VLAN 1 may not be deleted.';
+          delete cfg.vlans[vid];
+          return '';
+        }
+        if (!cfg.vlans[vid]) {
+          cfg.vlans[vid] = { name: `VLAN${String(vid).padStart(4, '0')}`, status: 'active' };
+        }
+        consoleState.selectedVlan = vid;
+        consoleState.mode = 'vlan';
+        return '';
+      }
+
+      if (verb === 'interface') {
+        if (tokens.length < 2) return '% Incomplete command.';
+        if (tokens[1].toLowerCase().startsWith('ran')) {
+          const list = parseInterfaceRange(devId, tokens.slice(2).join(' '));
+          if (!list.length) return '% Invalid input detected at \'^\' marker.';
+          consoleState.selectedIfs = list;
+          consoleState.mode = 'if-range';
+          return '';
+        }
+        const target = resolveInterfaceName(devId, tokens.slice(1).join(''));
+        if (!target) return '% Invalid interface type and number';
+        if (target.startsWith('Vlan') && devId === 'switch') {
+          const vid = Number(target.slice(4));
+          if (!cfg.svis[vid]) {
+            cfg.svis[vid] = { name: `Vlan${vid}`, adminUp: true, ip: 'unassigned', mask: '', description: '' };
+          }
+        }
+        consoleState.selectedIfs = [target];
+        consoleState.mode = 'if';
+        return '';
+      }
+
+      if (verb === 'line') {
+        if (tokens.length < 3) return '% Incomplete command.';
+        const lType = matchAbbrev(tokens[1], ['console', 'vty']);
+        if (!lType || lType === '__AMBIGUOUS__') return '% Invalid input detected at \'^\' marker.';
+        const key = lType === 'console' ? 'console 0' : (devId === 'switch' ? 'vty 0 15' : 'vty 0 4');
+        consoleState.selectedLine = key;
+        consoleState.mode = 'line';
+        return '';
+      }
+
+      if (verb === 'access-list') {
+        const id = Number(tokens[1]);
+        if (!Number.isInteger(id) || id < 1 || id > 199) return '% Invalid access-list number.';
+        if (isNo) {
+          delete cfg.acls[id];
+          return '';
+        }
+        if (tokens.length < 4) return '% Incomplete command.';
+        if (!cfg.acls[id]) cfg.acls[id] = [];
+        cfg.acls[id].push(tokens.slice(2).join(' '));
+        return '';
+      }
+
+      if (verb === 'ip') {
+        if (tokens.length < 2) return '% Incomplete command.';
+        const sub = matchAbbrev(tokens[1], ['default-gateway', 'route', 'dhcp', 'domain-lookup']);
+        if (!sub || sub === '__AMBIGUOUS__') return '% Invalid input detected at \'^\' marker.';
+
+        if (sub === 'domain-lookup') {
+          cfg.ipDomainLookup = !isNo;
+          return '';
+        }
+        if (sub === 'default-gateway') {
+          if (isNo) { cfg.defaultGateway = ''; return ''; }
+          if (!tokens[2] || !isValidIPv4(tokens[2])) return '% Invalid IP address.';
+          cfg.defaultGateway = tokens[2];
+          return '';
+        }
+        if (sub === 'route') {
+          if (devId !== 'router') return '% Invalid input detected at \'^\' marker.';
+          if (tokens.length < 5 || !isValidIPv4(tokens[2]) || !isValidIPv4(tokens[3])) {
+            return '% Invalid input detected at \'^\' marker.';
+          }
+          const [dest, mask, nextHop] = [tokens[2], tokens[3], tokens[4]];
+          if (isNo) {
+            cfg.staticRoutes = cfg.staticRoutes.filter(r => !(r.dest === dest && r.mask === mask && r.nextHop === nextHop));
+          } else {
+            if (!cfg.staticRoutes.some(r => r.dest === dest && r.mask === mask && r.nextHop === nextHop)) {
+              cfg.staticRoutes.push({ dest, mask, nextHop });
+            }
+          }
+          return '';
+        }
+        if (sub === 'dhcp') {
+          if (devId !== 'router') return '% Invalid input detected at \'^\' marker.';
+          const dSub = matchAbbrev(tokens[2], ['pool', 'excluded-address']);
+          if (dSub === 'excluded-address') {
+            if (!tokens[3] || !isValidIPv4(tokens[3])) return '% Invalid IP address.';
+            const entry = tokens.slice(3).join(' ');
+            if (isNo) cfg.dhcpExcluded = cfg.dhcpExcluded.filter(e => e !== entry);
+            else if (!cfg.dhcpExcluded.includes(entry)) cfg.dhcpExcluded.push(entry);
+            return '';
+          }
+          if (dSub === 'pool') {
+            if (!tokens[3]) return '% Incomplete command.';
+            const poolName = tokens[3];
+            if (isNo) { delete cfg.dhcpPools[poolName]; return ''; }
+            if (!cfg.dhcpPools[poolName]) {
+              cfg.dhcpPools[poolName] = { network: '', mask: '', defaultRouter: '', dnsServer: '', domainName: '' };
+            }
+            consoleState.selectedDhcpPool = poolName;
+            consoleState.mode = 'dhcp';
+            return '';
+          }
+        }
+      }
+      return '% Invalid input detected at \'^\' marker.';
+    }
+
+    function runInterfaceConfigCommand(devId, isNo, tokens, rawCmd) {
+      const cfg = deviceConfigs[devId];
+      const cmds = ['shutdown', 'description', 'ip', 'switchport', 'duplex', 'speed', 'exit', 'end'];
+      const verb = matchAbbrev(tokens[0], cmds);
+      if (!verb || verb === '__AMBIGUOUS__') return '% Invalid input detected at \'^\' marker.';
+
+      if (verb === 'exit') {
+        consoleState.mode = 'config';
+        consoleState.selectedIfs = [];
+        return '';
+      }
+      if (verb === 'end') {
+        consoleState.mode = 'priv';
+        consoleState.selectedIfs = [];
+        return '%SYS-5-CONFIG_I: Configured from console by console';
+      }
+
+      const logLines = [];
+      for (const ifName of consoleState.selectedIfs) {
+        const isSvi = ifName.startsWith('Vlan');
+        const target = isSvi ? cfg.svis[Number(ifName.slice(4))] : cfg.ports[ifName];
+        if (!target) continue;
+
+        if (verb === 'shutdown') {
+          target.adminUp = isNo;
+          logLines.push(`%LINK-5-CHANGED: Interface ${target.fullName || target.name}, changed state to ${isNo ? 'up' : 'administratively down'}`);
+        } else if (verb === 'description') {
+          target.description = isNo ? '' : rawCmd.replace(/^\s*(?:no\s+)?\S+\s*/i, '');
+        } else if (verb === 'duplex') {
+          if (isNo) target.duplex = 'auto';
+          else if (['auto', 'full', 'half'].includes((tokens[1] || '').toLowerCase())) target.duplex = tokens[1].toLowerCase();
+          else return '% Invalid input detected at \'^\' marker.';
+        } else if (verb === 'speed') {
+          if (isNo) target.speed = 'auto';
+          else if (['auto', '10', '100', '1000'].includes((tokens[1] || '').toLowerCase())) target.speed = tokens[1].toLowerCase();
+          else return '% Invalid input detected at \'^\' marker.';
+        } else if (verb === 'ip') {
+          const sub = matchAbbrev(tokens[1], ['address', 'access-group']);
+          if (sub === 'address') {
+            if (isNo) {
+              target.ip = 'unassigned';
+              target.mask = '';
+            } else {
+              if (tokens.length < 4 || !isValidIPv4(tokens[2]) || !isValidIPv4(tokens[3])) {
+                return '% Invalid IP address or subnet mask.';
+              }
+              target.ip = tokens[2];
+              target.mask = tokens[3];
+            }
+          } else if (sub === 'access-group' && devId === 'router') {
+            if (tokens.length < 4) return '% Incomplete command.';
+            const dir = tokens[3].toLowerCase();
+            if (dir === 'in') target.aclIn = isNo ? '' : tokens[2];
+            else if (dir === 'out') target.aclOut = isNo ? '' : tokens[2];
+            else return '% Invalid input detected at \'^\' marker.';
+          } else {
+            return '% Invalid input detected at \'^\' marker.';
+          }
+        } else if (verb === 'switchport') {
+          if (devId !== 'switch' || isSvi) return '% Command rejected: not a switchport.';
+          const sSub = matchAbbrev(tokens[1], ['mode', 'access', 'trunk', 'port-security']);
+          if (!sSub || sSub === '__AMBIGUOUS__') return '% Invalid input detected at \'^\' marker.';
+
+          if (sSub === 'mode') {
+            const mVal = matchAbbrev(tokens[2], ['access', 'trunk']);
+            if (!mVal || mVal === '__AMBIGUOUS__') return '% Invalid input detected at \'^\' marker.';
+            target.mode = isNo ? 'access' : mVal;
+          } else if (sSub === 'access') {
+            if (tokens[2] && tokens[2].toLowerCase().startsWith('vl')) {
+              if (isNo) {
+                target.vlan = 1;
+              } else {
+                const vid = Number(tokens[3]);
+                if (!Number.isInteger(vid) || vid < 1 || vid > 4094) return '% Invalid VLAN ID.';
+                if (!cfg.vlans[vid]) {
+                  cfg.vlans[vid] = { name: `VLAN${String(vid).padStart(4, '0')}`, status: 'active' };
+                  logLines.push(`% Access VLAN does not exist. Creating vlan ${vid}`);
+                }
+                target.vlan = vid;
+              }
+            }
+          } else if (sSub === 'trunk') {
+            const tSub = matchAbbrev(tokens[2], ['native', 'allowed']);
+            if (tSub === 'native' && tokens[3] && tokens[3].toLowerCase().startsWith('vl')) {
+              const vid = Number(tokens[4]);
+              if (isNo) target.nativeVlan = 1;
+              else if (Number.isInteger(vid) && vid >= 1 && vid <= 4094) target.nativeVlan = vid;
+              else return '% Invalid VLAN ID.';
+            } else if (tSub === 'allowed' && tokens[3] && tokens[3].toLowerCase().startsWith('vl')) {
+              if (isNo) target.allowedVlans = '1-4094';
+              else if (tokens[4]) target.allowedVlans = tokens.slice(4).join('');
+            } else {
+              return '% Invalid input detected at \'^\' marker.';
+            }
+          } else if (sSub === 'port-security') {
+            if (tokens.length === 2) {
+              target.portSecurity.enabled = !isNo;
+            } else {
+              const psSub = matchAbbrev(tokens[2], ['maximum', 'violation', 'mac-address']);
+              if (psSub === 'maximum') {
+                target.portSecurity.maximum = isNo ? 1 : (Number(tokens[3]) || 1);
+              } else if (psSub === 'violation') {
+                const vAct = matchAbbrev(tokens[3], ['protect', 'restrict', 'shutdown']);
+                if (vAct) target.portSecurity.violation = isNo ? 'shutdown' : vAct;
+              } else if (psSub === 'mac-address') {
+                if (tokens[3] && tokens[3].toLowerCase().startsWith('st')) {
+                  target.portSecurity.sticky = !isNo;
+                }
+              }
+            }
+          }
+        }
+      }
+      return logLines.join('\n');
+    }
+
+    function runVlanConfigCommand(devId, isNo, tokens) {
+      const cfg = deviceConfigs[devId];
+      const verb = matchAbbrev(tokens[0], ['name', 'exit', 'end']);
+      if (verb === 'exit') { consoleState.mode = 'config'; return ''; }
+      if (verb === 'end')  { consoleState.mode = 'priv'; return '%SYS-5-CONFIG_I: Configured from console by console'; }
+      if (verb === 'name' && consoleState.selectedVlan) {
+        if (isNo) cfg.vlans[consoleState.selectedVlan].name = `VLAN${String(consoleState.selectedVlan).padStart(4, '0')}`;
+        else if (tokens[1]) cfg.vlans[consoleState.selectedVlan].name = tokens[1].slice(0, 32);
+        else return '% Incomplete command.';
+        return '';
+      }
+      return '% Invalid input detected at \'^\' marker.';
+    }
+
+    function runLineConfigCommand(devId, isNo, tokens) {
+      const lCfg = deviceConfigs[devId].lines[consoleState.selectedLine];
+      const verb = matchAbbrev(tokens[0], ['password', 'login', 'logging', 'exec-timeout', 'transport', 'exit', 'end']);
+      if (verb === 'exit') { consoleState.mode = 'config'; return ''; }
+      if (verb === 'end')  { consoleState.mode = 'priv'; return '%SYS-5-CONFIG_I: Configured from console by console'; }
+      if (!lCfg) return '';
+
+      if (verb === 'password') {
+        lCfg.password = isNo ? '' : tokens.slice(1).join(' ');
+        return '';
+      }
+      if (verb === 'login') {
+        lCfg.login = !isNo;
+        return '';
+      }
+      if (verb === 'logging' && tokens[1] && tokens[1].toLowerCase().startsWith('sy')) {
+        lCfg.loggingSync = !isNo;
+        return '';
+      }
+      if (verb === 'exec-timeout') {
+        lCfg.execTimeout = isNo ? '10 0' : `${tokens[1] || '10'} ${tokens[2] || '0'}`;
+        return '';
+      }
+      if (verb === 'transport' && tokens[1] && tokens[1].toLowerCase().startsWith('in')) {
+        lCfg.transportInput = isNo ? 'all' : (tokens.slice(2).join(' ') || 'all');
+        return '';
+      }
+      return '% Invalid input detected at \'^\' marker.';
+    }
+
+    function runDhcpConfigCommand(devId, isNo, tokens) {
+      const pool = deviceConfigs[devId].dhcpPools[consoleState.selectedDhcpPool];
+      const verb = matchAbbrev(tokens[0], ['network', 'default-router', 'dns-server', 'domain-name', 'exit', 'end']);
+      if (verb === 'exit') { consoleState.mode = 'config'; return ''; }
+      if (verb === 'end')  { consoleState.mode = 'priv'; return '%SYS-5-CONFIG_I: Configured from console by console'; }
+      if (!pool) return '';
+
+      if (verb === 'network') {
+        if (isNo) { pool.network = ''; pool.mask = ''; return ''; }
+        if (!tokens[1] || !tokens[2] || !isValidIPv4(tokens[1]) || !isValidIPv4(tokens[2])) return '% Invalid network/mask.';
+        pool.network = tokens[1];
+        pool.mask = tokens[2];
+        return '';
+      }
+      if (verb === 'default-router') {
+        pool.defaultRouter = isNo ? '' : (tokens[1] || '');
+        return '';
+      }
+      if (verb === 'dns-server') {
+        pool.dnsServer = isNo ? '' : (tokens[1] || '');
+        return '';
+      }
+      if (verb === 'domain-name') {
+        pool.domainName = isNo ? '' : (tokens[1] || '');
+        return '';
+      }
+      return '% Invalid input detected at \'^\' marker.';
+    }
+
+    function handleTabCompletion(inputEl) {
+      const devId = consoleState.connectedDevice;
+      if (!devId) return;
+      const val = inputEl.value;
+      const parts = val.split(/\s+/);
+      const last = parts[parts.length - 1];
+      if (!last) return;
+
+      let pool = [];
+      if (parts.length === 1) {
+        if (consoleState.mode === 'user') pool = ['enable', 'show', 'ping', 'traceroute', 'exit'];
+        else if (consoleState.mode === 'priv') pool = ['show', 'configure', 'copy', 'write', 'erase', 'reload', 'ping', 'traceroute', 'clear', 'disable', 'exit'];
+        else if (consoleState.mode === 'config') pool = ['hostname', 'interface', 'vlan', 'line', 'ip', 'enable', 'service', 'banner', 'access-list', 'no', 'do', 'exit', 'end'];
+        else if (consoleState.mode === 'if' || consoleState.mode === 'if-range') pool = ['shutdown', 'description', 'ip', 'switchport', 'duplex', 'speed', 'no', 'do', 'exit', 'end'];
+        else if (consoleState.mode === 'vlan') pool = ['name', 'exit', 'end'];
+        else if (consoleState.mode === 'line') pool = ['password', 'login', 'logging', 'exec-timeout', 'transport', 'exit', 'end'];
+        else if (consoleState.mode === 'dhcp') pool = ['network', 'default-router', 'dns-server', 'domain-name', 'exit', 'end'];
+      } else if (parts[0].toLowerCase().startsWith('sh')) {
+        pool = ['running-config', 'startup-config', 'version', 'ip', 'interfaces', 'vlan', 'mac', 'spanning-tree', 'port-security', 'cdp', 'arp', 'access-lists', 'clock', 'history'];
+      } else if (parts[0].toLowerCase().startsWith('conf')) {
+        pool = ['terminal'];
+      } else if (parts[0].toLowerCase().startsWith('sw')) {
+        pool = ['mode', 'access', 'trunk', 'port-security', 'vlan', 'native', 'allowed'];
+      } else if (parts[0].toLowerCase() === 'no') {
+        pool = ['shutdown', 'ip', 'switchport', 'vlan', 'hostname', 'banner', 'access-list'];
+      }
+
+      const match = matchAbbrev(last, pool);
+      if (match && match !== '__AMBIGUOUS__') {
+        parts[parts.length - 1] = match;
+        inputEl.value = parts.join(' ') + ' ';
+      }
+    }
+
+    // =========================================================================
+    // CAMERA-TO-MONITOR SMOOTH GLIDE (VIEW-WIDTH RESPONSIVE) & IN-BEZEL TERMINAL
+    // =========================================================================
+    function getMonitorFocusPose() {
+      monitorScreenMesh.updateWorldMatrix(true, false);
+      const center = new THREE.Vector3(0, 0, 0).applyMatrix4(monitorScreenMesh.matrixWorld);
+      const normal = new THREE.Vector3(0, 0, 1)
+        .applyQuaternion(monitorScreenMesh.getWorldQuaternion(new THREE.Quaternion()))
+        .normalize();
+
+      // Determine camera distance dynamically from current view width & horizontal FOV
+      const vFovRad = THREE.MathUtils.degToRad(camera.fov);
+      const aspect = Math.max(0.45, window.innerWidth / Math.max(1, window.innerHeight));
+      const hFovRad = 2 * Math.atan(Math.tan(vFovRad / 2) * aspect);
+
+      const monitorFullW = 2.75; // Full outer bezel width
+      const monitorFullH = 1.72; // Full outer bezel height
+
+      // Choose comfortable horizontal screen coverage based on viewport width
+      const vw = window.innerWidth;
+      let desiredWidthFill;
+      if (vw >= 1400) desiredWidthFill = 0.50;
+      else if (vw >= 1024) desiredWidthFill = 0.58;
+      else if (vw >= 768) desiredWidthFill = 0.68;
+      else desiredWidthFill = 0.84;
+
+      const distForWidth  = (monitorFullW / desiredWidthFill) / (2 * Math.tan(hFovRad / 2));
+      const distForHeight = (monitorFullH / 0.72) / (2 * Math.tan(vFovRad / 2));
+      const dist = Math.max(distForWidth, distForHeight, 2.35);
+
+      const camPos = center.clone().addScaledVector(normal, dist);
+      return { camPos, target: center };
+    }
+
+    function startCameraTransition(endPos, endTarget, onComplete = null) {
+      const wasActive = cameraTransition.active;
+      cameraTransition.startPos.copy(camera.position);
+      cameraTransition.startTarget.copy(controls.target);
+      cameraTransition.endPos.copy(endPos);
+      cameraTransition.endTarget.copy(endTarget);
+      cameraTransition.progress = 0;
+      cameraTransition.active = true;
+      cameraTransition.onComplete = onComplete;
+      if (!wasActive) {
+        controls.enabled = false;
+      }
+    }
+
+    function updateCameraTransition(dt) {
+      if (!cameraTransition.active) return;
+      cameraTransition.progress = Math.min(1, cameraTransition.progress + dt / cameraTransition.duration);
+      const t = cameraTransition.progress;
+      // Smooth cubic ease-in-out
+      const ease = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+
+      camera.position.lerpVectors(cameraTransition.startPos, cameraTransition.endPos, ease);
+      controls.target.lerpVectors(cameraTransition.startTarget, cameraTransition.endTarget, ease);
+      camera.lookAt(controls.target);
+
+      if (cameraTransition.progress >= 1) {
+        cameraTransition.active = false;
+        const cb = cameraTransition.onComplete;
+        cameraTransition.onComplete = null;
+        if (cb) cb();
+      }
+    }
+
+    function updateConsoleModalProjection() {
+      const modal = document.getElementById('console-modal');
+      if (!modal || !monitorScreenMesh) return;
+
+      monitorScreenMesh.updateWorldMatrix(true, false);
+      const halfW = 2.50 / 2;
+      const halfH = 1.48 / 2;
+      const corners = [
+        new THREE.Vector3(-halfW,  halfH, 0),
+        new THREE.Vector3( halfW,  halfH, 0),
+        new THREE.Vector3( halfW, -halfH, 0),
+        new THREE.Vector3(-halfW, -halfH, 0),
+      ];
+
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      for (const c of corners) {
+        c.applyMatrix4(monitorScreenMesh.matrixWorld).project(camera);
+        const sx = (c.x * 0.5 + 0.5) * window.innerWidth;
+        const sy = (-c.y * 0.5 + 0.5) * window.innerHeight;
+        if (sx < minX) minX = sx;
+        if (sx > maxX) maxX = sx;
+        if (sy < minY) minY = sy;
+        if (sy > maxY) maxY = sy;
+      }
+
+      const w = Math.max(260, maxX - minX);
+      const h = Math.max(180, maxY - minY);
+      const left = THREE.MathUtils.clamp(minX, 8, Math.max(8, window.innerWidth - w - 8));
+      const top  = THREE.MathUtils.clamp(minY, 8, Math.max(8, window.innerHeight - h - 8));
+
+      modal.style.left = `${left}px`;
+      modal.style.top = `${top}px`;
+      modal.style.width = `${w}px`;
+      modal.style.height = `${h}px`;
+
+      // Scale terminal font smoothly with projected monitor width
+      const fontSize = THREE.MathUtils.clamp(w / 58, 9.5, 13);
+      const screenEl = document.getElementById('console-screen');
+      const inputEl = document.getElementById('console-input');
+      if (screenEl) screenEl.style.fontSize = `${fontSize}px`;
+      if (inputEl) inputEl.style.fontSize = `${fontSize}px`;
+    }
+
+    function openConsoleModal() {
+      if (consoleState.isOpen) return;
+
+      // Save user's workbench camera angle
+      savedCameraState.pos.copy(camera.position);
+      savedCameraState.target.copy(controls.target);
+      savedCameraState.hasSaved = true;
+
+      consoleState.isOpen = true;
+      const toolbar = document.getElementById('bottom-toolbar');
+      const stepBtn = document.getElementById('btn-step-back');
+      if (toolbar) toolbar.classList.add('opacity-0', 'pointer-events-none');
+      if (stepBtn) stepBtn.classList.remove('hidden');
+
+      const pose = getMonitorFocusPose();
+      startCameraTransition(pose.camPos, pose.target, () => {
+        if (!consoleState.isOpen) return;
+        const modal = document.getElementById('console-modal');
+        updateConsoleModalProjection();
+        modal.classList.remove('hidden');
+        requestAnimationFrame(() => {
+          modal.classList.remove('opacity-0');
+          modal.classList.add('opacity-100');
+          renderConsoleActiveLine();
+          const inp = document.getElementById('console-input');
+          if (inp && !inp.disabled) {
+            try { inp.focus({ preventScroll: true }); } catch (_) { inp.focus(); }
+          }
+        });
+      });
+
+      updateConsoleUI();
+    }
+
+    function closeConsoleModal() {
+      if (!consoleState.isOpen) return;
+      consoleState.isOpen = false;
+
+      const modal = document.getElementById('console-modal');
+      const toolbar = document.getElementById('bottom-toolbar');
+      const stepBtn = document.getElementById('btn-step-back');
+
+      if (modal) {
+        modal.classList.remove('opacity-100');
+        modal.classList.add('opacity-0');
+        setTimeout(() => {
+          if (!consoleState.isOpen) {
+            modal.classList.add('hidden');
+          }
+        }, 150);
+      }
+      if (stepBtn) stepBtn.classList.add('hidden');
+      if (toolbar) toolbar.classList.remove('opacity-0', 'pointer-events-none');
+
+      if (savedCameraState.hasSaved) {
+        startCameraTransition(savedCameraState.pos, savedCameraState.target, () => {
+          controls.enabled = true;
+        });
+      } else {
+        controls.enabled = true;
+      }
+    }
+
+    // =========================================================================
+    // POV (SCREEN-SPACE) PORT SNAPPING & POINTER DRAG-AND-DROP
+    // =========================================================================
+    function updatePointerNDC(clientX, clientY) {
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointerNDC.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      pointerNDC.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    }
+
+    function highlightCompatiblePorts(requiredPortType, hoveredPort = null) {
+      for (const port of ports) {
+        const compatible = requiredPortType && port.portType === requiredPortType && !port.occupiedBy;
+        if (!compatible) {
+          port.ringMat.opacity = 0;
+          port.ringMesh.scale.setScalar(1);
+        } else if (port === hoveredPort) {
+          port.ringMat.opacity = 0.98;
+          port.ringMesh.scale.setScalar(1.32);
+        } else {
+          port.ringMat.opacity = 0.42;
+          port.ringMesh.scale.setScalar(1.0);
+        }
+      }
+    }
+
+    function findNearestSnapPortByPOV(clientX, clientY, requiredPortType, pointerType = 'mouse', cable = null, endIndex = 0) {
+      const rect = renderer.domElement.getBoundingClientRect();
+      const snapRadius = pointerType === 'touch' ? POV_SNAP_RADIUS_TOUCH : POV_SNAP_RADIUS_MOUSE;
+      const otherPort = cable ? cable.ports[1 - endIndex] : null;
+      const maxReach = CABLE_LENGTH * 0.99;
+
+      let bestPort = null;
+      let bestScore = Infinity;
+
+      for (const port of ports) {
+        if (port.occupiedBy) continue;
+        if (port.portType !== requiredPortType) continue;
+
+        // If the other end of this cable is already plugged in, ensure physical reach
+        if (otherPort && port.worldPos.distanceTo(otherPort.worldPos) > maxReach) continue;
+
+        // Project port center into the user's current 2D viewport
+        const proj = _vC.copy(port.worldPos).project(camera);
+        if (proj.z < -1 || proj.z > 1) continue; // Behind camera or clipped
+
+        const sx = rect.left + (proj.x * 0.5 + 0.5) * rect.width;
+        const sy = rect.top + (-proj.y * 0.5 + 0.5) * rect.height;
+        const pixelDist = Math.hypot(clientX - sx, clientY - sy);
+
+        if (pixelDist <= snapRadius) {
+          // Slight tie-breaker favoring ports closer to camera if two overlap in POV
+          const score = pixelDist + proj.z * 2.0;
+          if (score < bestScore) {
+            bestScore = score;
+            bestPort = port;
+          }
+        }
+      }
+      return bestPort;
+    }
+
+    function computeFreeDragPosition(clientX, clientY) {
+      updatePointerNDC(clientX, clientY);
+      raycaster.setFromCamera(pointerNDC, camera);
+
+      // Prefer a grounded workbench-height horizontal plane when looking down at the desk
+      const hit = new THREE.Vector3();
+      const rayDirY = raycaster.ray.direction.y;
+      if (rayDirY < -0.14 && raycaster.ray.intersectPlane(deskDragPlane, hit)) {
+        if (Math.abs(hit.x) <= 9.6 && Math.abs(hit.z) <= 6.2) {
+          dragTargetPos.copy(hit);
+          dragTargetPos.y = Math.max(PLUG_RADIUS + 0.08, dragTargetPos.y);
+          dragTargetPos.x = THREE.MathUtils.clamp(dragTargetPos.x, -9.0, 9.0);
+          dragTargetPos.z = THREE.MathUtils.clamp(dragTargetPos.z, -5.0, 4.9);
+          return;
+        }
+      }
+      // Fallback to camera-facing plane when viewing low/side-on
+      if (raycaster.ray.intersectPlane(dragPlane, hit)) {
+        dragTargetPos.copy(hit);
+        dragTargetPos.y = THREE.MathUtils.clamp(dragTargetPos.y, PLUG_RADIUS + 0.08, 4.4);
+        dragTargetPos.x = THREE.MathUtils.clamp(dragTargetPos.x, -9.0, 9.0);
+        dragTargetPos.z = THREE.MathUtils.clamp(dragTargetPos.z, -5.0, 4.9);
+      }
+    }
+
+    function setupPointerInteractions() {
+      const dom = renderer.domElement;
+
+      dom.addEventListener('pointerdown', (e) => {
+        if (cameraTransition.active) return;
+
+        // If zoomed into Monitor Console, clicking canvas outside the monitor steps back
+        if (consoleState.isOpen) {
+          closeConsoleModal();
+          return;
+        }
+
+        if (e.button !== 0 && e.pointerType === 'mouse') return;
+
+        updatePointerNDC(e.clientX, e.clientY);
+        raycaster.setFromCamera(pointerNDC, camera);
+
+        // 1. Priority: Check cable plug grabs
+        const plugHits = raycaster.intersectObjects(plugHitMeshes, false);
+        if (plugHits.length > 0) {
+          const hit = plugHits[0];
+          const { cable, endIndex } = hit.object.userData;
+
+          if (cable.ports[endIndex]) {
+            cable.detachFromPort(endIndex);
+          }
+
+          activeDrag = {
+            cable,
+            endIndex,
+            hoveredPort: null,
+            pointerId: e.pointerId,
+            pointerType: e.pointerType || 'mouse',
+          };
+          cable.dragEnd = endIndex;
+          controls.enabled = false;
+
+          const plugPos = cable.nodes[endIndex === 0 ? 0 : VERLET_NODES - 1];
+          const camDir = new THREE.Vector3();
+          camera.getWorldDirection(camDir);
+          dragPlane.setFromNormalAndCoplanarPoint(camDir.negate(), plugPos);
+          dragTargetPos.copy(plugPos);
+
+          highlightCompatiblePorts(cable.getRequiredPortType(endIndex));
+          dom.style.cursor = 'grabbing';
+          try { dom.setPointerCapture(e.pointerId); } catch (_) {}
+          return;
+        }
+
+        // 2. Track click on PC Tower or Monitor to zoom into console view
+        const pcHits = raycaster.intersectObjects(pcInteractMeshes, false);
+        if (pcHits.length > 0) {
+          pcClickStart = { x: e.clientX, y: e.clientY, time: performance.now() };
+        } else {
+          pcClickStart = null;
+        }
+      });
+
+      dom.addEventListener('pointermove', (e) => {
+        if (activeDrag) {
+          const { cable, endIndex, pointerType } = activeDrag;
+          const reqPortType = cable.getRequiredPortType(endIndex);
+
+          // POV-based screen-space port detection
+          const snapPort = findNearestSnapPortByPOV(e.clientX, e.clientY, reqPortType, pointerType, cable, endIndex);
+          activeDrag.hoveredPort = snapPort;
+
+          if (snapPort) {
+            // Pull plug right in front of the POV-targeted socket so the RJ45/USB nose lines up with the opening
+            const hoverOffset = reqPortType === 'usb-console' ? 0.52 : 0.42;
+            dragTargetPos.copy(snapPort.worldPos).addScaledVector(snapPort.worldNormal, hoverOffset);
+          } else {
+            computeFreeDragPosition(e.clientX, e.clientY);
+          }
+
+          highlightCompatiblePorts(reqPortType, snapPort);
+          return;
+        }
+
+        if (consoleState.isOpen || cameraTransition.active) return;
+
+        // Hover cursor hint for plugs & PC monitor
+        updatePointerNDC(e.clientX, e.clientY);
+        raycaster.setFromCamera(pointerNDC, camera);
+        if (raycaster.intersectObjects(plugHitMeshes, false).length > 0) {
+          dom.style.cursor = 'grab';
+        } else if (raycaster.intersectObjects(pcInteractMeshes, false).length > 0) {
+          dom.style.cursor = 'pointer';
+        } else {
+          dom.style.cursor = 'default';
+        }
+      });
+
+      const endDrag = (e) => {
+        if (activeDrag) {
+          const { cable, endIndex, hoveredPort, pointerId } = activeDrag;
+          cable.dragEnd = -1;
+
+          if (hoveredPort && !hoveredPort.occupiedBy) {
+            cable.attachToPort(endIndex, hoveredPort);
+          } else {
+            // Gentle release with residual momentum damped so wire drops naturally without flinging
+            cable.dampenAllVelocity(0.18);
+            const idx = endIndex === 0 ? 0 : VERLET_NODES - 1;
+            cable.prevNodes[idx].copy(cable.nodes[idx]);
+          }
+
+          highlightCompatiblePorts(null);
+          activeDrag = null;
+          controls.enabled = true;
+          dom.style.cursor = 'default';
+          try { dom.releasePointerCapture(pointerId); } catch (_) {}
+          return;
+        }
+
+        // Check crisp tap/click on PC or Monitor (not an orbit drag)
+        if (pcClickStart && !consoleState.isOpen) {
+          const dist = Math.hypot(e.clientX - pcClickStart.x, e.clientY - pcClickStart.y);
+          const elapsed = performance.now() - pcClickStart.time;
+          pcClickStart = null;
+          if (dist < 8 && elapsed < 380) {
+            openConsoleModal();
+          }
+        }
+      };
+
+      dom.addEventListener('pointerup', endDrag);
+      dom.addEventListener('pointercancel', endDrag);
+    }
+
+    // =========================================================================
+    // UI BUTTONS & TERMINAL KEYBOARD LISTENERS
+    // =========================================================================
+    function setupUIControls() {
+      // Cat6 color swatches
+      document.querySelectorAll('.color-swatch').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          selectedColorKey = btn.dataset.color;
+          document.querySelectorAll('.color-swatch').forEach((b) => {
+            b.classList.remove('ring-2', 'ring-offset-2', 'ring-slate-900');
+            b.classList.add('ring-1', 'ring-slate-300');
+          });
+          btn.classList.remove('ring-1', 'ring-slate-300');
+          btn.classList.add('ring-2', 'ring-offset-2', 'ring-slate-900');
+        });
+      });
+
+      document.getElementById('btn-add-cable').addEventListener('click', () => spawnLooseCable(selectedColorKey));
+      document.getElementById('btn-add-console').addEventListener('click', () => spawnLooseCable('console'));
+      document.getElementById('btn-open-console').addEventListener('click', openConsoleModal);
+      document.getElementById('btn-autowire').addEventListener('click', autoWireLab);
+      document.getElementById('btn-reset').addEventListener('click', resetLab);
+      document.getElementById('btn-step-back').addEventListener('click', closeConsoleModal);
+
+      // Clicking anywhere in the terminal focuses the hidden keyboard sink
+      const screenEl = document.getElementById('console-screen');
+      const inputEl = document.getElementById('console-input');
+      const formEl = document.getElementById('console-form');
+
+      screenEl.addEventListener('click', () => {
+        const sel = window.getSelection ? window.getSelection().toString() : '';
+        if (!sel && !inputEl.disabled) {
+          try { inputEl.focus({ preventScroll: true }); } catch (_) { inputEl.focus(); }
+          renderConsoleActiveLine();
+        }
+      });
+
+      inputEl.addEventListener('input', renderConsoleActiveLine);
+      inputEl.addEventListener('keyup', renderConsoleActiveLine);
+
+      formEl.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const val = inputEl.value;
+        inputEl.value = '';
+        executeConsoleCommand(val);
+        renderConsoleActiveLine();
+      });
+
+      inputEl.addEventListener('keydown', (e) => {
+        if (e.key === 'Tab') {
+          e.preventDefault();
+          handleTabCompletion(inputEl);
+          inputEl.setSelectionRange(inputEl.value.length, inputEl.value.length);
+          renderConsoleActiveLine();
+          return;
+        }
+        if (e.key === '?' && !consoleState.awaitingPassword && !consoleState.awaitingConfirm) {
+          e.preventDefault();
+          const current = inputEl.value;
+          executeConsoleCommand(current.trim() ? `${current} ?` : '?');
+          renderConsoleActiveLine();
+          return;
+        }
+        if (e.ctrlKey && e.key.toLowerCase() === 'z') {
+          e.preventDefault();
+          inputEl.value = '';
+          if (consoleState.connectedDevice && consoleState.mode !== 'user' && consoleState.mode !== 'priv') {
+            appendConsoleLine(`${getConsolePrompt()}^Z`);
+            consoleState.mode = 'priv';
+            consoleState.selectedIfs = [];
+            appendConsoleLine('%SYS-5-CONFIG_I: Configured from console by console');
+            updateConsoleUI();
+          }
+          renderConsoleActiveLine();
+          return;
+        }
+        if (e.ctrlKey && e.key.toLowerCase() === 'c') {
+          e.preventDefault();
+          appendConsoleLine(`${getConsolePrompt()}${inputEl.value}^C`);
+          inputEl.value = '';
+          consoleState.awaitingPassword = null;
+          consoleState.awaitingConfirm = null;
+          updateConsoleUI();
+          renderConsoleActiveLine();
+          return;
+        }
+        if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          if (consoleState.history.length > 0 && consoleState.historyIndex > 0) {
+            consoleState.historyIndex--;
+            inputEl.value = consoleState.history[consoleState.historyIndex];
+            inputEl.setSelectionRange(inputEl.value.length, inputEl.value.length);
+            renderConsoleActiveLine();
+          }
+          return;
+        }
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          if (consoleState.historyIndex < consoleState.history.length - 1) {
+            consoleState.historyIndex++;
+            inputEl.value = consoleState.history[consoleState.historyIndex];
+          } else {
+            consoleState.historyIndex = consoleState.history.length;
+            inputEl.value = '';
+          }
+          inputEl.setSelectionRange(inputEl.value.length, inputEl.value.length);
+          renderConsoleActiveLine();
+          return;
+        }
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End') {
+          requestAnimationFrame(renderConsoleActiveLine);
+        }
+      });
+
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && consoleState.isOpen) {
+          closeConsoleModal();
+        }
+      });
+    }
+
+    // =========================================================================
+    // MAIN INITIALIZATION & ANIMATION LOOP
+    // =========================================================================
+    function onWindowResize() {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+
+      // Re-frame monitor zoom proportionally to the new view width when in console view
+      if (consoleState.isOpen && monitorScreenMesh) {
+        const pose = getMonitorFocusPose();
+        if (!cameraTransition.active) {
+          camera.position.copy(pose.camPos);
+          controls.target.copy(pose.target);
+          camera.lookAt(controls.target);
+        } else {
+          cameraTransition.endPos.copy(pose.camPos);
+          cameraTransition.endTarget.copy(pose.target);
+        }
+        updateConsoleModalProjection();
+      }
+    }
+
+    function animate() {
+      requestAnimationFrame(animate);
+
+      const frameDt = Math.min(clock.getDelta(), 0.05);
+
+      // Deterministic 120 Hz fixed-timestep cable physics
+      physicsAccumulator += frameDt;
+      let steps = 0;
+      while (physicsAccumulator >= FIXED_DT && steps < 6) {
+        stepPhysics(FIXED_DT);
+        physicsAccumulator -= FIXED_DT;
+        steps++;
+      }
+
+      if (cameraTransition.active) {
+        updateCameraTransition(frameDt);
+      } else if (controls.enabled) {
+        controls.update();
+      }
+
+      if (monitorDirty) {
+        renderMonitorScreen();
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    function init() {
+      const container = document.getElementById('canvas-container');
+
+      scene = new THREE.Scene();
+      scene.background = new THREE.Color(0xf2f4f7);
+      scene.fog = new THREE.Fog(0xf2f4f7, 24, 52);
+
+      camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 80);
+      camera.position.set(-0.15, 7.6, 11.6);
+
+      renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.06;
+      container.appendChild(renderer.domElement);
+
+      controls = new THREE.OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.07;
+      controls.target.set(-0.15, 1.1, 0.0);
+      controls.minDistance = 4.0;
+      controls.maxDistance = 24.0;
+      controls.maxPolarAngle = Math.PI / 2 - 0.04;
+      controls.update();
+
+      // Bright daylight studio lighting
+      const hemi = new THREE.HemisphereLight(0xffffff, 0xe8d9c5, 0.88);
+      hemi.position.set(0, 14, 0);
+      scene.add(hemi);
+
+      const keyLight = new THREE.DirectionalLight(0xfffdf8, 0.92);
+      keyLight.position.set(6, 14, 9);
+      keyLight.castShadow = true;
+      keyLight.shadow.mapSize.width = 2048;
+      keyLight.shadow.mapSize.height = 2048;
+      keyLight.shadow.camera.near = 2;
+      keyLight.shadow.camera.far = 36;
+      keyLight.shadow.camera.left = -12;
+      keyLight.shadow.camera.right = 12;
+      keyLight.shadow.camera.top = 10;
+      keyLight.shadow.camera.bottom = -10;
+      keyLight.shadow.bias = -0.0005;
+      scene.add(keyLight);
+
+      const fillLight = new THREE.DirectionalLight(0xeef6ff, 0.36);
+      fillLight.position.set(-10, 8, -4);
+      scene.add(fillLight);
+
+      // Build Studio Workbench & Unlabelled Hardware (PC Left, Switch Center, Router Right)
+      buildWorkbenchAndRoom();
+      buildPCStation();
+      buildSwitch();
+      buildRouter();
+
+      // Starting cables on the oak desk (Dark Gray Cat6 + Flat Console Cable)
+      const c1 = new VerletCable('gray', new THREE.Vector3(-4.1, PLUG_RADIUS, 2.15), new THREE.Vector3(3.8, PLUG_RADIUS, 2.15));
+      const c2 = new VerletCable('console', new THREE.Vector3(-4.2, PLUG_RADIUS, 3.15), new THREE.Vector3(3.4, PLUG_RADIUS, 3.15));
+      cables.push(c1, c2);
+
+      setupPointerInteractions();
+      setupUIControls();
+      window.addEventListener('resize', onWindowResize);
+
+      updateCableCounter();
+      recomputeNetworkTopology();
+      renderMonitorScreen();
+
+      clock = new THREE.Clock();
+      animate();
+    }
+
+    window.onload = function () {
+      init();
+    };
+  </script>
+</body>
+</html>

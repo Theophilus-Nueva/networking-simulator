@@ -1,0 +1,1816 @@
+import {
+  ACESFilmicToneMapping, CanvasTexture, Color, ColorManagement, DirectionalLight, Fog, HemisphereLight, LinearFilter,
+  LinearSRGBColorSpace, MathUtils, MeshBasicMaterial, PCFShadowMap, PerspectiveCamera, Plane, Quaternion,
+  Raycaster, Scene, Sphere, Vector2, Vector3, WebGLRenderer,
+} from 'three'
+import type { CmdSession } from '../cli/cmd'
+import type { CliSession } from '../cli/session'
+import { getHostSessions, removeHostSessions, resetExtraHostSessions, setExtraSessionHooks } from '../lab'
+import {
+  addLabDevice, createPorts, MAX_DEVICES, MAX_PER_KIND, removeLabDevice,
+} from '../network/lab'
+import { canReachWlc, hostInfo } from '../network/reach'
+import { ledState, type LedState } from '../network/topology'
+import type { DeviceKind } from '../network/types'
+import { activeLaptopAssociation, rssiToPercent, scanWifiNetworks } from '../network/wireless'
+import { CableBody, type Vec3 } from '../physics/cable'
+import {
+  CABLE_LENGTH, DESK_DEPTH, DESK_WIDTH, FIXED_DT, MAX_CABLES, MAX_STEPS_PER_FRAME, NODES, PLUG_RADIUS,
+} from '../physics/constants'
+import { CableWorld } from '../physics/world'
+import { clearSavedLab, loadLab, saveLab, type SavedCable, type SavedExtraDevice } from '../store/save'
+import { type FocusDevice, type LaptopApp, type PcApp, type PortFocusDevice, showToast, useUi } from '../store/ui'
+import { buildPhysicalCabinet, type PhysicalCabinet } from './cabinet-mesh'
+import { CABLE_COLORS, CableView, HANDLE_NODE, type CableColor } from './cable-view'
+import {
+  buildHardware, DEFAULT_LAYOUT, DEVICE_FOOTPRINTS, type DeviceLayout, type DevicePose, type Hardware,
+  type MovableDeviceId, type PortView,
+} from './devices'
+import { FirstPersonCamera } from './first-person'
+import { buildWorkshop } from './workshop'
+
+const SNAP_MOUSE = 46 // px from cursor to port
+const SNAP_TOUCH = 60
+const GRAB_RADIUS = 0.3
+const WIRE_GRAB_RADIUS = 0.22
+const GLIDE_SECONDS = 0.55
+const TAB_BAR = 30 // px on the monitor canvas
+const MAX_REACH = CABLE_LENGTH * 0.99
+
+const LEDS: Record<LedState, [color: number, emissive: number, intensity: number]> = {
+  down: [0xef4444, 0xdc2626, 1.6],
+  console: [0x38bdf8, 0x0284c7, 1.8],
+  up: [0x10b981, 0x059669, 1.8],
+  pending: [0xf59e0b, 0xd97706, 1.1],
+  off: [0x94a3b8, 0x000000, 0],
+}
+
+type Drag =
+  | { kind: 'plug'; cable: CableView; end: 0 | 1; hover: PortView | null; pointerId: number; touch: boolean }
+  | { kind: 'wire'; cable: CableView; node: number; pointerId: number; touch: boolean }
+interface DevicePress {
+  dev: MovableDeviceId
+  kind: DeviceKind
+  x: number
+  y: number
+  time: number
+  pointerId: number
+  dragging: boolean
+  offsetX: number
+  offsetZ: number
+}
+interface Glide { t: number; fromPos: Vector3; toPos: Vector3; fromTarget: Vector3; toTarget: Vector3; done: () => void }
+interface ScreenSurface {
+  kind: 'pc' | 'laptop'
+  canvas: HTMLCanvasElement
+  tex: CanvasTexture
+  mat: MeshBasicMaterial
+  dirty: boolean
+}
+
+// The design was tuned without color management; keep it off so colors match exactly.
+ColorManagement.enabled = false
+
+export class LabEngine {
+  private readonly scene = new Scene()
+  private readonly camera = new PerspectiveCamera(42, 1, 0.1, 110)
+  private readonly renderer: WebGLRenderer
+  private readonly controls: FirstPersonCamera
+  private readonly world = new CableWorld()
+  private readonly cables: CableView[] = []
+  private readonly hw: Hardware
+  private readonly cabinet: PhysicalCabinet
+  private readonly screens = new Map<string, ScreenSurface>()
+
+  private width = 1
+  private height = 1
+  private frame = 0
+  private lastTime = 0
+  private accumulator = 0
+  private drag: Drag | null = null
+  private glide: Glide | null = null
+  private home: { pos: Vector3; target: Vector3 } | null = null
+  private devicePress: DevicePress | null = null
+  private cabinetPress: { kind: DeviceKind | null; x: number; y: number; time: number; pointerId: number } | null = null
+  private bgPress: { x: number; y: number; time: number; pointerId: number } | null = null
+  private rightPress: { x: number; y: number } | null = null
+  private showedMoveTip = false
+  private saveTimer = 0
+
+  // Adaptive resolution: drops only while things move on a slow GPU.
+  private scale = 1
+  private slow = 0
+  private fast = 0
+
+  /** Frames drawn so far (used by the performance tests). */
+  frames = 0
+
+  private readonly raycaster = new Raycaster()
+  private readonly ndc = new Vector2()
+  private readonly dragPlane = new Plane()
+  private readonly deskPlane = new Plane(new Vector3(0, 1, 0), -0.62)
+  private readonly floorPlane = new Plane(new Vector3(0, 1, 0), 0)
+  private readonly v = new Vector3()
+  private readonly q = new Quaternion()
+  private readonly sphere = new Sphere(new Vector3(), GRAB_RADIUS)
+  private readonly wireSphere = new Sphere(new Vector3(), WIRE_GRAB_RADIUS)
+
+  constructor(
+    private readonly container: HTMLElement,
+    private readonly session: CliSession,
+    private readonly cmd: CmdSession,
+    private readonly laptopSession: CliSession,
+    private readonly laptopCmd: CmdSession,
+  ) {
+    const { scene, camera } = this
+    scene.background = new Color(0xe8ecf0)
+    scene.fog = new Fog(0xe8ecf0, 62, 150)
+    camera.position.set(1.0, 10.8, 24.0)
+
+    const r = (this.renderer = new WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }))
+    r.outputColorSpace = LinearSRGBColorSpace
+    r.shadowMap.enabled = true
+    r.shadowMap.type = PCFShadowMap
+    r.shadowMap.autoUpdate = false // refreshed only when a shadow caster moves
+    r.toneMapping = ACESFilmicToneMapping
+    r.toneMappingExposure = 1.06
+    container.appendChild(r.domElement)
+
+    const c = (this.controls = new FirstPersonCamera(camera, {
+      domElement: r.domElement,
+      onChange: this.invalidate,
+      isBlocked: () => {
+        const ui = useUi.getState()
+        return ui.consoleOpen || ui.directCliDevice !== null || this.drag !== null || this.glide !== null || this.devicePress !== null
+      },
+      onWalkStart: () => {
+        const ui = useUi.getState()
+        if (ui.zoomedDevice || ui.cabinetOpen || ui.contextMenu) {
+          useUi.setState({ zoomedDevice: null, cabinetOpen: false, hoveredCabinetKind: null, contextMenu: null })
+          this.cabinet.setHoverBay(null)
+        }
+      },
+    }))
+    c.syncFromLookAt(new Vector3(0.8, 1.4, -0.6))
+
+    const hemi = new HemisphereLight(0xffffff, 0xe8d9c5, 0.88 * Math.PI)
+    const key = new DirectionalLight(0xfffdf8, 0.92 * Math.PI)
+    key.position.set(6, 14, 9)
+    key.castShadow = true
+    key.shadow.mapSize.set(2048, 2048)
+    Object.assign(key.shadow.camera, { near: 2, far: 92, left: -26, right: 44, top: 24, bottom: -18 })
+    key.shadow.bias = -0.0005
+    const fill = new DirectionalLight(0xeef6ff, 0.36 * Math.PI)
+    fill.position.set(-10, 8, -4)
+    scene.add(hemi, key, fill)
+
+    this.hw = buildHardware(
+      scene,
+      Object.values(session.lab.devices),
+      session.lab.ports,
+      (hostId, kind) => this.createScreenSurface(hostId, kind),
+    )
+    this.cabinet = buildPhysicalCabinet(scene)
+    buildWorkshop(scene)
+    this.world.colliders.push(...this.hw.colliders)
+
+    session.onNetwork = laptopSession.onNetwork = this.networkChanged
+    session.onTerminal = cmd.onTerminal = this.terminalChanged
+    laptopSession.onTerminal = laptopCmd.onTerminal = this.laptopScreenChanged
+    cmd.onExit = laptopCmd.onExit = this.closeConsole
+    setExtraSessionHooks({
+      onNetwork: this.networkChanged,
+      onHostChanged: (hostId) => this.markHostDirty(hostId),
+      onExit: this.closeConsole,
+    })
+
+    useUi.subscribe((now, was) => {
+      if (now.app !== was.app) {
+        this.markScreensByKind('pc')
+        this.invalidate()
+      }
+      if (now.laptopApp !== was.laptopApp) {
+        this.markScreensByKind('laptop')
+        this.invalidate()
+      }
+    })
+
+    if (!this.restore()) this.spawnStarters()
+    this.linksChanged()
+    this.syncCabinetStock()
+
+    this.bindPointer()
+    new ResizeObserver(this.resize).observe(container)
+    this.resize()
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) this.flushSave()
+      else this.invalidate()
+    })
+    window.addEventListener('pagehide', this.flushSave)
+    window.addEventListener('keydown', this.onKeyDown)
+    r.domElement.addEventListener('webglcontextrestored', () => {
+      this.renderer.shadowMap.needsUpdate = true
+      this.invalidate()
+    })
+
+    // Canvas text does not trigger font loading by itself.
+    const font = '"JetBrains Mono Variable"'
+    void Promise.all([document.fonts.load(`600 28px ${font}`), document.fonts.load(`400 13px ${font}`)])
+      .catch(() => {})
+      .then(() => {
+        this.hw.redrawLabels()
+        this.cabinet.redrawLabels()
+        for (const s of this.screens.values()) s.dirty = true
+        this.invalidate()
+      })
+  }
+
+  private createScreenSurface(hostId: string, kind: 'pc' | 'laptop'): MeshBasicMaterial {
+    const existing = this.screens.get(hostId)
+    if (existing) return existing.mat
+    const canvas = document.createElement('canvas')
+    canvas.width = 640
+    canvas.height = 384
+    const tex = new CanvasTexture(canvas)
+    tex.minFilter = tex.magFilter = LinearFilter
+    tex.generateMipmaps = false
+    const mat = new MeshBasicMaterial({ map: tex })
+    this.screens.set(hostId, { kind, canvas, tex, mat, dirty: true })
+    return mat
+  }
+
+  private disposeScreenSurface(hostId: string) {
+    const s = this.screens.get(hostId)
+    if (!s) return
+    s.tex.dispose()
+    s.mat.dispose()
+    this.screens.delete(hostId)
+  }
+
+  private markHostDirty(hostId: string) {
+    const s = this.screens.get(hostId)
+    if (s) s.dirty = true
+    useUi.setState((st) => ({ terminalRev: st.terminalRev + 1 }))
+    this.invalidate()
+  }
+
+  private markScreensByKind(kind: 'pc' | 'laptop') {
+    for (const s of this.screens.values()) if (s.kind === kind) s.dirty = true
+  }
+
+  // ------------------------------------------------------------------ actions
+
+  addCable(color: CableColor) {
+    if (this.cables.length >= MAX_CABLES) {
+      showToast(`Maximum ${MAX_CABLES} cables on workbench`)
+      return
+    }
+    const o = (this.cables.length % 4) * 0.52 - 0.78
+    const y = PLUG_RADIUS + 0.05
+    if (color === 'console') {
+      this.spawn(color, { x: -5.4 + o * 0.4, y, z: 4.1 + o * 0.45 }, { x: 5.4 + o * 0.4, y, z: 3.9 + o * 0.45 })
+    } else {
+      this.spawn(color, { x: -5.2 + o * 0.5, y, z: 3.8 + o * 0.45 }, { x: 5.6 + o * 0.5, y, z: 4.1 + o * 0.45 })
+    }
+    showToast(color === 'console' ? 'Added RJ45-to-USB Console Cable' : `Added ${CABLE_COLORS[color].name} Cat6 Cable`)
+    this.linksChanged()
+  }
+
+  autoWire() {
+    this.clearCables()
+    for (const [color, a, b] of [
+      ['gray', 'pc-eth0', 'sw-fa0-1'],
+      ['gray', 'sw-fa0-8', 'rtr-gig0-1'],
+      ['console', 'pc-usb', 'sw-con'],
+      ['blue', 'wlc-g1', 'sw-fa0-6'],
+      ['yellow', 'ap-eth0', 'sw-fa0-7'],
+    ] as const) {
+      const pa = this.port(a)
+      const pb = this.port(b)
+      const cable = this.spawn(color, pa.worldPos, pb.worldPos)
+      this.seat(cable, 0, pa)
+      this.seat(cable, 1, pb)
+    }
+    this.linksChanged()
+    showToast('Auto-wired LAN, WLC, AP & Console')
+  }
+
+  reset() {
+    this.clearCables()
+    this.closeConsole()
+    for (const id of this.hw.getDeviceIds()) {
+      const inst = this.session.lab.devices[id]
+      if (inst && inst.index > 1) {
+        this.hw.removeDevice(id)
+        this.disposeScreenSurface(id)
+      }
+    }
+    resetExtraHostSessions()
+    this.session.reset()
+    this.session.lab.ports = createPorts()
+    this.laptopSession.reset()
+    this.cmd.reset()
+    this.laptopCmd.reset()
+    this.world.colliders.length = 0
+    this.world.colliders.push(...this.hw.colliders)
+    for (const dev of Object.keys(DEFAULT_LAYOUT) as (keyof typeof DEFAULT_LAYOUT)[]) {
+      this.hw.setDevicePose(dev, DEFAULT_LAYOUT[dev])
+    }
+    this.renderer.shadowMap.needsUpdate = true
+    this.spawnStarters()
+    this.linksChanged()
+    this.markScreensByKind('pc')
+    this.markScreensByKind('laptop')
+    useUi.setState((s) => ({ devicesRev: s.devicesRev + 1, contextMenu: null, directCliDevice: null }))
+    this.syncCabinetStock()
+    this.cancelSave()
+    clearSavedLab()
+    showToast('Workbench reset')
+  }
+
+  private syncCabinetStock() {
+    const devices = Object.values(this.session.lab.devices)
+    const counts: Partial<Record<DeviceKind, number>> = {}
+    for (const d of devices) counts[d.kind] = (counts[d.kind] ?? 0) + 1
+    this.cabinet.updateStock(counts, devices.length)
+    this.invalidate()
+  }
+
+  /** Spawns an additional equipment unit from the cabinet onto the 3D workbench. */
+  spawnDevice(kind: DeviceKind, dropAt?: { clientX: number; clientY: number }): string | null {
+    const allCount = Object.keys(this.session.lab.devices).length
+    if (allCount >= MAX_DEVICES) {
+      showToast(`Workbench limit reached (${MAX_DEVICES} devices)`)
+      return null
+    }
+    const kindCount = Object.values(this.session.lab.devices).filter((d) => d.kind === kind).length
+    const limit = MAX_PER_KIND[kind]
+    if (kindCount >= limit) {
+      showToast(`Maximum ${limit} of that device type on workbench`)
+      return null
+    }
+
+    const { instance, ports } = addLabDevice(this.session.lab, kind)
+    let rawX = 0
+    let rawZ = 1.8
+    if (dropAt) {
+      const rect = this.renderer.domElement.getBoundingClientRect()
+      this.ndc.set(((dropAt.clientX - rect.left) / rect.width) * 2 - 1, -((dropAt.clientY - rect.top) / rect.height) * 2 + 1)
+      this.raycaster.setFromCamera(this.ndc, this.camera)
+      const hit = this.raycaster.ray.intersectPlane(this.floorPlane, this.v)
+      if (hit) {
+        rawX = hit.x
+        rawZ = hit.z
+      } else {
+        const spot = this.findOpenSpot(kind)
+        rawX = spot.x
+        rawZ = spot.z
+      }
+    } else {
+      const spot = this.findOpenSpot(kind)
+      rawX = spot.x
+      rawZ = spot.z
+    }
+
+    const screenMat = (kind === 'pc' || kind === 'laptop') ? this.createScreenSurface(instance.id, kind) : undefined
+    this.hw.addDevice(instance, ports, { x: rawX, z: rawZ, rotY: 0 }, screenMat)
+    const pose = this.resolveDevicePose(instance.id, rawX, rawZ, 0)
+    this.hw.setDevicePose(instance.id, pose)
+    this.world.colliders.length = 0
+    this.world.colliders.push(...this.hw.colliders)
+
+    if (kind === 'pc' || kind === 'laptop') getHostSessions(instance.id)
+    this.world.wakeAll()
+    this.renderer.shadowMap.needsUpdate = true
+    this.syncCabinetStock()
+    useUi.setState((s) => ({ devicesRev: s.devicesRev + 1 }))
+    this.networkChanged()
+    const host = this.session.lab.hosts[instance.id]
+    showToast(host ? `Added ${instance.label} (${host.ip})` : `Added ${instance.label}`)
+    return instance.id
+  }
+
+  /** Removes an extra cabinet device from the 3D workbench. */
+  removeDevice(id: string): boolean {
+    const inst = this.session.lab.devices[id]
+    if (!inst || inst.index === 1) return false
+
+    const ui = useUi.getState()
+    if (ui.zoomedDevice === id || (ui.consoleOpen && ui.focusDevice === id)) this.closeConsole()
+    useUi.setState((s) => ({
+      contextMenu: s.contextMenu?.deviceId === id ? null : s.contextMenu,
+      directCliDevice: s.directCliDevice === id ? null : s.directCliDevice,
+    }))
+
+    for (const cable of this.cables) {
+      if (cable.ports[0]?.deviceId === id) this.unseat(cable, 0)
+      if (cable.ports[1]?.deviceId === id) this.unseat(cable, 1)
+    }
+
+    this.hw.removeDevice(id)
+    this.disposeScreenSurface(id)
+    removeHostSessions(id)
+    removeLabDevice(this.session.lab, id)
+
+    this.world.colliders.length = 0
+    this.world.colliders.push(...this.hw.colliders)
+    this.linksChanged()
+    this.world.wakeAll()
+    this.renderer.shadowMap.needsUpdate = true
+    this.syncCabinetStock()
+    useUi.setState((s) => ({ devicesRev: s.devicesRev + 1 }))
+    showToast(`Returned ${inst.label} to cabinet`)
+    return true
+  }
+
+  /** Focuses the camera on any device (screen for PC/Laptop, front ports for Switch/Router/WLC/AP). */
+  focusDevice(id: string) {
+    const kind = this.hw.getDeviceKind(id)
+    if (!kind) return
+    useUi.setState({ cabinetOpen: false, hoveredCabinetKind: null })
+    this.cabinet.setHoverBay(null)
+    if (kind === 'pc') this.openConsole(undefined, id)
+    else if (kind === 'laptop') this.openLaptop(undefined, id)
+    else this.zoomToPorts(id)
+  }
+
+  private findOpenSpot(kind: DeviceKind): { x: number; z: number } {
+    const fp = DEVICE_FOOTPRINTS[kind]
+    const existing = this.hw.getDeviceIds().map((id) => ({ id, pose: this.hw.getDevicePose(id) }))
+    let bestX = 0
+    let bestZ = 2.0
+    let bestScore = -Infinity
+    const maxZ = DESK_DEPTH / 2 - 1.5
+    const maxX = DESK_WIDTH / 2 - 1.5
+    for (let z = maxZ; z >= -maxZ; z -= 1.3) {
+      for (let x = -maxX; x <= maxX; x += 2.3) {
+        if (Math.abs(x) + fp.hx > DESK_WIDTH / 2 - 0.5 || Math.abs(z) + fp.hz > DESK_DEPTH / 2 - 0.5) continue
+        let minDist = Infinity
+        for (const e of existing) {
+          const d = Math.hypot(x - e.pose.x, z - e.pose.z)
+          if (d < minDist) minDist = d
+        }
+        if (minDist > bestScore) {
+          bestScore = minDist
+          bestX = x
+          bestZ = z
+        }
+      }
+    }
+    return { x: bestX, z: bestZ }
+  }
+
+  /** Moves and/or rotates a device on the oak workbench, keeping it on the desk and non-overlapping. */
+  moveDevice(dev: MovableDeviceId, x: number, z: number, rotY = this.hw.getDevicePose(dev).rotY) {
+    const pose = this.resolveDevicePose(dev, x, z, rotY)
+    this.hw.setDevicePose(dev, pose)
+
+    let unplugged = false
+    for (const cable of this.cables) {
+      const [p0, p1] = cable.ports
+      const touches = p0?.deviceId === dev || p1?.deviceId === dev
+      if (!touches) continue
+      if (p0 && p1 && p0.worldPos.distanceTo(p1.worldPos) > MAX_REACH) {
+        const end: 0 | 1 = p0.deviceId === dev ? 0 : 1
+        this.unseat(cable, end)
+        unplugged = true
+      } else {
+        cable.body.wake()
+      }
+    }
+    if (unplugged) showToast('Cable unplugged (out of reach)')
+    this.world.wakeAll()
+    this.renderer.shadowMap.needsUpdate = true
+    this.invalidate()
+    return pose
+  }
+
+  private resolveDevicePose(dev: MovableDeviceId, x: number, z: number, rotY: number): DevicePose {
+    const boxOf = (id: MovableDeviceId, px: number, pz: number, r: number) => {
+      const kind = this.hw.getDeviceKind(id) ?? 'pc'
+      const fp = DEVICE_FOOTPRINTS[kind]
+      const c = Math.cos(r)
+      const s = Math.sin(r)
+      const cx = px + fp.cx * c + fp.cz * s
+      const cz = pz - fp.cx * s + fp.cz * c
+      const rx = fp.hx * Math.abs(c) + fp.hz * Math.abs(s)
+      const rz = fp.hx * Math.abs(s) + fp.hz * Math.abs(c)
+      return { cx, cz, rx, rz, offX: cx - px, offZ: cz - pz }
+    }
+    const clampToDesk = (px: number, pz: number) => {
+      const b = boxOf(dev, px, pz, rotY)
+      const maxX = DESK_WIDTH / 2 - 0.35 - b.rx
+      const maxZ = DESK_DEPTH / 2 - 0.35 - b.rz
+      return {
+        x: MathUtils.clamp(b.cx, -maxX, maxX) - b.offX,
+        z: MathUtils.clamp(b.cz, -maxZ, maxZ) - b.offZ,
+      }
+    }
+
+    let pos = clampToDesk(x, z)
+    const others = this.hw.getDeviceIds().filter((id) => id !== dev)
+    const gap = 0.16
+    for (let pass = 0; pass < 3; pass++) {
+      for (const otherId of others) {
+        const op = this.hw.getDevicePose(otherId)
+        const a = boxOf(dev, pos.x, pos.z, rotY)
+        const b = boxOf(otherId, op.x, op.z, op.rotY)
+        const ox = a.rx + b.rx + gap - Math.abs(a.cx - b.cx)
+        const oz = a.rz + b.rz + gap - Math.abs(a.cz - b.cz)
+        if (ox <= 0 || oz <= 0) continue
+        if (ox < oz) pos.x += a.cx >= b.cx ? ox : -ox
+        else pos.z += a.cz >= b.cz ? oz : -oz
+      }
+      pos = clampToDesk(pos.x, pos.z)
+    }
+    return { x: pos.x, z: pos.z, rotY }
+  }
+
+  /** Steps up to a PC, showing `app` or whatever was on screen last. */
+  openConsole = (app: PcApp = useUi.getState().app, hostId: string = 'pc') => {
+    if (useUi.getState().consoleOpen || this.drag) return
+    const ui = useUi.getState()
+    const wasAway = ui.zoomedDevice !== null || ui.cabinetOpen
+    useUi.setState({ focusDevice: hostId, zoomedDevice: null, cabinetOpen: false, hoveredCabinetKind: null, app })
+    this.cabinet.setHoverBay(null)
+    if (!this.glide && !wasAway) this.home = { pos: this.camera.position.clone(), target: this.controls.target.clone() }
+    useUi.setState({ consoleOpen: true })
+    const pose = this.screenPose(hostId)
+    this.startGlide(pose.pos, pose.target, () => {
+      if (useUi.getState().consoleOpen) useUi.setState({ consoleRect: this.screenRect(hostId) })
+    })
+  }
+
+  /** Steps up to a wireless laptop screen. */
+  openLaptop = (laptopApp: LaptopApp = useUi.getState().laptopApp, hostId: string = 'laptop') => {
+    if (useUi.getState().consoleOpen || this.drag) return
+    const ui = useUi.getState()
+    const wasAway = ui.zoomedDevice !== null || ui.cabinetOpen
+    useUi.setState({ focusDevice: hostId, zoomedDevice: null, cabinetOpen: false, hoveredCabinetKind: null, laptopApp })
+    this.cabinet.setHoverBay(null)
+    if (!this.glide && !wasAway) this.home = { pos: this.camera.position.clone(), target: this.controls.target.clone() }
+    useUi.setState({ consoleOpen: true })
+    const pose = this.screenPose(hostId)
+    this.startGlide(pose.pos, pose.target, () => {
+      if (useUi.getState().consoleOpen) useUi.setState({ consoleRect: this.screenRect(hostId) })
+    })
+  }
+
+  /** Zooms into the front ports of a switch, router, WLC, or AP while keeping cable dragging active. */
+  zoomToPorts = (dev: PortFocusDevice) => {
+    if (useUi.getState().consoleOpen || this.drag) return
+    const ui = useUi.getState()
+    const wasAway = ui.zoomedDevice !== null || ui.cabinetOpen
+    if (!this.glide && !wasAway) this.home = { pos: this.camera.position.clone(), target: this.controls.target.clone() }
+    useUi.setState({ zoomedDevice: dev, cabinetOpen: false, hoveredCabinetKind: null, contextMenu: null })
+    this.cabinet.setHoverBay(null)
+    const pose = this.panelPose(dev)
+    this.startGlide(pose.pos, pose.target, () => {
+      this.controls.enabled = true
+    })
+  }
+
+  /** Zooms the camera directly to face the front or rear panel of any workbench device. */
+  zoomToFace = (dev: string, side: 'front' | 'rear') => {
+    if (this.drag) return
+    const ui = useUi.getState()
+    const wasAway = ui.zoomedDevice !== null || ui.cabinetOpen || ui.consoleOpen
+    if (!this.glide && !wasAway) this.home = { pos: this.camera.position.clone(), target: this.controls.target.clone() }
+    useUi.setState({
+      consoleOpen: false,
+      consoleRect: null,
+      zoomedDevice: dev,
+      cabinetOpen: false,
+      hoveredCabinetKind: null,
+      contextMenu: null,
+      directCliDevice: null,
+    })
+    this.cabinet.setHoverBay(null)
+    const pose = side === 'front' && this.hw.getPanelView(dev) ? this.panelPose(dev) : this.facePose(dev, side)
+    this.startGlide(pose.pos, pose.target, () => {
+      this.controls.enabled = true
+    })
+  }
+
+  /** Opens a CLI view for the chosen workbench device (Command Prompt for hosts, Direct CLI for IOS/WLC). */
+  openDeviceCli = (dev: string) => {
+    useUi.setState({ contextMenu: null })
+    const kind = this.hw.getDeviceKind(dev)
+    if (!kind) return
+    if (kind === 'pc') this.openConsole('cmd', dev)
+    else if (kind === 'laptop') this.openLaptop('cmd', dev)
+    else if (kind === 'switch' || kind === 'router' || kind === 'wlc') {
+      useUi.setState({ directCliDevice: dev, cabinetOpen: false, hoveredCabinetKind: null })
+    }
+  }
+
+  /** Rotates a workbench device by 90 degrees and persists its pose. */
+  rotateDevice90 = (dev: string) => {
+    useUi.setState({ contextMenu: null })
+    const cur = this.hw.getDevicePose(dev)
+    this.moveDevice(dev, cur.x, cur.z, cur.rotY + Math.PI / 2)
+    this.scheduleSave()
+  }
+
+  /** Glides the camera over to the physical 3D Equipment Cabinet beside the workbench. */
+  openCabinet = () => {
+    if (useUi.getState().consoleOpen || this.drag || this.glide) return
+    const ui = useUi.getState()
+    const wasAway = ui.zoomedDevice !== null || ui.cabinetOpen
+    if (!wasAway) this.home = { pos: this.camera.position.clone(), target: this.controls.target.clone() }
+    useUi.setState({ cabinetOpen: true, zoomedDevice: null, hoveredCabinetKind: null })
+    const pose = this.cabinetPose()
+    this.startGlide(pose.pos, pose.target, () => {
+      this.controls.enabled = true
+    })
+  }
+
+  toggleCabinet = () => {
+    if (useUi.getState().cabinetOpen) this.closeConsole()
+    else this.openCabinet()
+  }
+
+  closeConsole = () => {
+    const { consoleOpen, zoomedDevice, cabinetOpen } = useUi.getState()
+    if (!consoleOpen && !zoomedDevice && !cabinetOpen) return
+    useUi.setState({ consoleOpen: false, consoleRect: null, zoomedDevice: null, cabinetOpen: false, hoveredCabinetKind: null })
+    this.cabinet.setHoverBay(null)
+    if (!this.home) {
+      this.controls.enabled = true
+      return
+    }
+    const { pos, target } = this.home
+    this.startGlide(pos, target, () => {
+      this.controls.enabled = true
+    })
+  }
+
+  // ------------------------------------------------------------------- cables
+
+  private port(id: string) {
+    return this.hw.ports.find((p) => p.id === id)!
+  }
+
+  private spawn(color: CableColor, start: Vec3, end: Vec3) {
+    const body = new CableBody(color === 'console', start, end)
+    const cable = new CableView(color, body, this.scene)
+    this.world.cables.push(body)
+    this.cables.push(cable)
+    this.world.wakeAll()
+    useUi.setState({ cableCount: this.cables.length })
+    this.invalidate()
+    return cable
+  }
+
+  private spawnStarters() {
+    const y = PLUG_RADIUS
+    this.spawn('gray', { x: -4.2, y, z: 3.4 }, { x: 6.2, y, z: 3.4 })
+    this.spawn('console', { x: -4.4, y, z: 4.5 }, { x: 6.0, y, z: 4.5 })
+  }
+
+  private clearCables() {
+    this.cancelDrag()
+    for (const cable of this.cables) {
+      for (const p of cable.ports) if (p) p.occupied = false
+      cable.dispose()
+    }
+    this.cables.length = this.world.cables.length = 0
+  }
+
+  private seat(cable: CableView, end: 0 | 1, port: PortView) {
+    cable.ports[end] = port
+    port.occupied = true
+    cable.body.attach(end, { pos: port.worldPos, normal: port.worldNormal })
+  }
+
+  private unseat(cable: CableView, end: 0 | 1) {
+    const port = cable.ports[end]
+    if (!port) return
+    port.occupied = false
+    cable.ports[end] = null
+    cable.body.release(end)
+    this.linksChanged()
+  }
+
+  private linksChanged() {
+    this.session.setLinks(
+      this.cables.map((c) => ({ console: c.body.isConsole, ends: [c.ports[0]?.id ?? null, c.ports[1]?.id ?? null] })),
+    )
+  }
+
+  private networkChanged = () => {
+    const { lab } = this.session
+    for (const p of lab.ports) {
+      const view = this.port(p.id)
+      if (!view) continue
+      const [color, emissive, intensity] = LEDS[ledState(lab, p)]
+      view.led.color.setHex(color)
+      view.led.emissive.setHex(emissive)
+      view.led.emissiveIntensity = intensity
+    }
+
+    const net = lab.network
+    for (const wlcId of Object.keys(lab.wireless.wlcs)) {
+      const hasAp = Object.values(net.apJoinedWlcId).includes(wlcId)
+      const [wc, we, wi] = hasAp ? LEDS.up : net.wlcConnectedIds[wlcId] ? LEDS.console : LEDS.pending
+      this.hw.setStatusLed(wlcId, wc, we, wi)
+    }
+    for (const [apId, ap] of Object.entries(lab.wireless.aps)) {
+      const joined = net.apJoinedWlcId[apId] !== null
+      const hasClient = Object.keys(lab.wireless.laptops).some((lid) => activeLaptopAssociation(lab, lid)?.apId === apId)
+      const [ac, ae, ai] = !net.apConnectedIds[apId]
+        ? LEDS.off
+        : !joined
+          ? LEDS.pending
+          : !ap.radioEnabled
+            ? LEDS.down
+            : hasClient
+              ? LEDS.console
+              : LEDS.up
+      this.hw.setStatusLed(apId, ac, ae, ai)
+    }
+    const associations: { laptopId: string; apId: string }[] = []
+    for (const [lapId, lapState] of Object.entries(lab.wireless.laptops)) {
+      const assoc = activeLaptopAssociation(lab, lapId)
+      if (assoc) associations.push({ laptopId: lapId, apId: assoc.apId })
+      const [lc, le, li] = !lapState.radioOn ? LEDS.off : assoc ? LEDS.up : LEDS.pending
+      this.hw.setStatusLed(lapId, lc, le, li)
+    }
+    this.hw.syncWifiLinks(associations)
+
+    const anyWifiConnected = associations.length > 0
+    useUi.setState((s) => ({ wifiConnected: anyWifiConnected, wifiRev: s.wifiRev + 1 }))
+    for (const s of this.screens.values()) s.dirty = true
+    this.terminalChanged()
+    this.scheduleSave()
+  }
+
+  private terminalChanged = () => {
+    useUi.setState((s) => ({ terminalRev: s.terminalRev + 1 }))
+    this.markScreensByKind('pc')
+    this.invalidate()
+  }
+
+  private laptopScreenChanged = () => {
+    useUi.setState((s) => ({ terminalRev: s.terminalRev + 1 }))
+    this.markScreensByKind('laptop')
+    this.invalidate()
+  }
+
+  // ------------------------------------------------------------------- saving
+
+  private scheduleSave() {
+    this.cancelSave()
+    this.saveTimer = window.setTimeout(this.flushSave, 800)
+  }
+
+  private cancelSave() {
+    clearTimeout(this.saveTimer)
+    this.saveTimer = 0
+  }
+
+  private flushSave = () => {
+    if (!this.saveTimer) return
+    this.cancelSave()
+    const layout: DeviceLayout = {}
+    const extraDevices: SavedExtraDevice[] = []
+    for (const id of this.hw.getDeviceIds()) {
+      layout[id] = this.hw.getDevicePose(id)
+      const inst = this.session.lab.devices[id]
+      if (inst && inst.index >= 2) extraDevices.push({ id: inst.id, kind: inst.kind, index: inst.index })
+    }
+    saveLab({
+      configs: this.session.lab.configs,
+      wireless: this.session.lab.wireless,
+      layout,
+      extraDevices,
+      cables: this.cables.map((c): SavedCable => ({
+        color: c.color,
+        ends: [c.ports[0]?.id ?? null, c.ports[1]?.id ?? null],
+        pos: Array.from(c.body.pos, (n) => Math.round(n * 1e4) / 1e4),
+      })),
+    })
+  }
+
+  private restore(): boolean {
+    const saved = loadLab()
+    if (!saved) return false
+
+    if (saved.extraDevices?.length) {
+      for (const extra of saved.extraDevices) {
+        const { instance, ports } = addLabDevice(this.session.lab, extra.kind, extra.index)
+        const pose = saved.layout?.[instance.id] ?? { x: 0, z: 2, rotY: 0 }
+        this.hw.addDevice(instance, ports, pose)
+        if (extra.kind === 'pc' || extra.kind === 'laptop') getHostSessions(instance.id)
+      }
+      this.world.colliders.length = 0
+      this.world.colliders.push(...this.hw.colliders)
+    }
+
+    for (const [id, cfg] of Object.entries(saved.configs)) {
+      if (this.session.lab.devices[id]) this.session.lab.configs[id] = cfg
+    }
+    if (saved.wireless) {
+      this.session.setWireless(saved.wireless)
+    }
+    if (saved.layout) {
+      for (const dev of this.hw.getDeviceIds()) {
+        const pose = saved.layout[dev]
+        if (pose) this.hw.setDevicePose(dev, this.resolveDevicePose(dev, pose.x, pose.z, pose.rotY))
+      }
+      this.renderer.shadowMap.needsUpdate = true
+    }
+    for (const s of saved.cables.slice(0, MAX_CABLES)) {
+      if (!Object.hasOwn(CABLE_COLORS, s.color)) continue
+      const cable = this.spawn(s.color as CableColor, { x: -4, y: PLUG_RADIUS, z: 2.15 }, { x: 4, y: PLUG_RADIUS, z: 2.15 })
+      if (Array.isArray(s.pos) && s.pos.length === NODES * 3 && s.pos.every(Number.isFinite)) {
+        cable.body.pos.set(s.pos)
+        cable.body.prev.set(s.pos)
+      }
+      for (const end of [0, 1] as const) {
+        const port = this.hw.ports.find((p) => p.id === s.ends?.[end])
+        if (port && !port.occupied && port.type === cable.portType(end)) this.seat(cable, end, port)
+      }
+    }
+    useUi.setState((s) => ({ devicesRev: s.devicesRev + 1 }))
+    return true
+  }
+
+  // --------------------------------------------------------------- frame loop
+
+  /** Requests a frame. Nothing is drawn while the bench is at rest. */
+  invalidate = () => {
+    if (!this.frame) this.frame = requestAnimationFrame(this.tick)
+  }
+
+  private tick = (now: number) => {
+    this.frame = 0
+    const gap = this.lastTime ? (now - this.lastTime) / 1000 : 0
+    const dt = this.lastTime ? Math.min(gap, 0.05) : 1 / 60
+    this.adapt(gap)
+
+    let active = false
+    if (this.world.awake) {
+      active = true
+      const was = this.world.cables.map((b) => !b.asleep)
+      this.accumulator += dt
+      for (let i = 0; this.accumulator >= FIXED_DT && i < MAX_STEPS_PER_FRAME; i++) {
+        this.world.step()
+        this.accumulator -= FIXED_DT
+      }
+      this.cables.forEach((c, i) => {
+        if (was[i] || !c.body.asleep) {
+          c.update(this.drag?.kind === 'plug' && this.drag.cable === c ? this.drag.hover : null)
+        }
+      })
+      this.renderer.shadowMap.needsUpdate = true
+      if (!this.world.awake) this.scheduleSave()
+    }
+
+    if (this.glide) {
+      this.advanceGlide(dt)
+      active = true
+    } else if (this.controls.enabled && this.controls.update(dt)) active = true
+
+    for (const [hostId, surf] of this.screens) {
+      if (!surf.dirty) continue
+      surf.dirty = false
+      if (surf.kind === 'pc') this.drawPcSurface(hostId, surf)
+      else this.drawLaptopSurface(hostId, surf)
+      surf.tex.needsUpdate = true
+    }
+
+    // The last frame before resting is always drawn at full resolution.
+    if (!active && this.scale < 1) this.setScale(1)
+    this.renderer.render(this.scene, this.camera)
+    this.frames++
+
+    this.lastTime = active ? now : 0
+    if (active) this.invalidate()
+    else this.slow = this.fast = 0
+  }
+
+  private adapt(gap: number) {
+    if (!gap || gap > 0.25) return
+    if (gap > 1 / 40) this.slow++
+    else if (gap < 1 / 55) this.fast++
+    if (this.slow > 24) {
+      if (this.scale > 0.5) this.setScale(Math.max(0.5, this.scale - 0.15))
+      this.slow = this.fast = 0
+    } else if (this.slow + this.fast > 60) this.slow = this.fast = 0
+  }
+
+  private setScale(scale: number) {
+    this.scale = scale
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2) * scale)
+  }
+
+  private resize = () => {
+    this.width = Math.max(1, this.container.clientWidth)
+    this.height = Math.max(1, this.container.clientHeight)
+    this.camera.aspect = this.width / this.height
+    this.camera.updateProjectionMatrix()
+    this.setScale(this.scale)
+    this.renderer.setSize(this.width, this.height)
+
+    const ui = useUi.getState()
+    if (ui.consoleOpen) {
+      const pose = this.screenPose(ui.focusDevice)
+      if (this.glide) {
+        this.glide.toPos.copy(pose.pos)
+      } else {
+        this.camera.position.copy(pose.pos)
+        this.controls.syncFromLookAt(pose.target)
+        this.camera.updateMatrixWorld()
+        useUi.setState({ consoleRect: this.screenRect(ui.focusDevice) })
+      }
+    }
+    // Resizing clears the canvas, so redraw in the same task to avoid a flash.
+    this.renderer.render(this.scene, this.camera)
+    this.invalidate()
+  }
+
+  private drawPcSurface(hostId: string, surf: ScreenSurface) {
+    const ctx = surf.canvas.getContext('2d')!
+    const { app } = useUi.getState()
+    if (app === 'browser') {
+      this.drawBrowserPreview(ctx, [['terminal', 'Terminal'], ['cmd', 'Command Prompt'], ['browser', 'Browser']], hostId)
+      return
+    }
+    const { cli, cmd } = getHostSessions(hostId)
+    ctx.fillStyle = '#000000'
+    ctx.fillRect(0, 0, 640, 384)
+    ctx.font = '400 13px "JetBrains Mono Variable", "JetBrains Mono", monospace'
+    ctx.fillStyle = '#e4e4e7'
+    const screen = app === 'cmd' ? cmd : cli
+    this.drawTabs(ctx, app)
+    let y = TAB_BAR + 24
+    const rows: string[] = []
+    for (const line of screen.lines.slice(-36)) {
+      if (!line) rows.push('')
+      for (let i = 0; i < line.length; i += 72) rows.push(line.slice(i, i + 72))
+    }
+    for (const row of rows.slice(-16)) {
+      ctx.fillText(row, 14, y)
+      y += 19
+    }
+    const { prompt } = screen
+    ctx.fillText(prompt, 14, y)
+    ctx.fillRect(14 + ctx.measureText(prompt).width, Math.min(y - 11, 384 - 18), 8, 14)
+  }
+
+  private drawLaptopSurface(hostId: string, surf: ScreenSurface) {
+    const ctx = surf.canvas.getContext('2d')!
+    const { laptopApp } = useUi.getState()
+    const lapTabs = [['wifi', 'Wi-Fi'], ['terminal', 'Terminal'], ['cmd', 'Command Prompt'], ['browser', 'Browser']] as const
+
+    if (laptopApp === 'browser') {
+      this.drawBrowserPreview(ctx, lapTabs, hostId)
+      return
+    }
+
+    if (laptopApp === 'cmd' || laptopApp === 'terminal') {
+      const { cli, cmd } = getHostSessions(hostId)
+      ctx.fillStyle = '#09090b'
+      ctx.fillRect(0, 0, 640, 384)
+      ctx.font = '400 13px "JetBrains Mono Variable", "JetBrains Mono", monospace'
+      this.drawTabBar(ctx, lapTabs, laptopApp)
+      const screen = laptopApp === 'cmd' ? cmd : cli
+      ctx.fillStyle = '#e4e4e7'
+      let y = TAB_BAR + 24
+      const rows: string[] = []
+      for (const line of screen.lines.slice(-36)) {
+        if (!line) rows.push('')
+        for (let i = 0; i < line.length; i += 72) rows.push(line.slice(i, i + 72))
+      }
+      for (const row of rows.slice(-16)) {
+        ctx.fillText(row, 14, y)
+        y += 19
+      }
+      const { prompt } = screen
+      ctx.fillText(prompt, 14, y)
+      ctx.fillRect(14 + ctx.measureText(prompt).width, Math.min(y - 11, 384 - 18), 8, 14)
+    } else {
+      const lapState = this.session.lab.wireless.laptops[hostId]
+      const host = hostInfo(this.session.lab, hostId)
+      const assoc = activeLaptopAssociation(this.session.lab, hostId)
+      const networks = scanWifiNetworks(this.session.lab, hostId)
+      const connected = !!assoc
+      const radioOn = lapState?.radioOn ?? true
+      const sans = '"Inter Variable", "Inter", system-ui, sans-serif'
+      const mono = '"JetBrains Mono Variable", "JetBrains Mono", monospace'
+
+      ctx.fillStyle = '#f4f5f7'
+      ctx.fillRect(0, 0, 640, 384)
+      this.drawLightTabBar(ctx, lapTabs, 'wifi')
+
+      const card = (x: number, y: number, w: number, h: number) => {
+        ctx.fillStyle = '#ffffff'
+        ctx.strokeStyle = '#e2e8f0'
+        ctx.lineWidth = 1.5
+        ctx.beginPath()
+        ctx.roundRect(x, y, w, h, 12)
+        ctx.fill()
+        ctx.stroke()
+      }
+
+      card(20, 48, 600, 74)
+      ctx.fillStyle = connected ? '#10b981' : radioOn ? '#0ea5e9' : '#cbd5e1'
+      ctx.beginPath()
+      ctx.roundRect(36, 65, 40, 40, 10)
+      ctx.fill()
+      ctx.fillStyle = '#0f172a'
+      ctx.font = `600 17px ${sans}`
+      ctx.fillText(`Wi-Fi · ${host.hostname}`, 90, 82)
+      ctx.fillStyle = connected ? '#047857' : '#64748b'
+      ctx.font = `500 13px ${sans}`
+      ctx.fillText(
+        connected ? `Connected · ${assoc.wlan.ssid}` : radioOn ? 'Not connected' : 'Wi-Fi is turned off',
+        90,
+        103,
+      )
+      ctx.fillStyle = radioOn ? '#0ea5e9' : '#cbd5e1'
+      ctx.beginPath()
+      ctx.roundRect(558, 73, 44, 24, 12)
+      ctx.fill()
+      ctx.fillStyle = '#ffffff'
+      ctx.beginPath()
+      ctx.arc(radioOn ? 590 : 570, 85, 9, 0, Math.PI * 2)
+      ctx.fill()
+
+      const rssi = lapState?.rssi ?? -42
+      if (connected && assoc) {
+        card(20, 138, 600, 128)
+        ctx.fillStyle = '#0f172a'
+        ctx.font = `600 15px ${sans}`
+        ctx.fillText(assoc.wlan.ssid, 38, 166)
+        ctx.fillStyle = '#64748b'
+        ctx.font = `400 12px ${sans}`
+        ctx.fillText(`${assoc.wlan.security} · ${assoc.wlan.band} · Channel ${assoc.wlan.channel} · ${rssiToPercent(rssi)}%`, 38, 186)
+        ctx.strokeStyle = '#f1f5f9'
+        ctx.beginPath()
+        ctx.moveTo(20, 200)
+        ctx.lineTo(620, 200)
+        ctx.stroke()
+        ctx.font = `500 13px ${mono}`
+        ctx.fillStyle = '#334155'
+        ctx.fillText(`IPv4: ${host.ip}`, 38, 226)
+        ctx.fillText(`Mask: ${host.mask}`, 320, 226)
+        ctx.fillText(`Gateway: ${host.gateway}`, 38, 250)
+        ctx.fillText(`MAC: ${host.mac}`, 320, 250)
+      } else {
+        ctx.fillStyle = '#94a3b8'
+        ctx.font = `600 11px ${sans}`
+        ctx.fillText('NETWORKS', 26, 152)
+        const first = networks[0]
+        card(20, 162, 600, 74)
+        ctx.fillStyle = '#0f172a'
+        ctx.font = `600 15px ${sans}`
+        ctx.fillText(first ? first.ssid : 'No networks in range', 38, 194)
+        ctx.fillStyle = '#64748b'
+        ctx.font = `400 12px ${sans}`
+        ctx.fillText(
+          first
+            ? `${first.security} · ${first.band} · Ch ${first.channel} · ${first.signalPct}%`
+            : 'Wire an AP and WLC to the Switch so AP joins via CAPWAP.',
+          38,
+          215,
+        )
+        if (first) {
+          ctx.fillStyle = '#0ea5e9'
+          ctx.beginPath()
+          ctx.roundRect(522, 184, 80, 28, 7)
+          ctx.fill()
+          ctx.fillStyle = '#ffffff'
+          ctx.font = `600 12px ${sans}`
+          ctx.fillText('Connect', 538, 202)
+        }
+      }
+    }
+  }
+
+  private drawLightTabBar(ctx: CanvasRenderingContext2D, tabs: readonly (readonly [string, string])[], active: string) {
+    const sans = '"Inter Variable", "Inter", system-ui, sans-serif'
+    ctx.fillStyle = '#e2e8f0'
+    ctx.fillRect(0, 0, 640, TAB_BAR)
+    ctx.font = `500 13px ${sans}`
+    let tx = 0
+    for (const [id, label] of tabs) {
+      const w = ctx.measureText(label).width + 28
+      if (id === active) {
+        ctx.fillStyle = '#f4f5f7'
+        ctx.fillRect(tx, 0, w, TAB_BAR)
+      }
+      ctx.fillStyle = id === active ? '#0f172a' : '#64748b'
+      ctx.fillText(label, tx + 14, 20)
+      tx += w
+    }
+  }
+
+  private drawBrowserPreview(
+    ctx: CanvasRenderingContext2D,
+    tabs: readonly (readonly [string, string])[],
+    hostId: string,
+  ) {
+    const sans = '"Inter Variable", "Inter", system-ui, sans-serif'
+    const mono = '"JetBrains Mono Variable", "JetBrains Mono", monospace'
+    const { wlc } = this.session.lab.wireless
+    const host = hostInfo(this.session.lab, hostId)
+    const reachable = canReachWlc(this.session.lab, hostId, wlc.mgmtIp)
+    const apJoined = this.session.lab.network.apJoinedWlc
+
+    ctx.fillStyle = '#f8fafc'
+    ctx.fillRect(0, 0, 640, 384)
+    this.drawLightTabBar(ctx, tabs, 'browser')
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(0, TAB_BAR, 640, 34)
+    ctx.strokeStyle = '#e2e8f0'
+    ctx.beginPath()
+    ctx.moveTo(0, TAB_BAR + 34)
+    ctx.lineTo(640, TAB_BAR + 34)
+    ctx.stroke()
+    ctx.fillStyle = '#f1f5f9'
+    ctx.beginPath()
+    ctx.roundRect(16, TAB_BAR + 6, 480, 22, 6)
+    ctx.fill()
+    ctx.font = `400 12px ${mono}`
+    ctx.fillStyle = '#334155'
+    ctx.fillText(`https://${wlc.mgmtIp}`, 26, TAB_BAR + 21)
+
+    if (!reachable) {
+      ctx.fillStyle = '#0f172a'
+      ctx.font = `600 18px ${sans}`
+      ctx.fillText("This site can't be reached", 44, 150)
+      ctx.fillStyle = '#64748b'
+      ctx.font = `400 13px ${sans}`
+      ctx.fillText(`${wlc.mgmtIp} is unreachable from ${host.hostname}.`, 44, 178)
+      return
+    }
+    ctx.fillStyle = '#0284c7'
+    ctx.fillRect(0, TAB_BAR + 34, 640, 44)
+    ctx.fillStyle = '#ffffff'
+    ctx.font = `600 15px ${sans}`
+    ctx.fillText(`Cisco ${wlc.hostname} · Wireless LAN Controller`, 22, TAB_BAR + 61)
+    ctx.fillStyle = '#ffffff'
+    ctx.strokeStyle = '#e2e8f0'
+    ctx.beginPath()
+    ctx.roundRect(22, 126, 596, 120, 10)
+    ctx.fill()
+    ctx.stroke()
+    ctx.fillStyle = '#0f172a'
+    ctx.font = `600 14px ${sans}`
+    ctx.fillText(`WLANs (${wlc.wlans.length}) · AP1 ${apJoined ? 'Joined (CAPWAP)' : 'Not Joined'}`, 38, 156)
+    ctx.font = `400 12px ${mono}`
+    ctx.fillStyle = '#475569'
+    wlc.wlans.slice(0, 3).forEach((w, i) => {
+      ctx.fillText(`#${w.id}  ${w.ssid}  [${w.security}]  VLAN ${w.vlan}  ${w.enabled ? 'Enabled' : 'Disabled'}`, 38, 184 + i * 20)
+    })
+  }
+
+  /** Matches the tab bar of the Terminal overlay. */
+  private drawTabs(ctx: CanvasRenderingContext2D, app: PcApp) {
+    this.drawTabBar(ctx, [['terminal', 'Terminal'], ['cmd', 'Command Prompt'], ['browser', 'Browser']], app)
+  }
+
+  private drawTabBar(ctx: CanvasRenderingContext2D, tabs: readonly (readonly [string, string])[], active: string) {
+    ctx.fillStyle = '#18181b'
+    ctx.fillRect(0, 0, 640, TAB_BAR)
+    let x = 0
+    for (const [id, label] of tabs) {
+      const w = ctx.measureText(label).width + 28
+      ctx.fillStyle = '#000000'
+      if (id === active) ctx.fillRect(x, 0, w, TAB_BAR)
+      ctx.fillStyle = id === active ? '#f4f4f5' : '#a1a1aa'
+      ctx.fillText(label, x + 14, 20)
+      x += w
+    }
+    ctx.fillStyle = '#e4e4e7'
+  }
+
+  // ------------------------------------------------------------------- camera
+
+  private cabinetPose() {
+    const view = this.cabinet.frontView
+    const target = view.target.clone()
+    const halfV = Math.tan(MathUtils.degToRad(this.camera.fov) / 2)
+    const halfH = halfV * Math.max(0.45, this.width / this.height)
+    const dist = Math.max(view.width / 0.74 / (2 * halfH), view.height / 0.76 / (2 * halfV), 21.5)
+    const pos = target.clone().addScaledVector(view.normal, dist)
+    pos.y += 1.6
+    return { target, pos }
+  }
+
+  private panelPose(dev: PortFocusDevice) {
+    const panel = this.hw.getPanelView(dev)!
+    const kind = this.hw.getDeviceKind(dev)
+    const target = panel.target.clone()
+    const halfV = Math.tan(MathUtils.degToRad(this.camera.fov) / 2)
+    const halfH = halfV * Math.max(0.45, this.width / this.height)
+    const fill = this.width >= 1024 ? 0.68 : 0.84
+    const minDist = kind === 'switch' || kind === 'router' ? 3.8 : kind === 'ap' ? 3.2 : 3.0
+    const dist = Math.max(panel.width / fill / (2 * halfH), panel.height / 0.42 / (2 * halfV), minDist)
+    const pos = target.clone().addScaledVector(panel.normal, dist)
+    pos.y += kind === 'switch' || kind === 'router' ? 0.65 : kind === 'ap' ? 1.05 : 0.6
+    return { target, pos }
+  }
+
+  private facePose(dev: string, side: 'front' | 'rear') {
+    const face = this.hw.getFaceView(dev, side)!
+    const target = face.target.clone()
+    const halfV = Math.tan(MathUtils.degToRad(this.camera.fov) / 2)
+    const halfH = halfV * Math.max(0.45, this.width / this.height)
+    const fill = this.width >= 1024 ? 0.62 : 0.8
+    const dist = Math.max(face.width / fill / (2 * halfH), face.height / 0.42 / (2 * halfV), 3.6)
+    const pos = target.clone().addScaledVector(face.normal, dist)
+    pos.y += 0.85
+    return { target, pos }
+  }
+
+  private screenPose(dev: FocusDevice) {
+    const mesh = this.hw.getScreenMesh(dev)!
+    const kind = this.hw.getDeviceKind(dev)
+    mesh.updateWorldMatrix(true, false)
+    const isLaptop = kind === 'laptop'
+    const bodyW = isLaptop ? 3.50 : 5.76
+    const bodyH = isLaptop ? 2.30 : 3.44
+    const target = mesh.getWorldPosition(new Vector3())
+    const quat = mesh.getWorldQuaternion(this.q)
+    const normal = new Vector3(0, 0, 1).applyQuaternion(quat)
+    const halfV = Math.tan(MathUtils.degToRad(this.camera.fov) / 2)
+    const halfH = halfV * Math.max(0.45, this.width / this.height)
+    const w = this.width
+    const fill = w >= 1400 ? 0.5 : w >= 1024 ? 0.58 : w >= 768 ? 0.68 : 0.84
+    const dist = Math.max(bodyW / fill / (2 * halfH), bodyH / 0.72 / (2 * halfV), isLaptop ? 2.8 : 4.2)
+    return { target, pos: target.clone().addScaledVector(normal, dist) }
+  }
+
+  /** Screen rectangle covered by the focused 3D screen. */
+  private screenRect(dev: FocusDevice) {
+    const mesh = this.hw.getScreenMesh(dev)!
+    const isLaptop = this.hw.getDeviceKind(dev) === 'laptop'
+    mesh.updateWorldMatrix(true, false)
+    const halfW = isLaptop ? 1.61 : 2.68
+    const halfH = isLaptop ? 0.985 : 1.54
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity
+    this.camera.updateMatrixWorld()
+    for (const sx of [-halfW, halfW]) {
+      for (const sy of [-halfH, halfH]) {
+        const p = this.v.set(sx, sy, 0).applyMatrix4(mesh.matrixWorld).project(this.camera)
+        const x = (p.x * 0.5 + 0.5) * this.width
+        const y = (-p.y * 0.5 + 0.5) * this.height
+        x0 = Math.min(x0, x)
+        x1 = Math.max(x1, x)
+        y0 = Math.min(y0, y)
+        y1 = Math.max(y1, y)
+      }
+    }
+    const width = Math.max(280, x1 - x0)
+    const height = Math.max(200, y1 - y0)
+    return {
+      width, height,
+      left: MathUtils.clamp(x0, 8, Math.max(8, this.width - width - 8)),
+      top: MathUtils.clamp(y0, 8, Math.max(8, this.height - height - 8)),
+      fontSize: MathUtils.clamp(width / 58, 9.5, 13),
+    }
+  }
+
+  private startGlide(toPos: Vector3, toTarget: Vector3, done: () => void) {
+    this.controls.enabled = false
+    this.glide = {
+      t: 0, toPos: toPos.clone(), toTarget: toTarget.clone(),
+      fromPos: this.camera.position.clone(), fromTarget: this.controls.target.clone(), done,
+    }
+    this.invalidate()
+  }
+
+  private advanceGlide(dt: number) {
+    const g = this.glide!
+    g.t = Math.min(1, g.t + dt / GLIDE_SECONDS)
+    const e = g.t < 0.5 ? 4 * g.t ** 3 : 1 - (-2 * g.t + 2) ** 3 / 2
+    this.camera.position.lerpVectors(g.fromPos, g.toPos, e)
+    this.controls.target.lerpVectors(g.fromTarget, g.toTarget, e)
+    this.camera.lookAt(this.controls.target)
+    if (g.t >= 1) {
+      this.glide = null
+      this.controls.syncFromLookAt(g.toTarget)
+      g.done()
+    }
+  }
+
+  // ------------------------------------------------------------------ pointer
+
+  private aim(e: { clientX: number; clientY: number }) {
+    const rect = this.renderer.domElement.getBoundingClientRect()
+    this.ndc.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1)
+    this.raycaster.setFromCamera(this.ndc, this.camera)
+  }
+
+  /** Nearest plug under the pointer (generous sphere around each connector). */
+  private pickPlug(): { cable: CableView; end: 0 | 1 } | null {
+    const { ray } = this.raycaster
+    let best: { cable: CableView; end: 0 | 1 } | null = null
+    let bestSq = Infinity
+    for (const cable of this.cables) {
+      for (const end of [0, 1] as const) {
+        const plug = cable.plugs[end]
+        this.sphere.center.set(0, 0, 0.14).applyQuaternion(plug.quaternion).add(plug.position)
+        if (!ray.intersectSphere(this.sphere, this.v)) continue
+        const sq = this.v.distanceToSquared(ray.origin)
+        if (sq < bestSq) {
+          bestSq = sq
+          best = { cable, end }
+        }
+      }
+    }
+    return best
+  }
+
+  /** Nearest invisible grab handle along any cable's interior nodes. */
+  private pickWire(): { cable: CableView; node: number } | null {
+    const { ray } = this.raycaster
+    let best: { cable: CableView; node: number } | null = null
+    let bestSq = Infinity
+    for (const cable of this.cables) {
+      const { pos } = cable.body
+      for (let node = 2; node <= NODES - 3; node++) {
+        this.wireSphere.center.fromArray(pos, node * 3)
+        if (!ray.intersectSphere(this.wireSphere, this.v)) continue
+        const sq = this.v.distanceToSquared(ray.origin)
+        if (sq < bestSq) {
+          bestSq = sq
+          best = { cable, node }
+        }
+      }
+    }
+    return best
+  }
+
+  private pickDevice(): { id: string; kind: DeviceKind } | null {
+    let best: { id: string; kind: DeviceKind } | null = null
+    let bestDist = Infinity
+    for (const g of this.hw.getHitGroups()) {
+      const hit = this.raycaster.intersectObjects(g.targets, false)[0]
+      if (hit && hit.distance < bestDist) {
+        bestDist = hit.distance
+        best = { id: g.id, kind: g.kind }
+      }
+    }
+    return best
+  }
+
+  private pickCabinetBay(): DeviceKind | null {
+    let best: DeviceKind | null = null
+    let bestDist = Infinity
+    for (const bay of Object.values(this.cabinet.bays)) {
+      if (!bay.group.visible) continue
+      const hit = this.raycaster.intersectObjects(bay.hitTargets, false)[0]
+      if (hit && hit.distance < bestDist) {
+        bestDist = hit.distance
+        best = bay.kind
+      }
+    }
+    return best
+  }
+
+  private pickCabinetFrame(): boolean {
+    return this.raycaster.intersectObjects(this.cabinet.frameTargets, false).length > 0
+  }
+
+  private highlight(type: string | null, hover: PortView | null = null) {
+    for (const p of this.hw.ports) {
+      const on = p.type === type && !p.occupied
+      p.ring.visible = on
+      p.ring.material.opacity = p === hover ? 0.98 : 0.42
+      p.ring.scale.setScalar(p === hover ? 1.32 : 1)
+    }
+    this.invalidate()
+  }
+
+  private snapPort(e: PointerEvent, d: Extract<Drag, { kind: 'plug' }>): PortView | null {
+    const rect = this.renderer.domElement.getBoundingClientRect()
+    const radius = d.touch ? SNAP_TOUCH : SNAP_MOUSE
+    const type = d.cable.portType(d.end)
+    const other = d.cable.ports[d.end === 0 ? 1 : 0]
+    let best: PortView | null = null
+    let bestScore = Infinity
+    for (const p of this.hw.ports) {
+      if (p.occupied || p.type !== type) continue
+      if (other && p.worldPos.distanceTo(other.worldPos) > MAX_REACH) continue
+      const s = this.v.copy(p.worldPos).project(this.camera)
+      if (s.z < -1 || s.z > 1) continue
+      const px = Math.hypot(
+        e.clientX - rect.left - (s.x * 0.5 + 0.5) * rect.width,
+        e.clientY - rect.top - (-s.y * 0.5 + 0.5) * rect.height,
+      )
+      const score = px + s.z * 2
+      if (px <= radius && score < bestScore) {
+        bestScore = score
+        best = p
+      }
+    }
+    return best
+  }
+
+  private freeDrag(e: PointerEvent) {
+    this.aim(e)
+    const { ray } = this.raycaster
+    const hit = this.v
+    const halfW = DESK_WIDTH / 2
+    const halfD = DESK_DEPTH / 2
+    const onDesk =
+      ray.direction.y < -0.14 && ray.intersectPlane(this.deskPlane, hit) && Math.abs(hit.x) <= halfW && Math.abs(hit.z) <= halfD + 0.6
+    if (!onDesk && !ray.intersectPlane(this.dragPlane, hit)) return
+    const { drag } = this.world
+    drag.x = MathUtils.clamp(hit.x, -(halfW - 0.6), halfW - 0.6)
+    drag.y = MathUtils.clamp(hit.y, PLUG_RADIUS + 0.08, onDesk ? Infinity : 4.4)
+    drag.z = MathUtils.clamp(hit.z, -(halfD - 0.6), halfD - 0.7)
+  }
+
+  private bindPointer() {
+    const dom = this.renderer.domElement
+    dom.addEventListener('pointerdown', this.onDown, { capture: true })
+    dom.addEventListener('pointermove', this.onMove)
+    dom.addEventListener('pointerup', this.onUp)
+    dom.addEventListener('pointercancel', this.onUp)
+    dom.addEventListener('contextmenu', this.onContextMenu)
+  }
+
+  private onKeyDown = (e: KeyboardEvent) => {
+    const press = this.devicePress
+    if (!press?.dragging) return
+    const key = e.key.toLowerCase()
+    if (key === 'r') {
+      const cur = this.hw.getDevicePose(press.dev)
+      const delta = e.shiftKey ? Math.PI / 12 : -Math.PI / 12
+      this.moveDevice(press.dev, cur.x, cur.z, cur.rotY + delta)
+      e.preventDefault()
+    } else if (e.key === 'Delete' || e.key === 'Backspace') {
+      const inst = this.session.lab.devices[press.dev]
+      if (inst && inst.index >= 2) {
+        this.devicePress = null
+        this.controls.enabled = true
+        this.renderer.domElement.style.cursor = 'default'
+        try { this.renderer.domElement.releasePointerCapture(press.pointerId) } catch { /* already released */ }
+        this.removeDevice(press.dev)
+        e.preventDefault()
+      }
+    }
+  }
+
+  private onDown = (e: PointerEvent) => {
+    if (e.button === 2 && e.pointerType === 'mouse') {
+      this.rightPress = { x: e.clientX, y: e.clientY }
+      if (this.controls.enabled && !this.drag && !this.glide && !this.devicePress) {
+        this.controls.beginLook(e, 6)
+      }
+      return
+    }
+    if (e.button === 1 && e.pointerType === 'mouse') {
+      if (this.controls.enabled && !this.drag && !this.glide && !this.devicePress) {
+        this.controls.beginLook(e, 2)
+      }
+      return
+    }
+    if (useUi.getState().contextMenu) useUi.setState({ contextMenu: null })
+    if (this.drag || this.glide || this.devicePress) return
+    if (useUi.getState().consoleOpen) {
+      this.closeConsole()
+      return
+    }
+    if (e.button !== 0 && e.pointerType === 'mouse') return
+    this.aim(e)
+
+    const grab = this.pickPlug()
+    if (grab) {
+      const { cable, end } = grab
+      this.unseat(cable, end)
+      cable.body.dragEnd = end
+      cable.body.wake()
+      this.drag = { kind: 'plug', cable, end, hover: null, pointerId: e.pointerId, touch: e.pointerType === 'touch' }
+      this.controls.enabled = false
+      const tip = this.v.fromArray(cable.body.pos, end === 0 ? 0 : (NODES - 1) * 3)
+      Object.assign(this.world.drag, { x: tip.x, y: tip.y, z: tip.z })
+      this.dragPlane.setFromNormalAndCoplanarPoint(this.camera.getWorldDirection(new Vector3()).negate(), tip)
+      this.highlight(cable.portType(end))
+      this.renderer.domElement.style.cursor = 'grabbing'
+      try {
+        this.renderer.domElement.setPointerCapture(e.pointerId)
+      } catch { /* pointer already gone */ }
+      return
+    }
+    const wire = this.pickWire()
+    if (wire) {
+      const { cable, node } = wire
+      this.bgPress = null
+      cable.body.dragNode = node
+      cable.body.wake()
+      this.drag = { kind: 'wire', cable, node, pointerId: e.pointerId, touch: e.pointerType === 'touch' }
+      this.controls.enabled = false
+      const pt = this.v.fromArray(cable.body.pos, node * 3)
+      Object.assign(this.world.drag, { x: pt.x, y: pt.y, z: pt.z })
+      this.dragPlane.setFromNormalAndCoplanarPoint(this.camera.getWorldDirection(new Vector3()).negate(), pt)
+      this.renderer.domElement.style.cursor = 'grabbing'
+      this.invalidate()
+      try {
+        this.renderer.domElement.setPointerCapture(e.pointerId)
+      } catch { /* pointer already gone */ }
+      return
+    }
+    const dev = this.pickDevice()
+    const ui = useUi.getState()
+    const zoomed = ui.zoomedDevice !== null
+    const inCab = ui.cabinetOpen
+    if (dev) {
+      this.bgPress = null
+      const pose = this.hw.getDevicePose(dev.id)
+      const hit = this.raycaster.ray.intersectPlane(this.floorPlane, this.v)
+      this.devicePress = {
+        dev: dev.id,
+        kind: dev.kind,
+        x: e.clientX,
+        y: e.clientY,
+        time: performance.now(),
+        pointerId: e.pointerId,
+        dragging: false,
+        offsetX: hit ? pose.x - hit.x : 0,
+        offsetZ: hit ? pose.z - hit.z : 0,
+      }
+      if (!zoomed && !inCab) {
+        this.controls.enabled = false
+        try {
+          this.renderer.domElement.setPointerCapture(e.pointerId)
+        } catch { /* pointer already gone */ }
+      }
+      return
+    }
+    const cabBay = this.pickCabinetBay()
+    const onCabFrame = !cabBay && this.pickCabinetFrame()
+    if (cabBay || onCabFrame) {
+      this.bgPress = null
+      this.cabinetPress = { kind: cabBay, x: e.clientX, y: e.clientY, time: performance.now(), pointerId: e.pointerId }
+      if (cabBay) {
+        this.controls.enabled = false
+        try {
+          this.renderer.domElement.setPointerCapture(e.pointerId)
+        } catch { /* pointer already gone */ }
+      }
+    } else {
+      if (zoomed || inCab) {
+        this.bgPress = { x: e.clientX, y: e.clientY, time: performance.now(), pointerId: e.pointerId }
+      }
+      if (this.controls.enabled) this.controls.beginLook(e, zoomed || inCab ? 8 : 2)
+    }
+  }
+
+  private onContextMenu = (e: MouseEvent) => {
+    const rp = this.rightPress
+    this.rightPress = null
+    if (rp && Math.hypot(e.clientX - rp.x, e.clientY - rp.y) >= 6) return
+    const ui = useUi.getState()
+    if (ui.consoleOpen || ui.cabinetOpen || this.drag || this.glide || this.devicePress) return
+    this.aim(e)
+    const dev = this.pickDevice()
+    if (!dev) {
+      if (ui.contextMenu) useUi.setState({ contextMenu: null })
+      return
+    }
+    e.preventDefault()
+    useUi.setState({ contextMenu: { deviceId: dev.id, x: e.clientX, y: e.clientY } })
+  }
+
+  private onMove = (e: PointerEvent) => {
+    const d = this.drag
+    if (d) {
+      if (e.pointerId !== d.pointerId) return
+      if (d.kind === 'wire') {
+        this.freeDrag(e)
+        d.cable.body.wake()
+        this.invalidate()
+        return
+      }
+      const snap = this.snapPort(e, d)
+      if (snap) {
+        const off = d.cable.portType(d.end) === 'usb-console' ? 0.52 : 0.42
+        const t = this.v.copy(snap.worldPos).addScaledVector(snap.worldNormal, off)
+        Object.assign(this.world.drag, { x: t.x, y: t.y, z: t.z })
+      } else this.freeDrag(e)
+      if (snap !== d.hover) {
+        d.hover = snap
+        this.highlight(d.cable.portType(d.end), snap)
+      }
+      return
+    }
+    const cabPress = this.cabinetPress
+    if (cabPress) {
+      if (e.pointerId !== cabPress.pointerId) return
+      if (cabPress.kind && !useUi.getState().cabinetOpen && Math.hypot(e.clientX - cabPress.x, e.clientY - cabPress.y) >= 8) {
+        const spawnedId = this.spawnDevice(cabPress.kind, { clientX: e.clientX, clientY: e.clientY })
+        this.cabinetPress = null
+        if (spawnedId) {
+          this.aim(e)
+          const pose = this.hw.getDevicePose(spawnedId)
+          const hit = this.raycaster.ray.intersectPlane(this.floorPlane, this.v)
+          this.devicePress = {
+            dev: spawnedId,
+            kind: cabPress.kind,
+            x: e.clientX,
+            y: e.clientY,
+            time: performance.now(),
+            pointerId: e.pointerId,
+            dragging: true,
+            offsetX: hit ? pose.x - hit.x : 0,
+            offsetZ: hit ? pose.z - hit.z : 0,
+          }
+          this.renderer.domElement.style.cursor = 'grabbing'
+        } else {
+          this.controls.enabled = true
+        }
+      }
+      return
+    }
+    const press = this.devicePress
+    if (press) {
+      if (e.pointerId !== press.pointerId) return
+      if (useUi.getState().zoomedDevice !== null) return
+      if (!press.dragging && Math.hypot(e.clientX - press.x, e.clientY - press.y) >= 8) {
+        press.dragging = true
+        this.renderer.domElement.style.cursor = 'grabbing'
+        if (!this.showedMoveTip) {
+          this.showedMoveTip = true
+          showToast('Moving device — press R to rotate')
+        }
+      }
+      if (press.dragging) {
+        this.aim(e)
+        const hit = this.raycaster.ray.intersectPlane(this.floorPlane, this.v)
+        if (hit) this.moveDevice(press.dev, hit.x + press.offsetX, hit.z + press.offsetZ)
+      }
+      return
+    }
+    if (this.controls.moveLook(e)) return
+    if (e.pointerType === 'touch' || e.buttons || this.glide || useUi.getState().consoleOpen) return
+    this.aim(e)
+    const ui = useUi.getState()
+    const zoomed = ui.zoomedDevice
+    const plug = this.pickPlug()
+    const wire = plug ? null : this.pickWire()
+    const hovered = plug || wire ? null : this.pickDevice()
+    const cabBay = plug || wire || hovered ? null : this.pickCabinetBay()
+    const onCabFrame = !cabBay && !plug && !wire && !hovered && this.pickCabinetFrame()
+    if (ui.hoveredCabinetKind !== cabBay) {
+      this.cabinet.setHoverBay(cabBay)
+      useUi.setState({ hoveredCabinetKind: cabBay })
+      this.invalidate()
+    }
+    this.renderer.domElement.style.cursor =
+      plug || wire
+        ? 'grab'
+        : cabBay
+          ? (ui.cabinetOpen ? 'pointer' : 'grab')
+          : onCabFrame
+            ? 'pointer'
+            : !hovered
+              ? 'default'
+              : zoomed
+                ? (hovered.id === zoomed ? 'default' : 'pointer')
+                : 'grab'
+  }
+
+  private onUp = (e: PointerEvent) => {
+    this.controls.endLook(e)
+    const d = this.drag
+    if (d) {
+      if (e.pointerId !== d.pointerId) return
+      if (d.kind === 'plug' && d.hover && !d.hover.occupied && e.type === 'pointerup') {
+        d.cable.body.dragEnd = -1
+        this.seat(d.cable, d.end, d.hover)
+      }
+      this.cancelDrag()
+      if (d.kind === 'plug') this.linksChanged()
+      return
+    }
+    const cabPress = this.cabinetPress
+    if (cabPress && e.pointerId === cabPress.pointerId) {
+      this.cabinetPress = null
+      this.controls.enabled = true
+      const dom = this.renderer.domElement
+      dom.style.cursor = 'default'
+      try { dom.releasePointerCapture(cabPress.pointerId) } catch { /* already released */ }
+      if (e.type === 'pointerup' && Math.hypot(e.clientX - cabPress.x, e.clientY - cabPress.y) < 8 && performance.now() - cabPress.time < 380) {
+        if (useUi.getState().cabinetOpen) {
+          if (cabPress.kind) this.spawnDevice(cabPress.kind)
+        } else {
+          this.openCabinet()
+        }
+      }
+      return
+    }
+    const press = this.devicePress
+    if (!press || e.pointerId !== press.pointerId) {
+      const bg = this.bgPress
+      if (bg && e.pointerId === bg.pointerId) {
+        this.bgPress = null
+        const ui = useUi.getState()
+        if (
+          e.type === 'pointerup'
+          && (ui.zoomedDevice || ui.cabinetOpen)
+          && Math.hypot(e.clientX - bg.x, e.clientY - bg.y) < 8
+          && performance.now() - bg.time < 380
+        ) {
+          this.closeConsole()
+        }
+      }
+      return
+    }
+    this.devicePress = null
+    this.controls.enabled = true
+    const dom = this.renderer.domElement
+    dom.style.cursor = 'default'
+    try {
+      dom.releasePointerCapture(press.pointerId)
+    } catch { /* already released */ }
+
+    if (press.dragging) {
+      this.aim(e)
+      const inst = this.session.lab.devices[press.dev]
+      if (inst && inst.index >= 2 && (this.pickCabinetBay() || this.pickCabinetFrame())) {
+        this.removeDevice(press.dev)
+        return
+      }
+      this.scheduleSave()
+      return
+    }
+    if (e.type !== 'pointerup') return
+    const moved = Math.hypot(e.clientX - press.x, e.clientY - press.y)
+    if (moved < 8 && performance.now() - press.time < 380) {
+      this.focusDevice(press.dev)
+    }
+  }
+
+  /** Lets go of whatever is held, without flinging it. */
+  private cancelDrag() {
+    const d = this.drag
+    if (!d) return
+    this.drag = null
+    if (d.kind === 'wire') {
+      d.cable.body.dragNode = -1
+      d.cable.body.dampen(0.18)
+      d.cable.body.stillNode(d.node)
+      d.cable.body.wake()
+      this.invalidate()
+    } else if (!d.cable.ports[d.end]) {
+      d.cable.body.dragEnd = -1
+      d.cable.body.dampen(0.18)
+      d.cable.body.stillEnd(d.end)
+      d.cable.body.wake()
+    }
+    this.highlight(null)
+    this.controls.enabled = true
+    const dom = this.renderer.domElement
+    dom.style.cursor = 'default'
+    try {
+      dom.releasePointerCapture(d.pointerId)
+    } catch { /* already released */ }
+  }
+
+  /** Page position of a port, device center, cabinet shelf bay, wire handle node, or cable end. For tests. */
+  locate(
+    what:
+      | string
+      | { cable: number; end: 0 | 1 }
+      | { device: MovableDeviceId }
+      | { cabinet: DeviceKind }
+      | { cabinetFrame: true }
+      | { handle: number; node?: number },
+  ) {
+    let p: Vector3
+    if (typeof what === 'string') {
+      p = this.v.copy(this.port(what).worldPos)
+    } else if ('cabinet' in what) {
+      p = this.v.copy(this.cabinet.bays[what.cabinet].worldCenter)
+    } else if ('cabinetFrame' in what) {
+      p = this.v.copy(this.cabinet.frontView.target)
+    } else if ('device' in what) {
+      const pose = this.hw.getDevicePose(what.device)
+      const kind = this.hw.getDeviceKind(what.device)
+      if (kind === 'pc') {
+        p = this.v.set(-1.25, 2.95, 0.08).applyAxisAngle(new Vector3(0, 1, 0), pose.rotY).add(new Vector3(pose.x, 0, pose.z))
+      } else {
+        const y = kind === 'laptop' ? 0.55 : kind === 'ap' ? 0.3 : 0.45
+        p = this.v.set(pose.x, y, pose.z)
+      }
+    } else if ('handle' in what) {
+      const node = what.node ?? HANDLE_NODE
+      p = this.v.fromArray(this.cables[what.handle].body.pos, node * 3)
+    } else {
+      p = this.v.set(0, 0, 0.14).applyQuaternion(this.cables[what.cable].plugs[what.end].quaternion).add(this.cables[what.cable].plugs[what.end].position)
+    }
+    p.project(this.camera)
+    return { x: (p.x * 0.5 + 0.5) * this.width, y: (-p.y * 0.5 + 0.5) * this.height }
+  }
+
+  stats() {
+    const { calls, triangles } = this.renderer.info.render
+    return { frames: this.frames, calls, triangles, awake: this.world.awake, scale: this.scale, geometries: this.renderer.info.memory.geometries }
+  }
+}

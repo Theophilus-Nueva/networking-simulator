@@ -1,0 +1,49 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Inter Variable', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background-color: #f2f4f7;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+@utility glass-light {
+  background: rgba(255, 255, 255, 0.84);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.09);
+}
+
+.console-screen {
+  user-select: text;
+  -webkit-user-select: text;
+  scrollbar-width: thin;
+  scrollbar-color: #27272a #000000;
+}
+@supports not (scrollbar-color: auto) {
+  .console-screen::-webkit-scrollbar { width: 5px; }
+  .console-screen::-webkit-scrollbar-track { background: #000000; }
+  .console-screen::-webkit-scrollbar-thumb { background: #27272a; }
+}
+
+@keyframes term-box-blink {
+  0%, 49% { background-color: #e4e4e7; color: #000000; }
+  50%, 100% { background-color: transparent; color: #e4e4e7; }
+}
+.term-cursor {
+  display: inline-block;
+  min-width: 0.6em;
+  background-color: #e4e4e7;
+  color: #000000;
+  animation: term-box-blink 1.05s step-end infinite;
+}

@@ -12,7 +12,7 @@ import { createLabelAtlas, createOakWoodTexture, createVentGridTexture } from '.
 
 export type MovableDeviceId = string
 
-export interface DevicePose { x: number; z: number; rotY: number }
+export interface DevicePose { x: number; y?: number; z: number; rotY: number; rackSlot?: number }
 export type DeviceLayout = Record<string, DevicePose>
 
 export const DEFAULT_LAYOUT: Record<'laptop' | 'pc' | 'switch' | 'router' | 'wlc' | 'ap', DevicePose> = {
@@ -817,8 +817,11 @@ export function buildHardware(
   const setDevicePose = (dev: MovableDeviceId, pose: DevicePose) => {
     const rec = records.get(dev)
     if (!rec) return
-    rec.pose = { x: pose.x, z: pose.z, rotY: pose.rotY }
-    rec.root.position.set(pose.x, 0, pose.z)
+    const y = pose.y ?? 0
+    rec.pose = pose.rackSlot !== undefined
+      ? { x: pose.x, y, z: pose.z, rotY: pose.rotY, rackSlot: pose.rackSlot }
+      : { x: pose.x, z: pose.z, rotY: pose.rotY }
+    rec.root.position.set(pose.x, y, pose.z)
     rec.root.rotation.y = pose.rotY
     rec.root.updateMatrixWorld(true)
 

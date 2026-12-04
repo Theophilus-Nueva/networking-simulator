@@ -151,7 +151,13 @@ export function loadLab(): SavedLab | null {
       const clean: DeviceLayout = {}
       for (const [dev, p] of Object.entries(data.layout)) {
         if (p && Number.isFinite(p.x) && Number.isFinite(p.z) && Number.isFinite(p.rotY)) {
-          clean[dev] = { x: p.x, z: p.z, rotY: p.rotY }
+          clean[dev] = {
+            x: p.x,
+            z: p.z,
+            rotY: p.rotY,
+            ...(Number.isFinite(p.y) ? { y: p.y } : {}),
+            ...(Number.isInteger(p.rackSlot) && p.rackSlot! >= 0 && p.rackSlot! < 6 ? { rackSlot: p.rackSlot } : {}),
+          }
         }
       }
       data.layout = clean

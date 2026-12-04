@@ -2,7 +2,8 @@ import {
   CABLE_LENGTH, CABLE_RADIUS, CONSTRAINT_ITERS, DESK_DEPTH, DESK_WIDTH, GRAVITY, NODES, PLUG_RADIUS, SEGMENT_LEN,
 } from './constants'
 
-const BOUND_X = DESK_WIDTH / 2 - 0.4
+const BOUND_X_MIN = -26.8
+const BOUND_X_MAX = DESK_WIDTH / 2 - 0.4
 const BOUND_Z_MIN = -(DESK_DEPTH / 2 - 0.3)
 const BOUND_Z_MAX = DESK_DEPTH / 2 - 0.4
 
@@ -267,8 +268,8 @@ export class CableBody {
     const o = i * 3
     const r = this.nodeRadius(i)
     if (pos[o + 1] < r) pos[o + 1] = r
-    if (pos[o] < -BOUND_X) pos[o] = -BOUND_X
-    else if (pos[o] > BOUND_X) pos[o] = BOUND_X
+    if (pos[o] < BOUND_X_MIN) pos[o] = BOUND_X_MIN
+    else if (pos[o] > BOUND_X_MAX) pos[o] = BOUND_X_MAX
     if (pos[o + 2] < BOUND_Z_MIN) pos[o + 2] = BOUND_Z_MIN
     else if (pos[o + 2] > BOUND_Z_MAX) pos[o + 2] = BOUND_Z_MAX
 

@@ -1,16 +1,17 @@
 {
-  "0": "CableBody",
-  "3": "package.json",
+  "0": "types.ts",
+  "3": "devDependencies",
   "4": "CmdSession",
   "5": "wireless.ts",
-  "6": "cable-view.ts",
+  "6": "package.json",
   "7": "Network Lab Simulator",
-  "8": "cabinet-mesh.ts",
+  "8": "lab.spec.ts",
   "16": "network/lab.ts",
+  "17": "vite.config.ts",
   "18": "engine.ts",
+  "19": "scripts",
   "20": "FirstPersonCamera",
+  "21": "tailwindcss@^4.3.5",
   "22": "types.ts",
-  "23": "devices.ts",
-  "24": "buildHardware",
-  "25": "buildHardware"
+  "23": "devices.ts"
 }

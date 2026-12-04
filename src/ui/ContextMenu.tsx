@@ -40,6 +40,7 @@ export function ContextMenu() {
 
   const hasCli = inst.kind !== 'ap'
   const isBase = inst.index === 1
+  const rackSlot = (inst.kind === 'switch' || inst.kind === 'router') ? (getEngine()?.isDeviceInRack(inst.id) ?? null) : null
   const host = session.lab.hosts[inst.id]
   const ios = session.lab.configs[inst.id]
   const wlc = session.lab.wireless.wlcs[inst.id]
@@ -70,7 +71,7 @@ export function ContextMenu() {
         <div className="flex items-center justify-between gap-2">
           <span className="text-[12px] font-semibold text-slate-900">{inst.label}</span>
           <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-slate-900/5 text-slate-500">
-            {isBase ? 'Primary' : 'Cabinet'}
+            {rackSlot !== null ? `Rack ${rackSlot + 1}U` : isBase ? 'Primary' : 'Cabinet'}
           </span>
         </div>
         <p className="text-[10px] text-slate-500 truncate mt-0.5">{subtitle}</p>
@@ -110,12 +111,34 @@ export function ContextMenu() {
         </button>
       )}
 
-      <div className="my-1 border-t border-slate-200/70" />
+      {(inst.kind === 'switch' || inst.kind === 'router') && (
+        <button
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            useUi.setState({ contextMenu: null })
+            if (rackSlot !== null) getEngine()?.unmountFromRack(inst.id)
+            else getEngine()?.mountInRack(inst.id)
+          }}
+          className={itemCls}
+        >
+          <span>{rackSlot !== null ? 'Move to Workbench' : 'Mount in Rack'}</span>
+          <span className="text-[10px] text-slate-400 font-normal">
+            {rackSlot !== null ? 'Desk' : '19" U'}
+          </span>
+        </button>
+      )}
 
-      <button type="button" role="menuitem" onClick={() => getEngine()?.rotateDevice90(inst.id)} className={itemCls}>
-        <span>Rotate 90°</span>
-        <span className="text-[10px] text-slate-400 font-normal">Yaw</span>
-      </button>
+      {rackSlot === null && (
+        <>
+          <div className="my-1 border-t border-slate-200/70" />
+
+          <button type="button" role="menuitem" onClick={() => getEngine()?.rotateDevice90(inst.id)} className={itemCls}>
+            <span>Rotate 90°</span>
+            <span className="text-[10px] text-slate-400 font-normal">Yaw</span>
+          </button>
+        </>
+      )}
 
       <div className="my-1 border-t border-slate-200/70" />
 

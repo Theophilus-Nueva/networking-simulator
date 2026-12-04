@@ -14,7 +14,7 @@ const solid = `${button} px-3 text-white`
 const outline = `${button} px-2.5 bg-white border border-slate-200`
 
 export function Toolbar() {
-  const { color, cableCount, consoleOpen, status, wifiConnected, cabinetOpen } = useUi()
+  const { color, cableCount, consoleOpen, status, wifiConnected, cabinetOpen, rackOpen } = useUi()
   return (
     <div
       inert={consoleOpen || status !== 'ready'}
@@ -61,6 +61,15 @@ export function Toolbar() {
             className={cabinetOpen ? `${solid} bg-slate-900 hover:bg-slate-800` : `${outline} hover:bg-slate-100 text-slate-800`}
           >
             Cabinet
+          </button>
+          <button
+            type="button"
+            aria-pressed={rackOpen}
+            title='Inspect the 19" Server Rack to mount and wire switches & routers'
+            onClick={() => getEngine()?.toggleRack()}
+            className={rackOpen ? `${solid} bg-slate-900 hover:bg-slate-800` : `${outline} hover:bg-slate-100 text-slate-800`}
+          >
+            Rack
           </button>
           <button type="button" title="Terminal: switch and router console" onClick={() => getEngine()?.openConsole('terminal')} className={`${outline} font-mono hover:bg-slate-100 text-slate-800`}>
             &gt;_ Console

@@ -55,7 +55,6 @@ export function buildWorkshop(scene: Scene) {
   const crateSlate = std(0x475569, 0.55, 0.12)
   const toolboxRed = std(0xb91c1c, 0.45, 0.18)
   const pwrGlow = new MeshBasicMaterial({ color: 0x10b981 })
-  const skyLed = new MeshBasicMaterial({ color: 0x38bdf8 })
   const lampGlow = new MeshBasicMaterial({ color: 0xfffef8 })
   const windowGlow = new MeshBasicMaterial({ color: 0xf4f9ff })
 
@@ -211,26 +210,6 @@ export function buildWorkshop(scene: Scene) {
   const wbMesh = new Mesh(new PlaneGeometry(11.9, 7.1), new MeshStandardMaterial({ map: wbTex, roughness: 0.35 }))
   wbMesh.position.set(18.5, 8.2, -19.60)
   scene.add(wbMesh)
-
-  // ---- Left Corner: 42U Open 19" Network Server Rack ----
-  const rackX = -31.5
-  const rackZ = -11.5
-  const rackH = 21.8 // -7.8 to +14.0
-  const rackCY = WORKSHOP_FLOOR_Y + rackH / 2 // +3.1
-  part(root, box(5.4, 0.55, 5.4), steelDark, [rackX, WORKSHOP_FLOOR_Y + 0.28, rackZ], 'cr')
-  part(root, box(5.4, 0.45, 5.4), steelDark, [rackX, WORKSHOP_FLOOR_Y + rackH - 0.22, rackZ], 'cr')
-  for (const px of [-2.45, 2.45]) {
-    for (const pz of [-2.45, 2.45]) {
-      part(root, box(0.32, rackH, 0.32), steelDark, [rackX + px, rackCY, rackZ + pz], 'cr')
-    }
-  }
-  // 5 Mounted 19" rack chassis units with subtle status LEDs
-  for (const [ry, rh] of [[-2.0, 1.1], [0.2, 0.85], [2.4, 1.5], [5.4, 0.85], [7.8, 1.1]] as const) {
-    part(root, box(4.76, rh, 4.5), std(0xe2e8f0, 0.42, 0.28), [rackX, ry, rackZ], 'cr')
-    part(root, box(4.70, rh - 0.1, 0.14), steelDark, [rackX + 2.38, ry, rackZ])
-    part(root, box(0.06, 0.12, 0.12), pwrGlow, [rackX + 2.46, ry, rackZ - 1.85])
-    part(root, box(0.06, 0.12, 0.12), skyLed, [rackX + 2.46, ry, rackZ - 1.55])
-  }
 
   // ---- Front Wall (z = +43.8, visible when viewing rear of workbench) ----
   // Workshop steel double-height entry door & frosted vision glass

@@ -96,9 +96,9 @@
     "semantic_hash": ""
   },
   "src/physics/cable.ts": {
-    "mtime": 1796268325.8518887,
-    "seen": 1796271765.189285,
-    "ast_hash": "9ccdae05ca1ed866d8ae7efc01a31ee6",
+    "mtime": 1796349723.589204,
+    "seen": 1796350639.634989,
+    "ast_hash": "055b06e08f06802445019e8175a274c2",
     "semantic_hash": ""
   },
   "src/physics/constants.ts": {
@@ -126,15 +126,15 @@
     "semantic_hash": ""
   },
   "src/scene/devices.ts": {
-    "mtime": 1796321128.0579383,
-    "seen": 1796321245.564532,
-    "ast_hash": "1c3be1f14af8f470facfff48b89bc402",
+    "mtime": 1796349701.3346088,
+    "seen": 1796350639.634994,
+    "ast_hash": "b57d6a47babd1085cc000aacf3a0f02e",
     "semantic_hash": ""
   },
   "src/scene/engine.ts": {
-    "mtime": 1796348157.4204707,
-    "seen": 1796348202.058408,
-    "ast_hash": "aad922e4f844c839f1ff4a7bcd8570a4",
+    "mtime": 1796350291.308913,
+    "seen": 1796350639.634994,
+    "ast_hash": "c6fbd1c0ea82f4bb362526523ac4f885",
     "semantic_hash": ""
   },
   "src/scene/textures.ts": {
@@ -144,15 +144,15 @@
     "semantic_hash": ""
   },
   "src/store/save.ts": {
-    "mtime": 1796347592.6168404,
-    "seen": 1796348079.2525802,
-    "ast_hash": "70cadc867a6acfdfb7c20153951b64f8",
+    "mtime": 1796349728.4024317,
+    "seen": 1796350639.634998,
+    "ast_hash": "0c21ac069674b9c92b8bf9cc664f61a8",
     "semantic_hash": ""
   },
   "src/store/ui.ts": {
-    "mtime": 1796297791.8235092,
-    "seen": 1796298359.002272,
-    "ast_hash": "6bf58d0b624007ce7ad62e19513dd512",
+    "mtime": 1796349726.7632163,
+    "seen": 1796350639.634999,
+    "ast_hash": "5e8f8b50a39f7e6774769741e79e31e8",
     "semantic_hash": ""
   },
   "src/test/cli-parity.test.ts": {
@@ -168,9 +168,9 @@
     "semantic_hash": ""
   },
   "src/ui/App.tsx": {
-    "mtime": 1796348158.2432976,
-    "seen": 1796348202.0584161,
-    "ast_hash": "555448752de5d4e258937b4ebd1cb476",
+    "mtime": 1796349856.0614617,
+    "seen": 1796350639.6350029,
+    "ast_hash": "502dee9780e22b48fbab22f321f7dfbc",
     "semantic_hash": ""
   },
   "src/ui/Terminal.tsx": {
@@ -186,15 +186,15 @@
     "semantic_hash": "8200a217db08e61a211b8ae8c2a331eb"
   },
   "src/ui/Toolbar.tsx": {
-    "mtime": 1796296688.0976377,
-    "seen": 1796297207.350225,
-    "ast_hash": "ec7b8a0bd382024b8bc6b561ad530073",
+    "mtime": 1796349854.732795,
+    "seen": 1796350639.635008,
+    "ast_hash": "e201bd54af155d8080842fd4d52065d0",
     "semantic_hash": ""
   },
   "tests/lab.spec.ts": {
-    "mtime": 1796348159.7450676,
-    "seen": 1796348202.058423,
-    "ast_hash": "640581c3f9920e69c9e1a4bff04f6c79",
+    "mtime": 1796350328.8777428,
+    "seen": 1796350639.635011,
+    "ast_hash": "ec1eff4e349a2301d96c4dc4625f553e",
     "semantic_hash": ""
   },
   "tsconfig.app.json": {
@@ -324,9 +324,9 @@
     "semantic_hash": ""
   },
   "src/ui/ContextMenu.tsx": {
-    "mtime": 1796347642.764518,
-    "seen": 1796348079.252587,
-    "ast_hash": "9cf17c2633b272d43487abc525fe79a1",
+    "mtime": 1796349858.1602278,
+    "seen": 1796350639.635005,
+    "ast_hash": "8a5e2bdf49bfc78358578b534cdbced2",
     "semantic_hash": ""
   },
   "src/ui/DirectCli.tsx": {
@@ -336,15 +336,27 @@
     "semantic_hash": ""
   },
   "src/scene/workshop.ts": {
-    "mtime": 1796320043.174903,
-    "seen": 1796320129.971183,
-    "ast_hash": "2af86f42648e128f3a55661c8c0e4afd",
+    "mtime": 1796349721.9414024,
+    "seen": 1796350639.634998,
+    "ast_hash": "5d5309c1e550266b4d218b584eb16d67",
     "semantic_hash": ""
   },
   "src/scene/first-person.ts": {
-    "mtime": 1796346702.2093997,
-    "seen": 1796346755.221819,
-    "ast_hash": "68017e4cea68e2d28c1271b91e6ceadb",
+    "mtime": 1796349724.9964864,
+    "seen": 1796350639.634995,
+    "ast_hash": "de99632db9da196cf180a5559eca2714",
+    "semantic_hash": ""
+  },
+  "src/scene/rack-mesh.ts": {
+    "mtime": 1796351794.5140395,
+    "seen": 1796351842.6937978,
+    "ast_hash": "25bcf201e9f836da10005c5f65eaad4d",
+    "semantic_hash": ""
+  },
+  "src/ui/RackPanel.tsx": {
+    "mtime": 1796349851.9496284,
+    "seen": 1796350639.635006,
+    "ast_hash": "6557fbc7f05e478ea1d666141effabdb",
     "semantic_hash": ""
   },
   "package-lock.json": {

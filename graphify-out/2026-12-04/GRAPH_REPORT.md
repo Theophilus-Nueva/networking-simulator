@@ -1,7 +1,7 @@
 # Graph Report - theo-network-simulator  (2026-12-04)
 
 ## Corpus Check
-- 55 files · ~71,891 words
+- 55 files · ~71,962 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 3 file(s) not represented in the graph (top: (none) 2, .css 1)
 
@@ -50,19 +50,19 @@
 7. `FirstPersonCamera` - 19 edges
 8. `DeviceKind` - 19 edges
 9. `hostInfo()` - 19 edges
-10. `WlcBrowser()` - 18 edges
+10. `isValidIPv4()` - 18 edges
 
 ## Surprising Connections (you probably didn't know these)
 - `CabinetBay` --references--> `DeviceKind`  [EXTRACTED]
   src/scene/cabinet-mesh.ts → src/network/types.ts
 - `index.html Application Entry Point` --implements--> `Network Lab Simulator`  [INFERRED]
   index.html → README.md
-- `CliSession` --references--> `ConsoleState`  [EXTRACTED]
-  src/cli/session.ts → src/network/types.ts
-- `CliSession` --references--> `Lab`  [EXTRACTED]
-  src/cli/session.ts → src/network/types.ts
-- `getDirectCliSession()` --calls--> `CliSession`  [EXTRACTED]
-  src/lab.ts → src/cli/session.ts
+- `startEngine()` --calls--> `LabEngine`  [EXTRACTED]
+  src/lab.ts → src/scene/engine.ts
+- `LabEngine` --references--> `PhysicalCabinet`  [EXTRACTED]
+  src/scene/engine.ts → src/scene/cabinet-mesh.ts
+- `LabEngine` --references--> `Hardware`  [EXTRACTED]
+  src/scene/engine.ts → src/scene/devices.ts
 
 ## Import Cycles
 - None detected.

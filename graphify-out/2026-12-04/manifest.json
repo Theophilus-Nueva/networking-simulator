@@ -132,9 +132,9 @@
     "semantic_hash": ""
   },
   "src/scene/engine.ts": {
-    "mtime": 1796347717.5125873,
-    "seen": 1796348079.252577,
-    "ast_hash": "3f9e48aebfdd3c835fbffe306d9e2973",
+    "mtime": 1796348157.4204707,
+    "seen": 1796348202.058408,
+    "ast_hash": "aad922e4f844c839f1ff4a7bcd8570a4",
     "semantic_hash": ""
   },
   "src/scene/textures.ts": {
@@ -168,9 +168,9 @@
     "semantic_hash": ""
   },
   "src/ui/App.tsx": {
-    "mtime": 1796346705.223293,
-    "seen": 1796346755.221826,
-    "ast_hash": "b4aa2aac953998bb2bd1c25e1755e15f",
+    "mtime": 1796348158.2432976,
+    "seen": 1796348202.0584161,
+    "ast_hash": "555448752de5d4e258937b4ebd1cb476",
     "semantic_hash": ""
   },
   "src/ui/Terminal.tsx": {
@@ -192,9 +192,9 @@
     "semantic_hash": ""
   },
   "tests/lab.spec.ts": {
-    "mtime": 1796347898.5875747,
-    "seen": 1796348079.2525928,
-    "ast_hash": "fdfb855f6816388974d6eb246f4329cb",
+    "mtime": 1796348159.7450676,
+    "seen": 1796348202.058423,
+    "ast_hash": "640581c3f9920e69c9e1a4bff04f6c79",
     "semantic_hash": ""
   },
   "tsconfig.app.json": {

@@ -4,6 +4,7 @@ import { useUi } from '../store/ui'
 import { Cabinet } from './Cabinet'
 import { ContextMenu } from './ContextMenu'
 import { DirectCli } from './DirectCli'
+import { RackPanel } from './RackPanel'
 import { Terminal } from './Terminal'
 import { Toast } from './Toast'
 import { Toolbar } from './Toolbar'
@@ -16,6 +17,7 @@ export function App() {
   const consoleOpen = useUi((s) => s.consoleOpen)
   const zoomedDevice = useUi((s) => s.zoomedDevice)
   const cabinetOpen = useUi((s) => s.cabinetOpen)
+  const rackOpen = useUi((s) => s.rackOpen)
   const directCliDevice = useUi((s) => s.directCliDevice)
 
   useEffect(() => {
@@ -53,7 +55,8 @@ export function App() {
       )}
       <Toolbar />
       <Cabinet />
-      {status === 'ready' && !consoleOpen && !zoomedDevice && !cabinetOpen && !directCliDevice && (
+      <RackPanel />
+      {status === 'ready' && !consoleOpen && !zoomedDevice && !cabinetOpen && !rackOpen && !directCliDevice && (
         <div
           aria-label="Camera controls"
           className="fixed top-4 left-4 z-20 px-3 py-1.5 rounded-xl glass-light text-[11px] font-medium text-slate-600 pointer-events-none select-none hidden sm:flex items-center gap-2"
@@ -67,7 +70,7 @@ export function App() {
           <span>Drag to look</span>
         </div>
       )}
-      {(consoleOpen || zoomedDevice || cabinetOpen) && (
+      {(consoleOpen || zoomedDevice || cabinetOpen || rackOpen) && (
         <button
           type="button"
           onClick={() => getEngine()?.closeConsole()}

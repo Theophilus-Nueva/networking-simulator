@@ -31,6 +31,10 @@ interface UiState {
   zoomedDevice: PortFocusDevice | null
   /** Equipment cabinet camera view is active. */
   cabinetOpen: boolean
+  /** 19" Server Rack inspection view is active. */
+  rackOpen: boolean
+  /** Highlighted target U-slot in the 19" Server Rack (0-based, 0 = 1U). */
+  selectedRackSlot: number | null
   /** Device bay currently hovered on the 3D cabinet shelves. */
   hoveredCabinetKind: 'pc' | 'laptop' | 'switch' | 'router' | 'wlc' | 'ap' | null
   /** Bumped whenever devices are added or removed from the workbench. */
@@ -57,6 +61,8 @@ export const useUi = create<UiState>(() => ({
   focusDevice: 'pc',
   zoomedDevice: null,
   cabinetOpen: false,
+  rackOpen: false,
+  selectedRackSlot: null,
   hoveredCabinetKind: null,
   devicesRev: 0,
   app: 'terminal',

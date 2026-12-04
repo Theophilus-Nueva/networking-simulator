@@ -550,3 +550,83 @@ test('moves in first person with WASD and mouse look without moving while typing
   const cmdCamAfter = await cam()
   expect(Math.hypot(cmdCamAfter.x - cmdCamBefore.x, cmdCamAfter.z - cmdCamBefore.z)).toBeLessThan(0.05)
 })
+
+test('opens the 19-inch server rack, mounts switches/routers, patches wires, opens CLI, and persists', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'desktop rack layout and mouse drag')
+  await settled(page)
+
+  // Open the interactive 19" Server Rack view
+  await page.getByRole('button', { name: 'Rack', exact: true }).click()
+  const rackPanel = page.getByLabel('Server Rack')
+  await expect(rackPanel).toBeVisible()
+  await page.waitForTimeout(750)
+
+  // Mount Switch1 and Router1 from workbench into 1U and 2U
+  await rackPanel.getByRole('button', { name: 'Mount Switch1' }).click()
+  await rackPanel.getByRole('button', { name: 'Mount Router1' }).click()
+  await expect(rackPanel).toContainText('2 / 6 U')
+
+  const swPose = await page.evaluate('lab.hw.getDevicePose("switch")') as { rackSlot?: number; y?: number }
+  const rtrPose = await page.evaluate('lab.hw.getDevicePose("router")') as { rackSlot?: number; y?: number }
+  expect(swPose.rackSlot).toBe(0)
+  expect((swPose.y ?? 0)).toBeGreaterThan(0.2)
+  expect(rtrPose.rackSlot).toBe(1)
+  expect((rtrPose.y ?? 0)).toBeGreaterThan(1.2)
+
+  // Spawn a Cat6 cable in front of the rack and patch Switch1 Fa0/8 to Router1 Gig0/1
+  await page.getByRole('button', { name: '+ Add Cable' }).click()
+  await settled(page)
+  const cableIndex = (await page.evaluate('lab.session.lab.links.length')) as number - 1
+
+  const p0From = await locate(page, { cable: cableIndex, end: 0 })
+  const p0To = await locate(page, 'sw-fa0-8')
+  await page.mouse.move(p0From.x, p0From.y)
+  await page.mouse.down()
+  await page.mouse.move((p0From.x + p0To.x) / 2, (p0From.y + p0To.y) / 2, { steps: 6 })
+  await page.mouse.move(p0To.x, p0To.y, { steps: 6 })
+  await page.waitForTimeout(500)
+  await page.mouse.up()
+
+  const p1From = await locate(page, { cable: cableIndex, end: 1 })
+  const p1To = await locate(page, 'rtr-gig0-1')
+  await page.mouse.move(p1From.x, p1From.y)
+  await page.mouse.down()
+  await page.mouse.move((p1From.x + p1To.x) / 2, (p1From.y + p1To.y) / 2, { steps: 6 })
+  await page.mouse.move(p1To.x, p1To.y, { steps: 6 })
+  await page.waitForTimeout(500)
+  await page.mouse.up()
+
+  expect(await page.evaluate('lab.session.lab.network.switchToRouter')).toBe(true)
+  await page.screenshot({ path: 'test-results/rack-wired-chromium.png' })
+
+  // Right-click mounted Switch1 in the rack -> Move to Workbench item present + Open CLI works
+  const mountedSw = await locate(page, { device: 'switch' })
+  await page.mouse.click(mountedSw.x, mountedSw.y, { button: 'right' })
+  const menu = page.getByRole('menu', { name: 'Device actions' })
+  await expect(menu).toBeVisible()
+  await expect(menu.getByRole('menuitem', { name: /Move to Workbench/i })).toBeVisible()
+  await menu.getByRole('menuitem', { name: /Open CLI/i }).click()
+  const dialog = page.getByRole('dialog', { name: 'Direct CLI' })
+  await expect(dialog).toBeVisible()
+  await expect(page.getByTestId('direct-cli-prompt')).toContainText('Switch>')
+  await dialog.getByRole('button', { name: 'Close' }).click()
+  await expect(dialog).toBeHidden()
+
+  // Mounted state & cable link persist across page reload
+  await page.waitForTimeout(950)
+  await page.reload()
+  await page.waitForFunction('window.lab')
+  await settled(page)
+  const swAfterReload = await page.evaluate('lab.hw.getDevicePose("switch")') as { rackSlot?: number }
+  const rtrAfterReload = await page.evaluate('lab.hw.getDevicePose("router")') as { rackSlot?: number }
+  expect(swAfterReload.rackSlot).toBe(0)
+  expect(rtrAfterReload.rackSlot).toBe(1)
+  expect(await page.evaluate('lab.session.lab.network.switchToRouter')).toBe(true)
+
+  // Open Rack panel and unmount Switch1 back onto the workbench
+  await page.getByRole('button', { name: 'Rack', exact: true }).click()
+  await expect(rackPanel).toBeVisible()
+  await rackPanel.getByRole('button', { name: 'Unmount Switch1' }).click()
+  const swAfterUnmount = await page.evaluate('lab.hw.getDevicePose("switch")') as { rackSlot?: number }
+  expect(swAfterUnmount.rackSlot).toBeUndefined()
+})

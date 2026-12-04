@@ -230,12 +230,17 @@ export class FirstPersonCamera {
     const overBench = Math.abs(p.x) < DESK_WIDTH / 2 + 1.0 && Math.abs(p.z) < DESK_DEPTH / 2 + 1.0
     p.y = MathUtils.clamp(p.y, overBench ? MIN_Y_BENCH : MIN_Y_FLOOR, MAX_Y)
 
-    // Keep outside the solid 42U server rack in back-left corner
-    if (p.x < -27.2 && p.z < -7.2 && p.y < 14.8) {
-      const dx = -27.2 - p.x
-      const dz = -7.2 - p.z
-      if (dx < dz) p.x = -27.2
-      else p.z = -7.2
+    // Keep outside the solid 19" Server Rack beside the left workbench edge
+    if (p.x > -26.8 && p.x < -19.0 && p.z > -5.8 && p.z < 1.8 && p.y < 8.6) {
+      const distRight = -19.0 - p.x
+      const distLeft = p.x - -26.8
+      const distFront = 1.8 - p.z
+      const distBack = p.z - -5.8
+      const m = Math.min(distRight, distLeft, distFront, distBack)
+      if (m === distFront) p.z = 1.8
+      else if (m === distRight) p.x = -19.0
+      else if (m === distLeft) p.x = -26.8
+      else p.z = -5.8
     }
 
     // Keep outside the solid Equipment Cabinet carcass on the right side

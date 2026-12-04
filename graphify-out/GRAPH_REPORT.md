@@ -1,17 +1,22 @@
 # Graph Report - theo-network-simulator  (2026-12-04)
 
 ## Corpus Check
-- 55 files · ~70,987 words
+- 55 files · ~71,962 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 3 file(s) not represented in the graph (top: (none) 2, .css 1)
 
 ## Summary
-- 718 nodes · 1974 edges · 27 communities (23 shown, 4 thin omitted)
-- Extraction: 97% EXTRACTED · 3% INFERRED · 0% AMBIGUOUS · INFERRED: 58 edges (avg confidence: 0.86)
+- 722 nodes · 1994 edges · 23 communities (19 shown, 4 thin omitted)
+- Extraction: 97% EXTRACTED · 3% INFERRED · 0% AMBIGUOUS · INFERRED: 60 edges (avg confidence: 0.86)
 - Token cost: 0 input · 0 output
 
+## Graph Freshness
+- Built from commit: `ba54e512`
+- Run `git rev-parse HEAD` and compare to check if the graph is stale.
+- Run `graphify update .` after code changes (no API cost).
+
 ## Community Hubs (Navigation)
-- dependencies
+- CableBody
 - Legacy Monolithic Reference Prototype
 - 3D Lab Engine & Interaction
 - package.json
@@ -28,16 +33,12 @@
 - Root TypeScript References
 - Vercel Hosting Headers
 - network/lab.ts
-- lab.spec.ts
-- engine.ts
 - engine.ts
 - FirstPersonCamera
-- vitest
 - types.ts
 - devices.ts
 - buildHardware
 - buildHardware
-- scripts
 
 ## God Nodes (most connected - your core abstractions)
 1. `LabEngine` - 82 edges
@@ -52,16 +53,16 @@
 10. `isValidIPv4()` - 18 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `index.html Application Entry Point` --implements--> `Network Lab Simulator`  [INFERRED]
-  index.html → README.md
 - `CabinetBay` --references--> `DeviceKind`  [EXTRACTED]
   src/scene/cabinet-mesh.ts → src/network/types.ts
+- `index.html Application Entry Point` --implements--> `Network Lab Simulator`  [INFERRED]
+  index.html → README.md
+- `startEngine()` --calls--> `LabEngine`  [EXTRACTED]
+  src/lab.ts → src/scene/engine.ts
 - `LabEngine` --references--> `PhysicalCabinet`  [EXTRACTED]
   src/scene/engine.ts → src/scene/cabinet-mesh.ts
-- `buildPhysicalCabinet()` --calls--> `createLabelAtlas()`  [EXTRACTED]
-  src/scene/cabinet-mesh.ts → src/scene/textures.ts
-- `PortView` --references--> `LabPort`  [EXTRACTED]
-  src/scene/devices.ts → src/network/types.ts
+- `LabEngine` --references--> `Hardware`  [EXTRACTED]
+  src/scene/engine.ts → src/scene/devices.ts
 
 ## Import Cycles
 - None detected.
@@ -72,39 +73,39 @@
 - **Deterministic 120Hz Verlet Cable Physics & Collision Pipeline** — reference_original_animate, reference_original_stepphysics, reference_original_verletcable, reference_original_resolvecablecollisions, reference_original_adddeviceobb [EXTRACTED 1.00]
 - **3D Monitor Camera Glide & In-Bezel Terminal Projection Flow** — reference_original_openconsolemodal, reference_original_getmonitorfocuspose, reference_original_startcameratransition, reference_original_updatecameratransition, reference_original_updateconsolemodalprojection, reference_original_rendermonitorscreen [INFERRED 0.95]
 
-## Communities (27 total, 4 thin omitted)
+## Communities (23 total, 4 thin omitted)
 
-### Community 0 - "dependencies"
-Cohesion: 0.18
-Nodes (11): dependencies, @fontsource-variable/inter@^5.3.0, @fontsource-variable/jetbrains-mono@^5.3.0, react@^19.3.1, react-dom@^19.3.1, three@^0.187.0, zustand@^5.1.0, @fontsource-variable/inter (+3 more)
+### Community 0 - "CableBody"
+Cohesion: 0.17
+Nodes (6): CableBody, collidePair(), nudge(), settle(), loose(), settleSteps()
 
 ### Community 1 - "Legacy Monolithic Reference Prototype"
 Cohesion: 0.08
 Nodes (55): activeDrag, addDeviceOBB, animate, applyPipeFilter, autoWireLab, buildPCStation, buildRouter, buildRunningConfig (+47 more)
 
 ### Community 2 - "3D Lab Engine & Interaction"
-Cohesion: 0.07
-Nodes (6): CableView, PortView, LabEngine, FocusDevice, PcApp, showToast()
+Cohesion: 0.06
+Nodes (10): removeHostSessions(), resetExtraHostSessions(), removeLabDevice(), DeviceKind, CableView, MovableDeviceId, PortView, DevicePress (+2 more)
 
 ### Community 3 - "package.json"
-Cohesion: 0.14
-Nodes (19): devDependencies, oxlint@^1.94.0, tailwindcss@^4.3.5, @types/node@^26.6.6, @types/react@^19.3.0, @types/react-dom@^19.3.0, @types/three@^0.187.0, typescript@~7.0.2 (+11 more)
+Cohesion: 0.06
+Nodes (41): devDependencies, oxlint@^1.94.0, @playwright/test@^1.65.2, tailwindcss@^4.3.5, @tailwindcss/vite@^4.3.5, @types/node@^26.6.6, @types/react@^19.3.0, @types/react-dom@^19.3.0 (+33 more)
 
 ### Community 4 - "CmdSession"
-Cohesion: 0.07
-Nodes (16): CmdSession, echoText(), hopRow(), hopTime(), row(), vary(), CliSession, wlcBanner() (+8 more)
+Cohesion: 0.08
+Nodes (15): CmdSession, echoText(), hopRow(), hopTime(), row(), vary(), CliSession, wlcBanner() (+7 more)
 
 ### Community 5 - "wireless.ts"
-Cohesion: 0.11
-Nodes (36): react, bindDirectCliCallbacks(), bindHostCallbacks(), cmd, directCliSessions, extraSessions, getDirectCliSession(), getEngine() (+28 more)
+Cohesion: 0.08
+Nodes (47): dependencies, @fontsource-variable/inter@^5.3.0, @fontsource-variable/jetbrains-mono@^5.3.0, react@^19.3.1, react-dom@^19.3.1, three@^0.187.0, zustand@^5.1.0, @fontsource-variable/inter (+39 more)
 
 ### Community 6 - "cable-view.ts"
 Cohesion: 0.10
-Nodes (24): Bucket, cache, tint(), box(), buildPlug(), crossSection(), dir, HANDLE_NODE (+16 more)
+Nodes (26): Bucket, cache, std(), tint(), box(), buildPlug(), CABLE_COLORS, crossSection() (+18 more)
 
 ### Community 8 - "cabinet-mesh.ts"
-Cohesion: 0.23
-Nodes (10): DeviceKind, CABINET_POS, CabinetBay, PhysicalCabinet, SHELF_SPECS, MovableDeviceId, PanelView, DevicePress (+2 more)
+Cohesion: 0.25
+Nodes (8): MAX_DEVICES, MAX_PER_KIND, CABINET_POS, CabinetBay, PhysicalCabinet, SHELF_SPECS, PanelView, WORKSHOP_FLOOR_Y
 
 ### Community 9 - "App TypeScript Config"
 Cohesion: 0.11
@@ -127,44 +128,28 @@ Cohesion: 0.67
 Nodes (3): Favicon Slate and Amber Color Palette (#0f172a, #cbd5e1, #f59e0b), Application Favicon (32x32 SVG RJ45 Ethernet Port Icon), RJ45 Ethernet Jack Visual Motif (Housing, Latch Cutout, Four Contact Pins)
 
 ### Community 16 - "network/lab.ts"
-Cohesion: 0.07
-Nodes (68): runDhcpConfigCommand(), runGlobalConfigCommand(), runInterfaceConfigCommand(), runLineConfigCommand(), runVlanConfigCommand(), runExecCommand(), getContextHelp(), buildRunningConfig() (+60 more)
-
-### Community 17 - "lab.spec.ts"
-Cohesion: 0.22
-Nodes (6): @playwright/test@^1.65.2, @playwright/test, errors, settled(), Stats, stats()
+Cohesion: 0.05
+Nodes (78): runDhcpConfigCommand(), runGlobalConfigCommand(), runInterfaceConfigCommand(), runLineConfigCommand(), runVlanConfigCommand(), getContextHelp(), buildRunningConfig(), COMPLETIONS (+70 more)
 
 ### Community 18 - "engine.ts"
-Cohesion: 0.09
-Nodes (25): Anchor, CableBody, Vec3, CABLE_LENGTH, CABLE_RADIUS, CONSTRAINT_ITERS, DESK_DEPTH, DESK_WIDTH (+17 more)
-
-### Community 19 - "engine.ts"
-Cohesion: 0.14
-Nodes (19): DeviceConfigs, WirelessState, CABLE_COLORS, DEFAULT_LAYOUT, DEVICE_FOOTPRINTS, DeviceLayout, DevicePose, Drag (+11 more)
-
-### Community 21 - "vitest"
-Cohesion: 0.20
-Nodes (9): @tailwindcss/vite@^4.3.5, vite@^8.4.0, @vitejs/plugin-react@^6.3.0, vitest@^5.1.2, @tailwindcss/vite, vite, @vitejs/plugin-react, vitest (+1 more)
+Cohesion: 0.11
+Nodes (28): LedState, Anchor, Vec3, CABLE_LENGTH, CABLE_RADIUS, CONSTRAINT_ITERS, DESK_DEPTH, DESK_WIDTH (+20 more)
 
 ### Community 22 - "types.ts"
 Cohesion: 0.09
-Nodes (68): BANNER, CmdHost, CONSOLE_ONLY, LAPTOP_COMMANDS, PC_COMMANDS, isValidIPv4(), runWlcCommand(), wlcHelp() (+60 more)
+Nodes (70): BANNER, CmdHost, CONSOLE_ONLY, LAPTOP_COMMANDS, PC_COMMANDS, runExecCommand(), isValidIPv4(), runWlcCommand() (+62 more)
 
 ### Community 23 - "devices.ts"
 Cohesion: 0.07
 Nodes (34): DeviceInstance, LabPort, Collider, accent, AssembledDevice, boltMat, brassPin, ciscoTeal (+26 more)
 
 ### Community 24 - "buildHardware"
-Cohesion: 0.41
-Nodes (9): StaticBatch, std(), buildPhysicalCabinet(), assembleDevice(), box(), buildDeviceDisplayModel(), buildHardware(), getVentMaterials() (+1 more)
+Cohesion: 0.39
+Nodes (9): StaticBatch, buildPhysicalCabinet(), assembleDevice(), box(), buildDeviceDisplayModel(), buildHardware(), getVentMaterials(), part() (+1 more)
 
 ### Community 25 - "buildHardware"
-Cohesion: 0.32
-Nodes (12): three, canvas2d(), createLabelAtlas(), createOakWoodTexture(), createVentGridTexture(), createWhiteboardTexture(), createWindowViewTexture(), createWorkshopFloorTexture() (+4 more)
-
-### Community 26 - "scripts"
-Cohesion: 0.29
-Nodes (7): scripts, build, dev, lint, preview, test, test:e2e
+Cohesion: 0.35
+Nodes (11): three, canvas2d(), createOakWoodTexture(), createVentGridTexture(), createWhiteboardTexture(), createWindowViewTexture(), createWorkshopFloorTexture(), LABEL_H (+3 more)
 
 ## Knowledge Gaps
 - **11 isolated node(s):** `applyPipeFilter`, `createOakWoodTexture`, `createPortLabelSprite`, `findNearestSnapPortByPOV`, `vlanAllowedOnSwitchPort` (+6 more)
@@ -174,17 +159,17 @@ Nodes (7): scripts, build, dev, lint, preview, test, test:e2e
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `LabEngine` connect `3D Lab Engine & Interaction` to `wireless.ts`, `cabinet-mesh.ts`, `engine.ts`, `FirstPersonCamera`, `types.ts`, `devices.ts`?**
-  _High betweenness centrality (0.110) - this node is a cross-community bridge._
+- **Why does `LabEngine` connect `3D Lab Engine & Interaction` to `wireless.ts`, `cabinet-mesh.ts`, `engine.ts`, `FirstPersonCamera`, `devices.ts`?**
+  _High betweenness centrality (0.108) - this node is a cross-community bridge._
 - **What connects `applyPipeFilter`, `createOakWoodTexture`, `createPortLabelSprite` to the rest of the system?**
   _11 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `Legacy Monolithic Reference Prototype` be split into smaller, more focused modules?**
   _Cohesion score 0.07609427609427609 - nodes in this community are weakly interconnected._
-- **Why does `three` connect `buildHardware` to `dependencies`, `package.json`, `cable-view.ts`, `cabinet-mesh.ts`, `network/lab.ts`, `engine.ts`, `engine.ts`, `devices.ts`?**
+- **Why does `three` connect `buildHardware` to `package.json`, `wireless.ts`, `cable-view.ts`, `cabinet-mesh.ts`, `network/lab.ts`, `engine.ts`, `devices.ts`?**
   _High betweenness centrality (0.069) - this node is a cross-community bridge._
 - **Should `3D Lab Engine & Interaction` be split into smaller, more focused modules?**
-  _Cohesion score 0.07199529826623567 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.06498363721365123 - nodes in this community are weakly interconnected._
 - **Why does `CmdSession` connect `CmdSession` to `3D Lab Engine & Interaction`, `engine.ts`, `wireless.ts`, `types.ts`?**
   _High betweenness centrality (0.051) - this node is a cross-community bridge._
 - **Should `package.json` be split into smaller, more focused modules?**
-  _Cohesion score 0.1368421052631579 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.05735430157261795 - nodes in this community are weakly interconnected._

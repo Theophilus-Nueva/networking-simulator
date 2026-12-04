@@ -106,12 +106,14 @@ export class CliSession {
   get prompt(): string {
     const { connectedDevice: dev, awaitingPassword, awaitingConfirm, mode } = this.consoleState
     if (!dev) return ''
-    if (dev === 'wlc') return wlcPrompt(this.lab)
+    if (this.lab.devices[dev]?.kind === 'wlc') return wlcPrompt(this.lab, dev)
     if (awaitingPassword) return 'Password: '
     if (awaitingConfirm === 'copy') return 'Destination filename [startup-config]? '
     if (awaitingConfirm === 'reload') return 'Proceed with reload? [confirm]'
     if (awaitingConfirm === 'erase') return 'Erasing the nvram filesystem will remove all configuration files! Continue? [confirm]'
-    const host = this.lab.configs[dev].hostname
+    const cfg = this.lab.configs[dev]
+    if (!cfg) return ''
+    const host = cfg.hostname
     switch (mode) {
       case 'priv': return `${host}#`
       case 'config': return `${host}(config)#`
@@ -134,7 +136,7 @@ export class CliSession {
     const { lab } = this
     const con = lab.console
     const devId = con.connectedDevice!
-    if (devId === 'wlc') {
+    if (lab.devices[devId]?.kind === 'wlc') {
       const trimmed = rawInput.trim()
       this.append(`${this.prompt}${rawInput}`)
       if (!trimmed) return
@@ -144,12 +146,13 @@ export class CliSession {
         this.lines.length = 0
         return
       }
-      const output = runWlcCommand(lab, trimmed)
+      const output = runWlcCommand(lab, trimmed, devId)
       if (output) this.append(output)
       this.recompute()
       return
     }
     const cfg = lab.configs[devId]
+    if (!cfg) return
 
     if (con.awaitingPassword) {
       this.append(this.prompt)
@@ -243,7 +246,7 @@ export class CliSession {
   complete(value: string): string {
     const con = this.consoleState
     if (!con.connectedDevice) return value
-    if (con.connectedDevice === 'wlc') return wlcComplete(value)
+    if (this.lab.devices[con.connectedDevice]?.kind === 'wlc') return wlcComplete(value)
     const parts = value.split(/\s+/)
     const last = parts[parts.length - 1]
     if (!last) return value

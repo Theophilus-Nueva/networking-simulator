@@ -1,5 +1,6 @@
 import { CmdSession } from './cli/cmd'
 import { CliSession } from './cli/session'
+import { createConsoleState } from './network/lab'
 import type { LabEngine } from './scene/engine'
 import { useUi } from './store/ui'
 
@@ -78,7 +79,18 @@ export function removeHostSessions(hostId: string) {
     direct.reset()
     directCliSessions.delete(hostId)
   }
-  if (hostId === 'pc' || hostId === 'laptop') return
+  if (hostId === 'pc') {
+    // Do NOT call session.reset() here: when host === 'pc', CliSession.reset() resets the entire lab.
+    session.lines.length = 0
+    Object.assign(session.consoleState, createConsoleState())
+    cmd.reset()
+    return
+  }
+  if (hostId === 'laptop') {
+    laptopSession.reset()
+    laptopCmd.reset()
+    return
+  }
   const pair = extraSessions.get(hostId)
   if (!pair) return
   session.unlinkPeer(pair.cli)

@@ -306,10 +306,10 @@ export function addLabDevice(
   forcedIndex?: number,
 ): { instance: DeviceInstance; ports: LabPort[] } {
   const existing = Object.values(lab.devices).filter((d) => d.kind === kind)
-  let index = forcedIndex ?? 2
+  let index = forcedIndex ?? 1
   if (forcedIndex === undefined) {
     const used = new Set(existing.map((d) => d.index))
-    index = 2
+    index = 1
     while (used.has(index)) index++
   }
   const id = makeDeviceId(kind, index)
@@ -328,13 +328,16 @@ export function addLabDevice(
   } else if (kind === 'laptop') {
     lab.hosts[id] = createHostIdentity(id, 'laptop', index)
     lab.wireless.laptops[id] = createLaptopWifiState()
+    if (index === 1) lab.wireless.laptop = lab.wireless.laptops[id]
     lab.network.consoleByHost[id] = null
     lab.network.laptopConnectedIds[id] = false
   } else if (kind === 'wlc') {
     lab.wireless.wlcs[id] = createWlcConfig(index)
+    if (index === 1) lab.wireless.wlc = lab.wireless.wlcs[id]
     lab.network.wlcConnectedIds[id] = false
   } else if (kind === 'ap') {
     lab.wireless.aps[id] = createApConfig(index)
+    if (index === 1) lab.wireless.ap = lab.wireless.aps[id]
     lab.network.apConnectedIds[id] = false
     lab.network.apJoinedWlcId[id] = null
   }
@@ -343,7 +346,7 @@ export function addLabDevice(
 
 export function removeLabDevice(lab: Lab, id: string): boolean {
   const inst = lab.devices[id]
-  if (!inst || inst.index === 1) return false
+  if (!inst) return false
   delete lab.devices[id]
   lab.ports = lab.ports.filter((p) => p.deviceId !== id)
   delete lab.configs[id]

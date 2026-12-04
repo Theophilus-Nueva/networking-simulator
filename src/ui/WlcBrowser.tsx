@@ -40,7 +40,7 @@ export function WlcBrowser({ device }: { device: FocusDevice }) {
   const lab = session.lab
   const wlcEntries = Object.entries(lab.wireless.wlcs)
   const [selectedWlcId, setSelectedWlcId] = useState('wlc')
-  const activeWlcId = lab.wireless.wlcs[selectedWlcId] ? selectedWlcId : 'wlc'
+  const activeWlcId = lab.wireless.wlcs[selectedWlcId] ? selectedWlcId : (wlcEntries[0]?.[0] ?? 'wlc')
   const wlc = lab.wireless.wlcs[activeWlcId] ?? lab.wireless.wlc
   const net = lab.network
   const host = hostInfo(lab, device)

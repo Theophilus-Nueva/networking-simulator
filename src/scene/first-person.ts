@@ -44,6 +44,7 @@ export interface FirstPersonOptions {
   domElement: HTMLElement
   onChange: () => void
   isBlocked: () => boolean
+  isWalkBlocked?: () => boolean
   onWalkStart?: () => void
 }
 
@@ -158,32 +159,38 @@ export class FirstPersonCamera {
       return false
     }
 
-    const sprint = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')
-    const speed = WALK_SPEED * (sprint ? SPRINT_MULT : 1)
+    const walkBlocked = this.opts.isWalkBlocked?.() ?? false
+    if (walkBlocked) {
+      this.keys.clear()
+      this.vel.set(0, 0, 0)
+    } else {
+      const sprint = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')
+      const speed = WALK_SPEED * (sprint ? SPRINT_MULT : 1)
 
-    const fIn = (this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0)
-      - (this.keys.has('KeyS') || this.keys.has('ArrowDown') ? 1 : 0)
-    const rIn = (this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0)
-      - (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0)
-    const uIn = (this.keys.has('KeyE') ? 1 : 0) - (this.keys.has('KeyQ') ? 1 : 0)
+      const fIn = (this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0)
+        - (this.keys.has('KeyS') || this.keys.has('ArrowDown') ? 1 : 0)
+      const rIn = (this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0)
+        - (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0)
+      const uIn = (this.keys.has('KeyE') ? 1 : 0) - (this.keys.has('KeyQ') ? 1 : 0)
 
-    this.wish.set(0, 0, 0)
-    if (fIn || rIn) {
-      const sin = Math.sin(this.yaw)
-      const cos = Math.cos(this.yaw)
-      this.fwd.set(-sin, 0, -cos)
-      this.right.set(cos, 0, -sin)
-      this.wish.addScaledVector(this.fwd, fIn).addScaledVector(this.right, rIn)
-      if (this.wish.lengthSq() > 1e-6) this.wish.normalize().multiplyScalar(speed)
+      this.wish.set(0, 0, 0)
+      if (fIn || rIn) {
+        const sin = Math.sin(this.yaw)
+        const cos = Math.cos(this.yaw)
+        this.fwd.set(-sin, 0, -cos)
+        this.right.set(cos, 0, -sin)
+        this.wish.addScaledVector(this.fwd, fIn).addScaledVector(this.right, rIn)
+        if (this.wish.lengthSq() > 1e-6) this.wish.normalize().multiplyScalar(speed)
+      }
+      this.wish.y = uIn * VERTICAL_SPEED
+
+      const blend = 1 - Math.exp(-DAMPING * dt)
+      this.vel.lerp(this.wish, blend)
+      if (this.wish.lengthSq() === 0 && this.vel.lengthSq() < 1e-4) this.vel.set(0, 0, 0)
     }
-    this.wish.y = uIn * VERTICAL_SPEED
-
-    const blend = 1 - Math.exp(-DAMPING * dt)
-    this.vel.lerp(this.wish, blend)
-    if (this.wish.lengthSq() === 0 && this.vel.lengthSq() < 1e-4) this.vel.set(0, 0, 0)
 
     let moved = false
-    if (this.vel.lengthSq() > 0) {
+    if (!walkBlocked && this.vel.lengthSq() > 0) {
       this.camera.position.addScaledVector(this.vel, dt)
       moved = true
     }
@@ -245,7 +252,7 @@ export class FirstPersonCamera {
   private onKeyDown = (e: KeyboardEvent) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return
     if (!MOVE_KEYS.has(e.code) && e.code !== 'ShiftLeft' && e.code !== 'ShiftRight') return
-    if (!this.enabled || this.opts.isBlocked() || isEditableElement(document.activeElement)) return
+    if (!this.enabled || this.opts.isBlocked() || this.opts.isWalkBlocked?.() || isEditableElement(document.activeElement)) return
     if (MOVE_KEYS.has(e.code)) {
       this.opts.onWalkStart?.()
       e.preventDefault()

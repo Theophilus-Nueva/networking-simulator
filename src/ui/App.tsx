@@ -30,8 +30,13 @@ export function App() {
       else if (ui.directCliDevice) useUi.setState({ directCliDevice: null })
       else getEngine()?.closeConsole()
     }
+    const preventContextMenu = (e: MouseEvent) => e.preventDefault()
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    window.addEventListener('contextmenu', preventContextMenu)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('contextmenu', preventContextMenu)
+    }
   }, [])
 
   return (
@@ -48,7 +53,7 @@ export function App() {
       )}
       <Toolbar />
       <Cabinet />
-      {status === 'ready' && !consoleOpen && !cabinetOpen && !directCliDevice && (
+      {status === 'ready' && !consoleOpen && !zoomedDevice && !cabinetOpen && !directCliDevice && (
         <div
           aria-label="Camera controls"
           className="fixed top-4 left-4 z-20 px-3 py-1.5 rounded-xl glass-light text-[11px] font-medium text-slate-600 pointer-events-none select-none hidden sm:flex items-center gap-2"

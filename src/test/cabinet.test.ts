@@ -83,8 +83,7 @@ describe('equipment cabinet multi-device networking', () => {
     expect(pc2Cli.prompt).toBe('SW-EDGE#')
     expect(runCmd(pc2Cmd, 'ping pc1')).toContain('Destination host unreachable')
 
-    // Base devices cannot be removed; extra devices clean up completely
-    expect(removeLabDevice(cli.lab, 'pc')).toBe(false)
+    // Both base and extra devices can be removed and clean up completely
     expect(removeLabDevice(cli.lab, 'pc-2')).toBe(true)
     expect(cli.lab.devices['pc-2']).toBeUndefined()
     expect(cli.lab.hosts['pc-2']).toBeUndefined()
@@ -94,5 +93,20 @@ describe('equipment cabinet multi-device networking', () => {
     expect(removeLabDevice(cli.lab, 'wlc-2')).toBe(true)
     expect(removeLabDevice(cli.lab, 'ap-2')).toBe(true)
     expect(removeLabDevice(cli.lab, 'laptop-2')).toBe(true)
+
+    expect(removeLabDevice(cli.lab, 'pc')).toBe(true)
+    expect(cli.lab.devices.pc).toBeUndefined()
+    expect(cli.lab.hosts.pc).toBeUndefined()
+    expect(cli.lab.ports.some((p) => p.deviceId === 'pc')).toBe(false)
+    expect(removeLabDevice(cli.lab, 'switch')).toBe(true)
+    expect(removeLabDevice(cli.lab, 'router')).toBe(true)
+    expect(removeLabDevice(cli.lab, 'wlc')).toBe(true)
+    expect(removeLabDevice(cli.lab, 'ap')).toBe(true)
+    expect(removeLabDevice(cli.lab, 'laptop')).toBe(true)
+    expect(() => cli.setLinks([])).not.toThrow()
+
+    // Adding a PC after deleting PC1 reuses index 1 cleanly
+    const pcAgain = addLabDevice(cli.lab, 'pc')
+    expect(pcAgain.instance).toEqual({ id: 'pc', kind: 'pc', index: 1, label: 'PC1' })
   })
 })

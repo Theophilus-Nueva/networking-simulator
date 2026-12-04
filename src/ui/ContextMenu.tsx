@@ -122,20 +122,14 @@ export function ContextMenu() {
       <button
         type="button"
         role="menuitem"
-        disabled={isBase}
-        title={isBase ? 'Primary workbench devices cannot be removed' : `Remove ${inst.label}`}
+        title={`Remove ${inst.label}`}
         onClick={() => {
           useUi.setState({ contextMenu: null })
           getEngine()?.removeDevice(inst.id)
         }}
-        className={
-          isBase
-            ? 'w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-left text-[12px] font-medium text-rose-400/70 cursor-not-allowed'
-            : 'w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-left text-[12px] font-semibold text-rose-600 hover:bg-rose-500/10 active:bg-rose-500/15 transition cursor-pointer'
-        }
+        className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-left text-[12px] font-semibold text-rose-600 hover:bg-rose-500/10 active:bg-rose-500/15 transition cursor-pointer"
       >
         <span>Remove Device</span>
-        {isBase && <span className="text-[10px] font-normal text-slate-400">Base</span>}
       </button>
     </div>
   )

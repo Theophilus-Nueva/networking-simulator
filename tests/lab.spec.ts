@@ -235,6 +235,18 @@ test('clicks the switch and router to zoom into their ports and steps back', asy
   const poseAfter = await page.evaluate('lab.hw.getDevicePose("router")') as { x: number; z: number; rotY: number }
   expect(poseAfter).toEqual(poseBefore)
 
+  // WASD movement must be disabled while in zoom mode
+  const zoomCamBefore = await page.evaluate('({ x: lab.camera.position.x, y: lab.camera.position.y, z: lab.camera.position.z })') as { x: number; y: number; z: number }
+  await page.keyboard.down('KeyW')
+  await page.waitForTimeout(250)
+  await page.keyboard.up('KeyW')
+  await page.keyboard.down('KeyD')
+  await page.waitForTimeout(250)
+  await page.keyboard.up('KeyD')
+  const zoomCamAfter = await page.evaluate('({ x: lab.camera.position.x, y: lab.camera.position.y, z: lab.camera.position.z })') as { x: number; y: number; z: number }
+  expect(Math.hypot(zoomCamAfter.x - zoomCamBefore.x, zoomCamAfter.y - zoomCamBefore.y, zoomCamAfter.z - zoomCamBefore.z)).toBeLessThan(0.01)
+  await expect(page.getByRole('button', { name: 'Step Back' })).toBeVisible()
+
   // Clicking empty background outside the zoomed router exits zoom mode
   await page.mouse.click(40, 40)
   await expect(page.getByRole('button', { name: 'Step Back' })).toHaveCount(0)
@@ -388,16 +400,24 @@ test('right-clicks a device for View Front, View Rear, Open CLI, and red Remove 
   test.skip(isMobile, 'mouse right-click')
   await settled(page)
 
-  // Right-click Router to verify context menu actions & disabled base removal
-  const rtr = await locate(page, { device: 'router' })
-  await page.mouse.click(rtr.x, rtr.y, { button: 'right' })
+  // Right-click empty background cancels browser's default context menu without opening Device actions
+  await page.evaluate('window.__lastCtxPrevented = null; window.addEventListener("contextmenu", (e) => { window.__lastCtxPrevented = e.defaultPrevented }, { once: true })')
+  await page.mouse.click(24, 24, { button: 'right' })
+  expect(await page.evaluate('window.__lastCtxPrevented')).toBe(true)
   const menu = page.getByRole('menu', { name: 'Device actions' })
+  await expect(menu).toBeHidden()
+
+  // Right-click Router to verify context menu actions & enabled Remove Device
+  const rtr = await locate(page, { device: 'router' })
+  await page.evaluate('window.__lastCtxPrevented = null; window.addEventListener("contextmenu", (e) => { window.__lastCtxPrevented = e.defaultPrevented }, { once: true })')
+  await page.mouse.click(rtr.x, rtr.y, { button: 'right' })
+  expect(await page.evaluate('window.__lastCtxPrevented')).toBe(true)
   await expect(menu).toBeVisible()
   await expect(menu.getByRole('menuitem', { name: /View Front/i })).toBeVisible()
   await expect(menu.getByRole('menuitem', { name: /View Rear/i })).toBeVisible()
   await expect(menu.getByRole('menuitem', { name: /Open CLI/i })).toBeVisible()
   const removeBaseBtn = menu.getByRole('menuitem', { name: /Remove Device/i })
-  await expect(removeBaseBtn).toBeDisabled()
+  await expect(removeBaseBtn).toBeEnabled()
   await page.screenshot({ path: 'test-results/context-menu-chromium.png' })
 
   // View Rear glides behind the router
@@ -453,6 +473,21 @@ test('right-clicks a device for View Front, View Rear, Open CLI, and red Remove 
   await expect(removePc2Btn).toBeEnabled()
   await removePc2Btn.click()
   expect(await page.evaluate('Boolean(lab.session.lab.devices["pc-2"])')).toBe(false)
+
+  // Right-click base Router1 and delete it, verify it stays deleted on reload, then Reset restores it
+  const rtrDel = await locate(page, { device: 'router' })
+  await page.mouse.click(rtrDel.x, rtrDel.y, { button: 'right' })
+  await expect(menu).toBeVisible()
+  await menu.getByRole('menuitem', { name: /Remove Device/i }).click()
+  expect(await page.evaluate('Boolean(lab.session.lab.devices["router"])')).toBe(false)
+  await page.waitForTimeout(950)
+  await page.reload()
+  await page.waitForFunction('window.lab')
+  await settled(page)
+  expect(await page.evaluate('Boolean(lab.session.lab.devices["router"])')).toBe(false)
+  await page.getByRole('button', { name: 'Reset' }).click()
+  await settled(page)
+  expect(await page.evaluate('Boolean(lab.session.lab.devices["router"])')).toBe(true)
 })
 
 test('moves in first person with WASD and mouse look without moving while typing', async ({ page, isMobile }) => {

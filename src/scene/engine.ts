@@ -143,12 +143,12 @@ export class LabEngine {
         const ui = useUi.getState()
         return ui.consoleOpen || ui.directCliDevice !== null || this.drag !== null || this.glide !== null || this.devicePress !== null
       },
-      onWalkStart: () => {
+      isWalkBlocked: () => {
         const ui = useUi.getState()
-        if (ui.zoomedDevice || ui.cabinetOpen || ui.contextMenu) {
-          useUi.setState({ zoomedDevice: null, cabinetOpen: false, hoveredCabinetKind: null, contextMenu: null })
-          this.cabinet.setHoverBay(null)
-        }
+        return ui.zoomedDevice !== null || ui.cabinetOpen
+      },
+      onWalkStart: () => {
+        if (useUi.getState().contextMenu) useUi.setState({ contextMenu: null })
       },
     }))
     c.syncFromLookAt(new Vector3(0.8, 1.4, -0.6))
@@ -278,21 +278,40 @@ export class LabEngine {
 
   autoWire() {
     this.clearCables()
-    for (const [color, a, b] of [
-      ['gray', 'pc-eth0', 'sw-fa0-1'],
-      ['gray', 'sw-fa0-8', 'rtr-gig0-1'],
-      ['console', 'pc-usb', 'sw-con'],
-      ['blue', 'wlc-g1', 'sw-fa0-6'],
-      ['yellow', 'ap-eth0', 'sw-fa0-7'],
-    ] as const) {
-      const pa = this.port(a)
-      const pb = this.port(b)
+    const pickByKind = (kind: DeviceKind) =>
+      Object.values(this.session.lab.devices)
+        .filter((d) => d.kind === kind)
+        .sort((a, b) => a.index - b.index)[0]
+    const pcDev = pickByKind('pc')
+    const swDev = pickByKind('switch')
+    const rtrDev = pickByKind('router')
+    const wlcDev = pickByKind('wlc')
+    const apDev = pickByKind('ap')
+    const findDevPort = (devId: string | undefined, portName: string) => {
+      if (!devId) return undefined
+      const labPort = this.session.lab.ports.find((p) => p.deviceId === devId && p.portName === portName)
+      return labPort ? this.port(labPort.id) : undefined
+    }
+
+    const links: [CableColor, PortView | undefined, PortView | undefined][] = [
+      ['gray', findDevPort(pcDev?.id, 'Eth0'), findDevPort(swDev?.id, 'Fa0/1')],
+      ['gray', findDevPort(swDev?.id, 'Fa0/8'), findDevPort(rtrDev?.id, 'Gig0/1')],
+      ['console', findDevPort(pcDev?.id, 'USB'), findDevPort(swDev?.id, 'CON')],
+      ['blue', findDevPort(wlcDev?.id, 'G1'), findDevPort(swDev?.id, 'Fa0/6')],
+      ['yellow', findDevPort(apDev?.id, 'Eth0'), findDevPort(swDev?.id, 'Fa0/7')],
+    ]
+    let wired = 0
+    for (const [color, pa, pb] of links) {
+      if (!pa || !pb) continue
       const cable = this.spawn(color, pa.worldPos, pb.worldPos)
       this.seat(cable, 0, pa)
       this.seat(cable, 1, pb)
+      wired++
     }
     this.linksChanged()
-    showToast('Auto-wired LAN, WLC, AP & Console')
+    if (wired === 0) showToast('Add devices from the Cabinet to auto-wire')
+    else if (wired === 5) showToast('Auto-wired LAN, WLC, AP & Console')
+    else showToast(`Auto-wired ${wired} link${wired === 1 ? '' : 's'}`)
   }
 
   reset() {
@@ -300,7 +319,7 @@ export class LabEngine {
     this.closeConsole()
     for (const id of this.hw.getDeviceIds()) {
       const inst = this.session.lab.devices[id]
-      if (inst && inst.index > 1) {
+      if (!inst || inst.index > 1) {
         this.hw.removeDevice(id)
         this.disposeScreenSurface(id)
       }
@@ -311,6 +330,16 @@ export class LabEngine {
     this.laptopSession.reset()
     this.cmd.reset()
     this.laptopCmd.reset()
+    const existingIds = new Set(this.hw.getDeviceIds())
+    for (const inst of Object.values(this.session.lab.devices)) {
+      if (!existingIds.has(inst.id)) {
+        const devPorts = this.session.lab.ports.filter((p) => p.deviceId === inst.id)
+        const screenMat = (inst.kind === 'pc' || inst.kind === 'laptop')
+          ? this.createScreenSurface(inst.id, inst.kind)
+          : undefined
+        this.hw.addDevice(inst, devPorts, DEFAULT_LAYOUT[inst.kind], screenMat)
+      }
+    }
     this.world.colliders.length = 0
     this.world.colliders.push(...this.hw.colliders)
     for (const dev of Object.keys(DEFAULT_LAYOUT) as (keyof typeof DEFAULT_LAYOUT)[]) {
@@ -390,10 +419,10 @@ export class LabEngine {
     return instance.id
   }
 
-  /** Removes an extra cabinet device from the 3D workbench. */
+  /** Removes any device from the 3D workbench. */
   removeDevice(id: string): boolean {
     const inst = this.session.lab.devices[id]
-    if (!inst || inst.index === 1) return false
+    if (!inst) return false
 
     const ui = useUi.getState()
     if (ui.zoomedDevice === id || (ui.consoleOpen && ui.focusDevice === id)) this.closeConsole()
@@ -527,38 +556,52 @@ export class LabEngine {
   }
 
   /** Steps up to a PC, showing `app` or whatever was on screen last. */
-  openConsole = (app: PcApp = useUi.getState().app, hostId: string = 'pc') => {
+  openConsole = (app: PcApp = useUi.getState().app, hostId?: string) => {
     if (useUi.getState().consoleOpen || this.drag) return
+    const targetId =
+      (hostId && this.hw.getScreenMesh(hostId) ? hostId : null)
+      ?? (this.hw.getScreenMesh('pc') ? 'pc' : Object.values(this.session.lab.devices).find((d) => d.kind === 'pc')?.id)
+    if (!targetId) {
+      showToast('No Desktop PC on workbench — add one from the Cabinet')
+      return
+    }
     const ui = useUi.getState()
     const wasAway = ui.zoomedDevice !== null || ui.cabinetOpen
-    useUi.setState({ focusDevice: hostId, zoomedDevice: null, cabinetOpen: false, hoveredCabinetKind: null, app })
+    useUi.setState({ focusDevice: targetId, zoomedDevice: null, cabinetOpen: false, hoveredCabinetKind: null, app })
     this.cabinet.setHoverBay(null)
     if (!this.glide && !wasAway) this.home = { pos: this.camera.position.clone(), target: this.controls.target.clone() }
     useUi.setState({ consoleOpen: true })
-    const pose = this.screenPose(hostId)
+    const pose = this.screenPose(targetId)
     this.startGlide(pose.pos, pose.target, () => {
-      if (useUi.getState().consoleOpen) useUi.setState({ consoleRect: this.screenRect(hostId) })
+      if (useUi.getState().consoleOpen) useUi.setState({ consoleRect: this.screenRect(targetId) })
     })
   }
 
   /** Steps up to a wireless laptop screen. */
-  openLaptop = (laptopApp: LaptopApp = useUi.getState().laptopApp, hostId: string = 'laptop') => {
+  openLaptop = (laptopApp: LaptopApp = useUi.getState().laptopApp, hostId?: string) => {
     if (useUi.getState().consoleOpen || this.drag) return
+    const targetId =
+      (hostId && this.hw.getScreenMesh(hostId) ? hostId : null)
+      ?? (this.hw.getScreenMesh('laptop') ? 'laptop' : Object.values(this.session.lab.devices).find((d) => d.kind === 'laptop')?.id)
+    if (!targetId) {
+      showToast('No Wireless Laptop on workbench — add one from the Cabinet')
+      return
+    }
     const ui = useUi.getState()
     const wasAway = ui.zoomedDevice !== null || ui.cabinetOpen
-    useUi.setState({ focusDevice: hostId, zoomedDevice: null, cabinetOpen: false, hoveredCabinetKind: null, laptopApp })
+    useUi.setState({ focusDevice: targetId, zoomedDevice: null, cabinetOpen: false, hoveredCabinetKind: null, laptopApp })
     this.cabinet.setHoverBay(null)
     if (!this.glide && !wasAway) this.home = { pos: this.camera.position.clone(), target: this.controls.target.clone() }
     useUi.setState({ consoleOpen: true })
-    const pose = this.screenPose(hostId)
+    const pose = this.screenPose(targetId)
     this.startGlide(pose.pos, pose.target, () => {
-      if (useUi.getState().consoleOpen) useUi.setState({ consoleRect: this.screenRect(hostId) })
+      if (useUi.getState().consoleOpen) useUi.setState({ consoleRect: this.screenRect(targetId) })
     })
   }
 
   /** Zooms into the front ports of a switch, router, WLC, or AP while keeping cable dragging active. */
   zoomToPorts = (dev: PortFocusDevice) => {
-    if (useUi.getState().consoleOpen || this.drag) return
+    if (useUi.getState().consoleOpen || this.drag || !this.hw.getDeviceKind(dev) || !this.hw.getPanelView(dev)) return
     const ui = useUi.getState()
     const wasAway = ui.zoomedDevice !== null || ui.cabinetOpen
     if (!this.glide && !wasAway) this.home = { pos: this.camera.position.clone(), target: this.controls.target.clone() }
@@ -572,7 +615,7 @@ export class LabEngine {
 
   /** Zooms the camera directly to face the front or rear panel of any workbench device. */
   zoomToFace = (dev: string, side: 'front' | 'rear') => {
-    if (this.drag) return
+    if (this.drag || !this.hw.getDeviceKind(dev)) return
     const ui = useUi.getState()
     const wasAway = ui.zoomedDevice !== null || ui.cabinetOpen || ui.consoleOpen
     if (!this.glide && !wasAway) this.home = { pos: this.camera.position.clone(), target: this.controls.target.clone() }
@@ -773,16 +816,21 @@ export class LabEngine {
     if (!this.saveTimer) return
     this.cancelSave()
     const layout: DeviceLayout = {}
+    const devices: SavedExtraDevice[] = []
     const extraDevices: SavedExtraDevice[] = []
     for (const id of this.hw.getDeviceIds()) {
       layout[id] = this.hw.getDevicePose(id)
       const inst = this.session.lab.devices[id]
-      if (inst && inst.index >= 2) extraDevices.push({ id: inst.id, kind: inst.kind, index: inst.index })
+      if (!inst) continue
+      const entry: SavedExtraDevice = { id: inst.id, kind: inst.kind, index: inst.index }
+      devices.push(entry)
+      if (inst.index >= 2) extraDevices.push(entry)
     }
     saveLab({
       configs: this.session.lab.configs,
       wireless: this.session.lab.wireless,
       layout,
+      devices,
       extraDevices,
       cables: this.cables.map((c): SavedCable => ({
         color: c.color,
@@ -796,7 +844,28 @@ export class LabEngine {
     const saved = loadLab()
     if (!saved) return false
 
-    if (saved.extraDevices?.length) {
+    if (Array.isArray(saved.devices)) {
+      const savedIds = new Set(saved.devices.map((d) => d.id))
+      for (const id of this.hw.getDeviceIds()) {
+        if (savedIds.has(id)) continue
+        this.hw.removeDevice(id)
+        this.disposeScreenSurface(id)
+        removeHostSessions(id)
+        removeLabDevice(this.session.lab, id)
+      }
+      for (const d of saved.devices) {
+        if (this.session.lab.devices[d.id]) continue
+        const { instance, ports } = addLabDevice(this.session.lab, d.kind, d.index)
+        const pose = saved.layout?.[instance.id] ?? DEFAULT_LAYOUT[d.kind]
+        const screenMat = (d.kind === 'pc' || d.kind === 'laptop')
+          ? this.createScreenSurface(instance.id, d.kind)
+          : undefined
+        this.hw.addDevice(instance, ports, pose, screenMat)
+        if (d.kind === 'pc' || d.kind === 'laptop') getHostSessions(instance.id)
+      }
+      this.world.colliders.length = 0
+      this.world.colliders.push(...this.hw.colliders)
+    } else if (saved.extraDevices?.length) {
       for (const extra of saved.extraDevices) {
         const { instance, ports } = addLabDevice(this.session.lab, extra.kind, extra.index)
         const pose = saved.layout?.[instance.id] ?? { x: 0, z: 2, rotY: 0 }
@@ -812,6 +881,15 @@ export class LabEngine {
     }
     if (saved.wireless) {
       this.session.setWireless(saved.wireless)
+      for (const id of Object.keys(this.session.lab.wireless.wlcs)) {
+        if (!this.session.lab.devices[id]) delete this.session.lab.wireless.wlcs[id]
+      }
+      for (const id of Object.keys(this.session.lab.wireless.aps)) {
+        if (!this.session.lab.devices[id]) delete this.session.lab.wireless.aps[id]
+      }
+      for (const id of Object.keys(this.session.lab.wireless.laptops)) {
+        if (!this.session.lab.devices[id]) delete this.session.lab.wireless.laptops[id]
+      }
     }
     if (saved.layout) {
       for (const dev of this.hw.getDeviceIds()) {
@@ -914,7 +992,7 @@ export class LabEngine {
     this.renderer.setSize(this.width, this.height)
 
     const ui = useUi.getState()
-    if (ui.consoleOpen) {
+    if (ui.consoleOpen && this.hw.getScreenMesh(ui.focusDevice)) {
       const pose = this.screenPose(ui.focusDevice)
       if (this.glide) {
         this.glide.toPos.copy(pose.pos)
@@ -1114,10 +1192,8 @@ export class LabEngine {
   ) {
     const sans = '"Inter Variable", "Inter", system-ui, sans-serif'
     const mono = '"JetBrains Mono Variable", "JetBrains Mono", monospace'
-    const { wlc } = this.session.lab.wireless
+    const wlcEntry = Object.entries(this.session.lab.wireless.wlcs)[0]
     const host = hostInfo(this.session.lab, hostId)
-    const reachable = canReachWlc(this.session.lab, hostId, wlc.mgmtIp)
-    const apJoined = this.session.lab.network.apJoinedWlc
 
     ctx.fillStyle = '#f8fafc'
     ctx.fillRect(0, 0, 640, 384)
@@ -1135,6 +1211,22 @@ export class LabEngine {
     ctx.fill()
     ctx.font = `400 12px ${mono}`
     ctx.fillStyle = '#334155'
+
+    if (!wlcEntry) {
+      ctx.fillText('https://192.168.1.5', 26, TAB_BAR + 21)
+      ctx.fillStyle = '#0f172a'
+      ctx.font = `600 18px ${sans}`
+      ctx.fillText('No WLC on workbench', 44, 150)
+      ctx.fillStyle = '#64748b'
+      ctx.font = `400 13px ${sans}`
+      ctx.fillText('Add a Wireless Controller from the Cabinet to open WLC UI.', 44, 178)
+      return
+    }
+
+    const [wlcId, wlc] = wlcEntry
+    const reachable = canReachWlc(this.session.lab, hostId, wlc.mgmtIp)
+    const apJoined = Object.values(this.session.lab.network.apJoinedWlcId).includes(wlcId)
+
     ctx.fillText(`https://${wlc.mgmtIp}`, 26, TAB_BAR + 21)
 
     if (!reachable) {
@@ -1159,7 +1251,7 @@ export class LabEngine {
     ctx.stroke()
     ctx.fillStyle = '#0f172a'
     ctx.font = `600 14px ${sans}`
-    ctx.fillText(`WLANs (${wlc.wlans.length}) · AP1 ${apJoined ? 'Joined (CAPWAP)' : 'Not Joined'}`, 38, 156)
+    ctx.fillText(`WLANs (${wlc.wlans.length}) · ${apJoined ? 'AP Joined (CAPWAP)' : 'No AP Joined'}`, 38, 156)
     ctx.font = `400 12px ${mono}`
     ctx.fillStyle = '#475569'
     wlc.wlans.slice(0, 3).forEach((w, i) => {
@@ -1446,7 +1538,7 @@ export class LabEngine {
       e.preventDefault()
     } else if (e.key === 'Delete' || e.key === 'Backspace') {
       const inst = this.session.lab.devices[press.dev]
-      if (inst && inst.index >= 2) {
+      if (inst) {
         this.devicePress = null
         this.controls.enabled = true
         this.renderer.domElement.style.cursor = 'default'
@@ -1563,6 +1655,7 @@ export class LabEngine {
   }
 
   private onContextMenu = (e: MouseEvent) => {
+    e.preventDefault()
     const rp = this.rightPress
     this.rightPress = null
     if (rp && Math.hypot(e.clientX - rp.x, e.clientY - rp.y) >= 6) return
@@ -1574,7 +1667,6 @@ export class LabEngine {
       if (ui.contextMenu) useUi.setState({ contextMenu: null })
       return
     }
-    e.preventDefault()
     useUi.setState({ contextMenu: { deviceId: dev.id, x: e.clientX, y: e.clientY } })
   }
 
@@ -1733,7 +1825,7 @@ export class LabEngine {
     if (press.dragging) {
       this.aim(e)
       const inst = this.session.lab.devices[press.dev]
-      if (inst && inst.index >= 2 && (this.pickCabinetBay() || this.pickCabinetFrame())) {
+      if (inst && (this.pickCabinetBay() || this.pickCabinetFrame())) {
         this.removeDevice(press.dev)
         return
       }

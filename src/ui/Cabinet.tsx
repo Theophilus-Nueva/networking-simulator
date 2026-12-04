@@ -19,7 +19,6 @@ export function Cabinet() {
   if (!cabinetOpen || consoleOpen || status !== 'ready') return null
 
   const devices = Object.values(session.lab.devices)
-  const extraDevices = devices.filter((d) => d.index >= 2)
   const counts: Partial<Record<DeviceKind, number>> = {}
   for (const d of devices) counts[d.kind] = (counts[d.kind] ?? 0) + 1
 
@@ -46,13 +45,13 @@ export function Cabinet() {
           </p>
         </div>
 
-        {extraDevices.length > 0 && (
+        {devices.length > 0 && (
           <div className="glass-light rounded-2xl border border-slate-200/80 shadow-lg px-3 py-2 pointer-events-auto flex flex-col gap-1.5">
             <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-              Added Hardware ({extraDevices.length})
+              On Workbench ({devices.length})
             </div>
             <div className="flex flex-wrap gap-1.5">
-              {extraDevices.map((d) => (
+              {devices.map((d) => (
                 <div
                   key={d.id}
                   className="inline-flex items-center gap-1 rounded-lg bg-white border border-slate-200 px-2 py-1 text-[11px] shadow-2xs"

@@ -114,8 +114,8 @@ export function recomputeTopology(lab: Lab) {
 
   let pcSwitchPort: PortConfig | null = null
   const routerSwitchPorts: PortConfig[] = []
-  const swConfig = (a: LabPort, b: LabPort) =>
-    lab.configs.switch.ports[(a.deviceId === 'switch' ? a : b).portName]
+  const swConfig = (a: LabPort, b: LabPort): PortConfig | null =>
+    lab.configs.switch?.ports[(a.deviceId === 'switch' ? a : b).portName] ?? null
 
   for (const link of lab.links) {
     const p0 = link.ends[0] ? byId.get(link.ends[0]) : undefined
@@ -152,13 +152,16 @@ export function recomputeTopology(lab: Lab) {
       if (devs.includes('switch')) {
         net.pcToSwitch = true
         pcSwitchPort = swConfig(p0, p1)
-        net.activeVlan = pcSwitchPort.mode === 'access' ? pcSwitchPort.vlan : pcSwitchPort.nativeVlan
+        if (pcSwitchPort) {
+          net.activeVlan = pcSwitchPort.mode === 'access' ? pcSwitchPort.vlan : pcSwitchPort.nativeVlan
+        }
       }
       if (devs.includes('router')) net.pcToRouter = true
     }
     if (devs.includes('switch') && devs.includes('router')) {
       net.switchToRouter = true
-      routerSwitchPorts.push(swConfig(p0, p1))
+      const rPort = swConfig(p0, p1)
+      if (rPort) routerSwitchPorts.push(rPort)
     }
   }
 
@@ -191,7 +194,7 @@ export function recomputeTopology(lab: Lab) {
       net.apJoinedWlcId[apId] = joined
     }
   }
-  net.apJoinedWlc = net.apJoinedWlcId.ap !== null
+  net.apJoinedWlc = Boolean(net.apJoinedWlcId.ap)
 
   for (const lapId of Object.keys(lab.wireless.laptops)) {
     if (activeLaptopWlan(lab, lapId)) {
@@ -208,7 +211,7 @@ export function recomputeTopology(lab: Lab) {
 
   if (!net.pcToRouter && net.pcToSwitch && net.switchToRouter && pcSwitchPort) {
     const vlan = net.activeVlan
-    const shared = !!lab.configs.switch.vlans[vlan] && routerSwitchPorts.some((c) => vlanAllowedOnSwitchPort(c, vlan))
+    const shared = !!lab.configs.switch?.vlans[vlan] && routerSwitchPorts.some((c) => vlanAllowedOnSwitchPort(c, vlan))
     if (shared) net.pcToRouter = true
     else net.vlanIsolated = true
   }

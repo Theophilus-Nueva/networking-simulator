@@ -11,6 +11,7 @@ export interface SavedLab {
   cables: SavedCable[]
   wireless?: WirelessState
   layout?: DeviceLayout
+  devices?: SavedExtraDevice[]
   extraDevices?: SavedExtraDevice[]
 }
 
@@ -46,19 +47,58 @@ function validWlan(wl: unknown): boolean {
   )
 }
 
+function validCliConfig(tpl: DeviceConfigs[string], cfg: DeviceConfigs[string] | undefined): boolean {
+  if (!cfg || typeof cfg !== 'object') return false
+  for (const name of Object.keys(tpl.ports)) if (!cfg.ports?.[name]) return false
+  for (const [key, value] of Object.entries(tpl)) {
+    const got = cfg[key as keyof typeof cfg]
+    if (value !== null && typeof got !== typeof value) return false
+  }
+  return true
+}
+
+function validWlcEntry(entry: unknown): boolean {
+  if (!entry || typeof entry !== 'object') return false
+  const w = entry as Record<string, unknown>
+  return typeof w.hostname === 'string' && typeof w.mgmtIp === 'string' && Array.isArray(w.wlans) && w.wlans.every(validWlan)
+}
+
+function validApEntry(entry: unknown): boolean {
+  if (!entry || typeof entry !== 'object') return false
+  const a = entry as Record<string, unknown>
+  return typeof a.name === 'string' && typeof a.radioEnabled === 'boolean'
+}
+
+function validLaptopEntry(entry: unknown): boolean {
+  if (!entry || typeof entry !== 'object') return false
+  const l = entry as Record<string, unknown>
+  return (
+    typeof l.radioOn === 'boolean'
+    && (l.connectedSsid === null || typeof l.connectedSsid === 'string')
+    && (l.connectedWlanId === null || typeof l.connectedWlanId === 'number')
+    && (l.rssi === null || typeof l.rssi === 'number')
+  )
+}
+
 /** Returns the saved lab, or null when there is none or it is malformed. */
 export function loadLab(): SavedLab | null {
   try {
     const data = JSON.parse(localStorage.getItem(KEY) ?? 'null') as SavedLab | null
     if (!data || !Array.isArray(data.cables) || !data.configs) return null
     const base = createDeviceConfigs()
-    for (const dev of ['switch', 'router'] as const) {
-      const cfg = data.configs[dev]
-      if (!cfg) return null
-      for (const name of Object.keys(base[dev].ports)) if (!cfg.ports?.[name]) return null
-      for (const [key, value] of Object.entries(base[dev])) {
-        const got = cfg[key as keyof typeof cfg]
-        if (value !== null && typeof got !== typeof value) return null
+    const hasDevicesList = Array.isArray(data.devices)
+
+    if (hasDevicesList) {
+      data.devices = data.devices!.filter(
+        (d) => d && typeof d.id === 'string' && VALID_KINDS.includes(d.kind) && Number.isInteger(d.index) && d.index >= 1,
+      )
+      for (const [id, cfg] of Object.entries(data.configs)) {
+        const kind = cfg?.type === 'switch' || cfg?.type === 'router' ? cfg.type : null
+        if (!kind || !validCliConfig(base[kind], cfg)) delete data.configs[id]
+      }
+    } else {
+      for (const dev of ['switch', 'router'] as const) {
+        if (!validCliConfig(base[dev], data.configs[dev])) return null
       }
     }
 
@@ -67,41 +107,43 @@ export function loadLab(): SavedLab | null {
         (d) => d && typeof d.id === 'string' && VALID_KINDS.includes(d.kind) && Number.isInteger(d.index) && d.index >= 2,
       )
       for (const d of data.extraDevices) {
-        if (d.kind === 'switch' || d.kind === 'router') {
-          const tpl = base[d.kind]
-          const cfg = data.configs[d.id]
-          if (!cfg || Object.keys(tpl.ports).some((p) => !cfg.ports?.[p])) {
-            delete data.configs[d.id]
-          }
+        if ((d.kind === 'switch' || d.kind === 'router') && !validCliConfig(base[d.kind], data.configs[d.id])) {
+          delete data.configs[d.id]
         }
       }
     }
 
     if (data.wireless) {
       const w = data.wireless
-      const okPrimary =
-        w.wlc
-        && typeof w.wlc.hostname === 'string'
-        && typeof w.wlc.mgmtIp === 'string'
-        && Array.isArray(w.wlc.wlans)
-        && w.wlc.wlans.every(validWlan)
-        && w.ap
-        && typeof w.ap.name === 'string'
-        && typeof w.ap.radioEnabled === 'boolean'
-        && w.laptop
-        && typeof w.laptop.radioOn === 'boolean'
-        && (w.laptop.connectedSsid === null || typeof w.laptop.connectedSsid === 'string')
-        && (w.laptop.connectedWlanId === null || typeof w.laptop.connectedWlanId === 'number')
-        && (w.laptop.rssi === null || typeof w.laptop.rssi === 'number')
-      if (!okPrimary) {
-        data.wireless = createWirelessState()
+      const fallback = createWirelessState()
+      if (hasDevicesList) {
+        if (!w.wlcs || typeof w.wlcs !== 'object') w.wlcs = {}
+        for (const [id, entry] of Object.entries(w.wlcs)) {
+          if (!validWlcEntry(entry)) delete w.wlcs[id]
+        }
+        if (!w.aps || typeof w.aps !== 'object') w.aps = {}
+        for (const [id, entry] of Object.entries(w.aps)) {
+          if (!validApEntry(entry)) delete w.aps[id]
+        }
+        if (!w.laptops || typeof w.laptops !== 'object') w.laptops = {}
+        for (const [id, entry] of Object.entries(w.laptops)) {
+          if (!validLaptopEntry(entry)) delete w.laptops[id]
+        }
+        w.wlc = validWlcEntry(w.wlc) ? w.wlc : (w.wlcs.wlc ?? Object.values(w.wlcs)[0] ?? fallback.wlc)
+        w.ap = validApEntry(w.ap) ? w.ap : (w.aps.ap ?? Object.values(w.aps)[0] ?? fallback.ap)
+        w.laptop = validLaptopEntry(w.laptop) ? w.laptop : (w.laptops.laptop ?? Object.values(w.laptops)[0] ?? fallback.laptop)
       } else {
-        if (!w.wlcs || typeof w.wlcs !== 'object') w.wlcs = { wlc: w.wlc }
-        else w.wlcs.wlc = w.wlc
-        if (!w.aps || typeof w.aps !== 'object') w.aps = { ap: w.ap }
-        else w.aps.ap = w.ap
-        if (!w.laptops || typeof w.laptops !== 'object') w.laptops = { laptop: w.laptop }
-        else w.laptops.laptop = w.laptop
+        const okPrimary = validWlcEntry(w.wlc) && validApEntry(w.ap) && validLaptopEntry(w.laptop)
+        if (!okPrimary) {
+          data.wireless = fallback
+        } else {
+          if (!w.wlcs || typeof w.wlcs !== 'object') w.wlcs = { wlc: w.wlc }
+          else w.wlcs.wlc = w.wlc
+          if (!w.aps || typeof w.aps !== 'object') w.aps = { ap: w.ap }
+          else w.aps.ap = w.ap
+          if (!w.laptops || typeof w.laptops !== 'object') w.laptops = { laptop: w.laptop }
+          else w.laptops.laptop = w.laptop
+        }
       }
     }
 

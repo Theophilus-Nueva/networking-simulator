@@ -132,9 +132,9 @@
     "semantic_hash": ""
   },
   "src/scene/engine.ts": {
-    "mtime": 1796561462.1427743,
-    "seen": 1796561537.318445,
-    "ast_hash": "25e7958d26406e6ac614282b1211f327",
+    "mtime": 1796562131.332021,
+    "seen": 1796562163.110178,
+    "ast_hash": "16a6e623bd00c8ca39990db973acda82",
     "semantic_hash": ""
   },
   "src/scene/textures.ts": {
@@ -192,9 +192,9 @@
     "semantic_hash": ""
   },
   "tests/lab.spec.ts": {
-    "mtime": 1796558994.8583634,
-    "seen": 1796559352.524107,
-    "ast_hash": "e1babf2368e6988a2ed973181586fbb0",
+    "mtime": 1796580195.9976797,
+    "seen": 1796580233.139818,
+    "ast_hash": "fb0096191b08d1313a4971b8c61dade3",
     "semantic_hash": ""
   },
   "tsconfig.app.json": {
@@ -342,9 +342,9 @@
     "semantic_hash": ""
   },
   "src/scene/first-person.ts": {
-    "mtime": 1796529305.0065448,
-    "seen": 1796529338.035788,
-    "ast_hash": "76ca2097300b6e03c366ad94737350f9",
+    "mtime": 1796580195.9054484,
+    "seen": 1796580233.139799,
+    "ast_hash": "ef89443fe913c9cbfacc75f844cf37f3",
     "semantic_hash": ""
   },
   "src/scene/rack-mesh.ts": {

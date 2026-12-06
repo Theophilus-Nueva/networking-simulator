@@ -535,6 +535,51 @@ test('moves in first person with WASD and mouse look without moving while typing
   expect(Math.abs(afterLook.ry - afterQ.ry)).toBeGreaterThan(0.15)
   expect(Math.hypot(afterLook.x - afterQ.x, afterLook.z - afterQ.z)).toBeLessThan(0.05)
 
+  // Trackpad two-finger drag (wheel deltaX/deltaY) rotates camera smoothly in place
+  await page.mouse.move(640, 260)
+  await page.mouse.wheel(-220, -40)
+  await page.waitForTimeout(220)
+  const afterTrackpad = await cam()
+  expect(Math.abs(afterTrackpad.ry - afterLook.ry)).toBeGreaterThan(0.15)
+  expect(Math.hypot(afterTrackpad.x - afterLook.x, afterTrackpad.z - afterLook.z)).toBeLessThan(0.05)
+
+  // Touchscreen two-finger drag rotates camera in place
+  await page.evaluate(() => {
+    const canvas = document.querySelector('canvas')!
+    const emit = (type: string, pointerId: number, clientX: number, clientY: number) =>
+      canvas.dispatchEvent(new PointerEvent(type, { pointerId, pointerType: 'touch', clientX, clientY, bubbles: true }))
+    emit('pointerdown', 11, 500, 260)
+    emit('pointerdown', 12, 560, 260)
+    for (let i = 1; i <= 5; i++) {
+      emit('pointermove', 11, 500 + i * 28, 260 + i * 4)
+      emit('pointermove', 12, 560 + i * 28, 260 + i * 4)
+    }
+    emit('pointerup', 11, 640, 280)
+    emit('pointerup', 12, 700, 280)
+  })
+  const afterTouch = await cam()
+  expect(Math.abs(afterTouch.ry - afterTrackpad.ry)).toBeGreaterThan(0.15)
+  expect(Math.hypot(afterTouch.x - afterTrackpad.x, afterTouch.z - afterTrackpad.z)).toBeLessThan(0.05)
+
+  // Trackpad inertial tail brakes cleanly after sustained straight-line decay
+  await page.waitForTimeout(120)
+  const inertia = await page.evaluate(() => {
+    const canvas = document.querySelector('canvas')!
+    const send = (deltas: number[]) => {
+      for (const deltaX of deltas) {
+        canvas.dispatchEvent(new WheelEvent('wheel', { deltaX, deltaY: 0, bubbles: true, cancelable: true }))
+      }
+    }
+    send([30, 26, 22, 19, 16, 13, 11, 9, 7, 5, 4, 3, 2, 1])
+    const ctrl = (window as unknown as { lab: { controls: { targetYaw: number } } }).lab.controls
+    const midTarget = ctrl.targetYaw
+    send([1, 1, 1])
+    const endTarget = ctrl.targetYaw
+    return { midTarget, endTarget }
+  })
+  expect(Math.abs(inertia.endTarget - inertia.midTarget)).toBeLessThan(1e-6)
+  await page.waitForTimeout(250)
+
   // Bench stops drawing once first-person momentum settles
   await page.waitForTimeout(500)
   const framesBefore = (await stats(page)).frames

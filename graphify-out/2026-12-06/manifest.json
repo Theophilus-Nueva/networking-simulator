@@ -30,9 +30,9 @@
     "semantic_hash": ""
   },
   "src/cli/exec.ts": {
-    "mtime": 1796551724.192161,
-    "seen": 1796551802.594518,
-    "ast_hash": "5ccbf31be4f291195909738ed26ec626",
+    "mtime": 1796561462.2952778,
+    "seen": 1796561537.3184278,
+    "ast_hash": "410a11cc05cc620f5d512ee884c0589f",
     "semantic_hash": ""
   },
   "src/cli/help.ts": {
@@ -132,9 +132,9 @@
     "semantic_hash": ""
   },
   "src/scene/engine.ts": {
-    "mtime": 1796558994.6139355,
-    "seen": 1796559352.524082,
-    "ast_hash": "52e9668a8dcb9eefee09adb5f96e54b7",
+    "mtime": 1796562131.332021,
+    "seen": 1796562163.110178,
+    "ast_hash": "16a6e623bd00c8ca39990db973acda82",
     "semantic_hash": ""
   },
   "src/scene/textures.ts": {
@@ -192,9 +192,9 @@
     "semantic_hash": ""
   },
   "tests/lab.spec.ts": {
-    "mtime": 1796558994.8583634,
-    "seen": 1796559352.524107,
-    "ast_hash": "e1babf2368e6988a2ed973181586fbb0",
+    "mtime": 1796562131.4873462,
+    "seen": 1796562163.110198,
+    "ast_hash": "aa327a8c56ac826f100236b1e46996d0",
     "semantic_hash": ""
   },
   "tsconfig.app.json": {
@@ -264,9 +264,9 @@
     "semantic_hash": ""
   },
   "src/network/reach.ts": {
-    "mtime": 1796295229.0215018,
-    "seen": 1796296191.107881,
-    "ast_hash": "b73942e5645e8fc5c4f85f4a1a82f30b",
+    "mtime": 1796561462.0431356,
+    "seen": 1796561537.3184361,
+    "ast_hash": "d48e6653a04944f74ff07528bae087d5",
     "semantic_hash": ""
   },
   "src/test/cmd.test.ts": {
@@ -342,9 +342,9 @@
     "semantic_hash": ""
   },
   "src/scene/first-person.ts": {
-    "mtime": 1796529305.0065448,
-    "seen": 1796529338.035788,
-    "ast_hash": "76ca2097300b6e03c366ad94737350f9",
+    "mtime": 1796562131.254556,
+    "seen": 1796562163.110178,
+    "ast_hash": "0ba89506ce366b7f35f72cee38f17ab5",
     "semantic_hash": ""
   },
   "src/scene/rack-mesh.ts": {

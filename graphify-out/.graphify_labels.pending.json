@@ -1,9 +1,10 @@
 {
   "0": "network/lab.ts",
+  "2": "LabEngine",
   "3": "package.json",
   "4": "troika-three-text.d.ts",
   "5": "wireless.ts",
-  "6": "cmd.ts",
+  "6": "CliSession",
   "7": "Network Lab Simulator",
   "8": "StaticBatch",
   "16": "constants.ts",
@@ -15,9 +16,16 @@
   "22": "cmd.ts",
   "23": "devices.ts",
   "24": "cabinet-mesh.ts",
-  "25": "CliSession",
+  "25": "engine.ts",
+  "26": "cabinet-mesh.ts",
   "27": "lab.spec.ts",
+  "28": ".spawn",
   "29": "workshop.ts",
   "30": "vite.config.ts",
-  "31": "scripts"
+  "31": "scripts",
+  "32": ".reset",
+  "33": ".onUp",
+  "34": ".setRackPreview",
+  "35": ".onMove",
+  "36": ".invalidate"
 }

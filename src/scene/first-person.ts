@@ -6,6 +6,8 @@ const SPRINT_MULT = 1.8
 const VERTICAL_SPEED = 9.5
 const DAMPING = 12
 const LOOK_SENS = 0.0032
+const WHEEL_LOOK_SENS = 0.0022
+export const TOUCH_LOOK_SENS = 0.0028
 const WHEEL_STEP = 0.018
 const MIN_PITCH = -1.32
 const MAX_PITCH = 1.2
@@ -65,9 +67,17 @@ export class FirstPersonCamera {
 
   private yaw = 0
   private pitch = 0
+  private targetYaw = 0
+  private targetPitch = 0
   private readonly keys = new Set<string>()
   private readonly vel = new Vector3()
   private wheelVel = 0
+  private lastWheelAt = 0
+  private lastWheelMag = 0
+  private lastWheelDirX = 0
+  private lastWheelDirY = 0
+  private wheelDecayCount = 0
+  private wheelMomentum = 1
   private look: LookDrag | null = null
   private readonly fwd = new Vector3()
   private readonly right = new Vector3()
@@ -96,9 +106,14 @@ export class FirstPersonCamera {
       this.yaw = Math.atan2(-dx / len, -dz / len)
       this.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ')
     }
+    this.targetYaw = this.yaw
+    this.targetPitch = this.pitch
     this.target.copy(lookTarget)
     this.vel.set(0, 0, 0)
     this.wheelVel = 0
+    this.wheelDecayCount = 0
+    this.wheelMomentum = 1
+    this.lastWheelMag = 0
   }
 
   isLooking(): boolean {
@@ -137,11 +152,26 @@ export class FirstPersonCamera {
     const dy = e.clientY - l.lastY
     l.lastX = e.clientX
     l.lastY = e.clientY
-    this.yaw -= dx * LOOK_SENS
-    this.pitch = MathUtils.clamp(this.pitch - dy * LOOK_SENS, MIN_PITCH, MAX_PITCH)
+    this.lookBy(dx, dy)
+    return true
+  }
+
+  /** Rotates yaw/pitch by pixel deltas (used by mouse drag and two-finger touch). */
+  lookBy(dx: number, dy: number, sens = LOOK_SENS) {
+    if (!this.enabled || this.opts.isBlocked()) return
+    this.yaw -= dx * sens
+    this.pitch = MathUtils.clamp(this.pitch - dy * sens, MIN_PITCH, MAX_PITCH)
+    this.targetYaw = this.yaw
+    this.targetPitch = this.pitch
     this.applyRotation()
     this.opts.onChange()
-    return true
+  }
+
+  cancelLook() {
+    if (!this.look) return
+    const wasActive = this.look.active
+    this.look = null
+    if (wasActive) this.opts.domElement.style.cursor = 'default'
   }
 
   endLook(e: PointerEvent) {
@@ -156,6 +186,8 @@ export class FirstPersonCamera {
     if (!this.enabled || this.opts.isBlocked()) {
       this.vel.set(0, 0, 0)
       this.wheelVel = 0
+      this.targetYaw = this.yaw
+      this.targetPitch = this.pitch
       return false
     }
 
@@ -204,12 +236,25 @@ export class FirstPersonCamera {
       moved = true
     }
 
+    let rotated = false
+    const dYaw = this.targetYaw - this.yaw
+    const dPitch = this.targetPitch - this.pitch
+    if (Math.abs(dYaw) > 1e-4 || Math.abs(dPitch) > 1e-4) {
+      const a = 1 - Math.exp(-26 * dt)
+      this.yaw += dYaw * a
+      this.pitch = MathUtils.clamp(this.pitch + dPitch * a, MIN_PITCH, MAX_PITCH)
+      if (Math.abs(this.targetYaw - this.yaw) < 1e-4) this.yaw = this.targetYaw
+      if (Math.abs(this.targetPitch - this.pitch) < 1e-4) this.pitch = this.targetPitch
+      this.applyRotation()
+      rotated = true
+    }
+
     if (moved) {
       this.clampPosition()
       this.updateTarget()
       return true
     }
-    return false
+    return rotated
   }
 
   private applyRotation() {
@@ -273,8 +318,45 @@ export class FirstPersonCamera {
   private onWheel = (e: WheelEvent) => {
     if (!this.enabled || this.opts.isBlocked()) return
     e.preventDefault()
-    this.wheelVel = MathUtils.clamp(this.wheelVel - e.deltaY * WHEEL_STEP, -42, 42)
-    this.opts.onChange()
+    if (e.ctrlKey) {
+      // Trackpad pinch-to-zoom still dollies forward/backward along the look vector.
+      this.wheelVel = MathUtils.clamp(this.wheelVel - e.deltaY * WHEEL_STEP * 2, -42, 42)
+      this.opts.onChange()
+      return
+    }
+    const scale = e.deltaMode === 1 ? 16 : 1
+    const dx = -e.deltaX * scale
+    const dy = -e.deltaY * scale
+    const mag = Math.hypot(dx, dy)
+    if (mag < 1e-4) return
+
+    const now = performance.now()
+    const dt = now - this.lastWheelAt
+    const nx = dx / mag
+    const ny = dy / mag
+    const dot = nx * this.lastWheelDirX + ny * this.lastWheelDirY
+
+    if (dt > 100 || dot < 0.9 || mag > this.lastWheelMag + 2) {
+      this.wheelDecayCount = 0
+      this.wheelMomentum = 1
+    } else if (dt < 60 && dot > 0.98 && (mag < this.lastWheelMag || (this.wheelDecayCount > 0 && mag <= this.lastWheelMag))) {
+      this.wheelDecayCount++
+      if (this.wheelDecayCount >= 6) {
+        this.wheelMomentum *= 0.72
+        if (this.wheelMomentum < 0.04 || mag <= 1.5) this.wheelMomentum = 0
+      }
+    }
+
+    this.lastWheelAt = now
+    this.lastWheelMag = mag
+    this.lastWheelDirX = nx
+    this.lastWheelDirY = ny
+
+    if (this.wheelMomentum > 0) {
+      this.targetYaw -= dx * this.wheelMomentum * WHEEL_LOOK_SENS
+      this.targetPitch = MathUtils.clamp(this.targetPitch - dy * this.wheelMomentum * WHEEL_LOOK_SENS, MIN_PITCH, MAX_PITCH)
+      this.opts.onChange()
+    }
   }
 
   private onVisibility = () => {

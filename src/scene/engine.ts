@@ -31,7 +31,7 @@ import {
   buildHardware, DEFAULT_LAYOUT, DEVICE_FOOTPRINTS, type DeviceLayout, type DevicePose, type Hardware,
   type MovableDeviceId, type PortView,
 } from './devices'
-import { FirstPersonCamera } from './first-person'
+import { FirstPersonCamera, TOUCH_LOOK_SENS } from './first-person'
 import { PacketPulseSystem, type PulseHop } from './packet-pulse'
 import { unlockPacketAudio } from './packet-sound'
 import { buildPhysicalRack, RACK_SLOT_COUNT, type PhysicalRack } from './rack-mesh'
@@ -124,6 +124,8 @@ export class LabEngine {
   private rackPress: { slot: number | null; x: number; y: number; time: number; pointerId: number } | null = null
   private bgPress: { x: number; y: number; time: number; pointerId: number } | null = null
   private rightPress: { x: number; y: number } | null = null
+  private readonly touches = new Map<number, { x: number; y: number }>()
+  private twoFingerMid: { x: number; y: number } | null = null
   private showedMoveTip = false
   private saveTimer = 0
   private ghostHiddenDevice: string | null = null
@@ -2242,6 +2244,7 @@ export class LabEngine {
 
   private bindPointer() {
     const dom = this.renderer.domElement
+    dom.style.touchAction = 'none'
     dom.addEventListener('pointerdown', this.onDown, { capture: true })
     dom.addEventListener('pointermove', this.onMove)
     dom.addEventListener('pointerup', this.onUp)
@@ -2272,8 +2275,46 @@ export class LabEngine {
     }
   }
 
+  private touchMidpoint(): { x: number; y: number } | null {
+    if (this.touches.size < 2) return null
+    const it = this.touches.values()
+    const a = it.next().value!
+    const b = it.next().value!
+    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+  }
+
+  private cancelSingleTouchForTwoFingerLook() {
+    const dom = this.renderer.domElement
+    this.controls.cancelLook()
+    if (this.drag?.touch) this.cancelDrag()
+    if (this.devicePress) {
+      try { dom.releasePointerCapture(this.devicePress.pointerId) } catch { /* already released */ }
+      this.devicePress = null
+      this.setRackPreview(null)
+    }
+    if (this.cabinetPress) {
+      try { dom.releasePointerCapture(this.cabinetPress.pointerId) } catch { /* already released */ }
+      this.cabinetPress = null
+    }
+    this.rackPress = null
+    this.bgPress = null
+    this.controls.enabled = true
+    dom.style.cursor = 'default'
+  }
+
   private onDown = (e: PointerEvent) => {
     unlockPacketAudio()
+    if (e.pointerType === 'touch') {
+      this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      if (this.touches.size === 2) {
+        if (!this.glide && !useUi.getState().consoleOpen) {
+          this.cancelSingleTouchForTwoFingerLook()
+          this.twoFingerMid = this.touchMidpoint()
+        }
+        return
+      }
+      if (this.touches.size > 2) return
+    }
     if (e.button === 2 && e.pointerType === 'mouse') {
       if (useUi.getState().pduMode) {
         useUi.setState({ pduMode: false, pduSource: null })
@@ -2415,6 +2456,21 @@ export class LabEngine {
   }
 
   private onMove = (e: PointerEvent) => {
+    if (e.pointerType === 'touch' && this.touches.has(e.pointerId)) {
+      this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      if (this.twoFingerMid && this.touches.size >= 2) {
+        const mid = this.touchMidpoint()
+        if (mid) {
+          const dx = mid.x - this.twoFingerMid.x
+          const dy = mid.y - this.twoFingerMid.y
+          this.twoFingerMid = mid
+          if (!this.glide && !useUi.getState().consoleOpen) {
+            this.controls.lookBy(dx, dy, TOUCH_LOOK_SENS)
+          }
+        }
+        return
+      }
+    }
     const d = this.drag
     if (d) {
       if (e.pointerId !== d.pointerId) return
@@ -2550,6 +2606,13 @@ export class LabEngine {
   }
 
   private onUp = (e: PointerEvent) => {
+    if (e.pointerType === 'touch') {
+      this.touches.delete(e.pointerId)
+      if (this.twoFingerMid) {
+        if (this.touches.size < 2) this.twoFingerMid = null
+        return
+      }
+    }
     this.controls.endLook(e)
     const d = this.drag
     if (d) {

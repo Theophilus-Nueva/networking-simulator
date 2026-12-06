@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `9dd9e6cf`
+- Built from commit: `4e1b5c02`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -62,7 +62,7 @@
 7. `isPortLinkUp()` - 24 edges
 8. `activeLaptopAssociation()` - 22 edges
 9. `FirstPersonCamera` - 21 edges
-10. `showToast()` - 20 edges
+10. `isValidIPv4()` - 20 edges
 
 ## Surprising Connections (you probably didn't know these)
 - `loose()` --calls--> `CableBody`  [EXTRACTED]
@@ -71,10 +71,10 @@
   src/scene/packet-pulse.ts → src/scene/devices.ts
 - `index.html Application Entry Point` --implements--> `Network Lab Simulator`  [INFERRED]
   index.html → README.md
-- `LabEngine` --references--> `FirstPersonCamera`  [EXTRACTED]
-  src/scene/engine.ts → src/scene/first-person.ts
-- `LabEngine` --references--> `PacketPulseSystem`  [EXTRACTED]
-  src/scene/engine.ts → src/scene/packet-pulse.ts
+- `CabinetBay` --references--> `DeviceKind`  [EXTRACTED]
+  src/scene/cabinet-mesh.ts → src/network/types.ts
+- `PhysicalCabinet` --references--> `PanelView`  [EXTRACTED]
+  src/scene/cabinet-mesh.ts → src/scene/devices.ts
 
 ## Import Cycles
 - None detected.

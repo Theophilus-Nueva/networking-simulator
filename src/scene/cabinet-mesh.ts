@@ -50,7 +50,7 @@ export function buildPhysicalCabinet(scene: Scene): PhysicalCabinet {
   const oakEdge = std(0xae6c32, 0.68, 0.02)
   const steel = std(0x334155, 0.42, 0.35)
   const silver = std(0xdbe3ec, 0.28, 0.45)
-  const backMat = std(0xf1f5f9, 0.85, 0.05)
+  const backMat = std(0xb9783a, 0.72, 0.02)
   const ledStrip = new MeshStandardMaterial({
     color: 0xfffbeb, emissive: 0xfef3c7, emissiveIntensity: 0.95, roughness: 0.3,
   })

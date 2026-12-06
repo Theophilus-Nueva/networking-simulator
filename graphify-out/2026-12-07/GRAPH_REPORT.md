@@ -1,24 +1,24 @@
-# Graph Report - theo-network-simulator  (2026-12-06)
+# Graph Report - theo-network-simulator  (2026-12-07)
 
 ## Corpus Check
-- 64 files · ~83,993 words
+- 64 files · ~84,113 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 3 file(s) not represented in the graph (top: (none) 2, .css 1)
 
 ## Summary
-- 821 nodes · 2393 edges · 32 communities (27 shown, 5 thin omitted)
+- 821 nodes · 2393 edges · 37 communities (27 shown, 10 thin omitted)
 - Extraction: 97% EXTRACTED · 3% INFERRED · 0% AMBIGUOUS · INFERRED: 68 edges (avg confidence: 0.86)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `9dd9e6cf`
+- Built from commit: `4e1b5c02`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
 ## Community Hubs (Navigation)
 - network/lab.ts
 - Legacy Monolithic Reference Prototype
-- 3D Lab Engine & Interaction
+- LabEngine
 - package.json
 - troika-three-text.d.ts
 - wireless.ts
@@ -48,6 +48,9 @@
 - workshop.ts
 - vite.config.ts
 - scripts
+- .reset
+- .onUp
+- .setRackPreview
 
 ## God Nodes (most connected - your core abstractions)
 1. `LabEngine` - 112 edges
@@ -59,7 +62,7 @@
 7. `isPortLinkUp()` - 24 edges
 8. `activeLaptopAssociation()` - 22 edges
 9. `FirstPersonCamera` - 21 edges
-10. `showToast()` - 20 edges
+10. `isValidIPv4()` - 20 edges
 
 ## Surprising Connections (you probably didn't know these)
 - `loose()` --calls--> `CableBody`  [EXTRACTED]
@@ -68,10 +71,10 @@
   src/scene/packet-pulse.ts → src/scene/devices.ts
 - `index.html Application Entry Point` --implements--> `Network Lab Simulator`  [INFERRED]
   index.html → README.md
-- `LabEngine` --references--> `FirstPersonCamera`  [EXTRACTED]
-  src/scene/engine.ts → src/scene/first-person.ts
-- `LabEngine` --references--> `PacketPulseSystem`  [EXTRACTED]
-  src/scene/engine.ts → src/scene/packet-pulse.ts
+- `CabinetBay` --references--> `DeviceKind`  [EXTRACTED]
+  src/scene/cabinet-mesh.ts → src/network/types.ts
+- `PhysicalCabinet` --references--> `PanelView`  [EXTRACTED]
+  src/scene/cabinet-mesh.ts → src/scene/devices.ts
 
 ## Import Cycles
 - None detected.
@@ -82,7 +85,7 @@
 - **Deterministic 120Hz Verlet Cable Physics & Collision Pipeline** — reference_original_animate, reference_original_stepphysics, reference_original_verletcable, reference_original_resolvecablecollisions, reference_original_adddeviceobb [EXTRACTED 1.00]
 - **3D Monitor Camera Glide & In-Bezel Terminal Projection Flow** — reference_original_openconsolemodal, reference_original_getmonitorfocuspose, reference_original_startcameratransition, reference_original_updatecameratransition, reference_original_updateconsolemodalprojection, reference_original_rendermonitorscreen [INFERRED 0.95]
 
-## Communities (32 total, 5 thin omitted)
+## Communities (37 total, 10 thin omitted)
 
 ### Community 0 - "network/lab.ts"
 Cohesion: 0.09
@@ -91,10 +94,6 @@ Nodes (41): addLabDevice(), common(), createApConfig(), createConsoleState(), cr
 ### Community 1 - "Legacy Monolithic Reference Prototype"
 Cohesion: 0.08
 Nodes (55): activeDrag, addDeviceOBB, animate, applyPipeFilter, autoWireLab, buildPCStation, buildRouter, buildRunningConfig (+47 more)
-
-### Community 2 - "3D Lab Engine & Interaction"
-Cohesion: 0.05
-Nodes (10): removeHostSessions(), resetExtraHostSessions(), CableView, PortView, LabEngine, clearSavedLab(), saveLab(), FocusDevice (+2 more)
 
 ### Community 3 - "package.json"
 Cohesion: 0.14
@@ -192,15 +191,19 @@ Nodes (9): @tailwindcss/vite@^4.3.5, vite@^8.4.0, @vitejs/plugin-react@^6.3.0, v
 Cohesion: 0.29
 Nodes (7): scripts, build, dev, lint, preview, test, test:e2e
 
+### Community 32 - ".reset"
+Cohesion: 0.16
+Nodes (5): removeHostSessions(), resetExtraHostSessions(), CableView, PortView, clearSavedLab()
+
 ## Knowledge Gaps
 - **11 isolated node(s):** `applyPipeFilter`, `createOakWoodTexture`, `createPortLabelSprite`, `findNearestSnapPortByPOV`, `vlanAllowedOnSwitchPort` (+6 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 191 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **5 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 192 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **10 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `LabEngine` connect `3D Lab Engine & Interaction` to `wireless.ts`, `StaticBatch`, `packet-pulse.ts`, `FirstPersonCamera`, `cmd.ts`, `devices.ts`, `cabinet-mesh.ts`, `engine.ts`, `cabinet-mesh.ts`, `.spawn`?**
+- **Why does `LabEngine` connect `LabEngine` to `.reset`, `.onUp`, `.setRackPreview`, `.onMove`, `.invalidate`, `wireless.ts`, `StaticBatch`, `packet-pulse.ts`, `FirstPersonCamera`, `cmd.ts`, `devices.ts`, `cabinet-mesh.ts`, `engine.ts`, `cabinet-mesh.ts`, `.spawn`?**
   _High betweenness centrality (0.136) - this node is a cross-community bridge._
 - **What connects `applyPipeFilter`, `createOakWoodTexture`, `createPortLabelSprite` to the rest of the system?**
   _11 weakly-connected nodes found - possible documentation gaps or missing edges._
@@ -210,7 +213,7 @@ _Questions this graph is uniquely positioned to answer:_
   _High betweenness centrality (0.076) - this node is a cross-community bridge._
 - **Should `Legacy Monolithic Reference Prototype` be split into smaller, more focused modules?**
   _Cohesion score 0.07609427609427609 - nodes in this community are weakly interconnected._
-- **Why does `CliSession` connect `CliSession` to `network/lab.ts`, `3D Lab Engine & Interaction`, `wireless.ts`, `StaticBatch`, `cmd.ts`, `engine.ts`?**
+- **Why does `CliSession` connect `CliSession` to `network/lab.ts`, `.reset`, `wireless.ts`, `StaticBatch`, `cmd.ts`, `engine.ts`?**
   _High betweenness centrality (0.044) - this node is a cross-community bridge._
-- **Should `3D Lab Engine & Interaction` be split into smaller, more focused modules?**
-  _Cohesion score 0.05325260052786834 - nodes in this community are weakly interconnected._
+- **Should `package.json` be split into smaller, more focused modules?**
+  _Cohesion score 0.1368421052631579 - nodes in this community are weakly interconnected._

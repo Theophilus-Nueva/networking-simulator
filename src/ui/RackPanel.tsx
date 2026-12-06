@@ -1,10 +1,11 @@
 import { getEngine, session } from '../lab'
 import { MAX_DEVICES, MAX_PER_KIND } from '../network/lab'
+import { MAX_CABLES } from '../physics/constants'
 import { RACK_SLOT_COUNT } from '../scene/rack-mesh'
 import { useUi } from '../store/ui'
 
 export function RackPanel() {
-  const { rackOpen, consoleOpen, status, selectedRackSlot } = useUi()
+  const { rackOpen, consoleOpen, status, selectedRackSlot, color, cableCount } = useUi()
   useUi((s) => s.devicesRev)
 
   if (!rackOpen || consoleOpen || status !== 'ready') return null
@@ -21,7 +22,9 @@ export function RackPanel() {
   const canSpawnRtr = !rackFull && allDevices.length < MAX_DEVICES && rtrCount < MAX_PER_KIND.router
 
   const benchMountable = allDevices.filter(
-    (d) => (d.kind === 'switch' || d.kind === 'router') && !(d.id in Object.fromEntries(Object.values(slotMap).map((id) => [id, true]))),
+    (d): d is typeof d & { kind: 'switch' | 'router' } =>
+      (d.kind === 'switch' || d.kind === 'router')
+      && !(d.id in Object.fromEntries(Object.values(slotMap).map((id) => [id, true]))),
   )
 
   return (
@@ -112,7 +115,12 @@ export function RackPanel() {
               <button
                 key={d.id}
                 type="button"
-                onClick={() => engine?.mountInRack(d.id, selectedRackSlot)}
+                onPointerEnter={() => engine?.previewRackMount(d.kind, d.id)}
+                onPointerLeave={() => engine?.previewRackMount(null)}
+                onClick={() => {
+                  engine?.previewRackMount(null)
+                  engine?.mountInRack(d.id, selectedRackSlot)
+                }}
                 className="px-2 py-1 rounded-lg bg-white border border-slate-200 hover:border-sky-400 hover:text-sky-700 text-[11px] font-medium text-slate-800 shadow-2xs transition cursor-pointer"
               >
                 Mount {d.label}
@@ -130,6 +138,8 @@ export function RackPanel() {
           <button
             type="button"
             disabled={!canSpawnSw}
+            onPointerEnter={() => engine?.previewRackMount('switch')}
+            onPointerLeave={() => engine?.previewRackMount(null)}
             onClick={() => engine?.spawnInRack('switch', selectedRackSlot)}
             className="flex-1 py-1.5 px-2 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:bg-slate-200 disabled:text-slate-400 text-white text-[11px] font-medium transition cursor-pointer disabled:cursor-not-allowed"
           >
@@ -138,12 +148,22 @@ export function RackPanel() {
           <button
             type="button"
             disabled={!canSpawnRtr}
+            onPointerEnter={() => engine?.previewRackMount('router')}
+            onPointerLeave={() => engine?.previewRackMount(null)}
             onClick={() => engine?.spawnInRack('router', selectedRackSlot)}
             className="flex-1 py-1.5 px-2 rounded-lg bg-sky-600 hover:bg-sky-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-[11px] font-medium transition cursor-pointer disabled:cursor-not-allowed"
           >
             + Router
           </button>
         </div>
+        <button
+          type="button"
+          disabled={cableCount >= MAX_CABLES}
+          onClick={() => engine?.addCable(color, 'short')}
+          className="w-full py-1.5 px-2 rounded-lg bg-white border border-slate-200 hover:border-sky-400 hover:text-sky-700 disabled:opacity-50 text-slate-800 text-[11px] font-medium transition cursor-pointer disabled:cursor-not-allowed"
+        >
+          + Short Patch Cable
+        </button>
       </div>
     </section>
   )

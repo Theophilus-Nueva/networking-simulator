@@ -4,7 +4,7 @@ import {
 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { CableBody } from '../physics/cable'
-import { CABLE_RADIUS, NODES, PLUG_RADIUS } from '../physics/constants'
+import { CABLE_RADIUS, type CableLengthKey, NODES, PLUG_RADIUS } from '../physics/constants'
 import { std, tint } from './batch'
 import type { PortView } from './devices'
 
@@ -64,7 +64,7 @@ const rj45Parts = once(() => ({
   consoleHeadMat: new MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.18, metalness: 0.08, transparent: true, opacity: 0.62 }),
 }))
 
-function buildPlug(color: CableColor, end: 0 | 1): Group {
+export function buildPlug(color: CableColor, end: 0 | 1): Group {
   const spec = CABLE_COLORS[color]
   const con = color === 'console'
   const g = new Group()
@@ -156,7 +156,12 @@ export class CableView {
   private readonly positions = new Float32Array(NODES * RING * 3)
   private readonly normals = new Float32Array(NODES * RING * 3)
 
-  constructor(readonly color: CableColor, readonly body: CableBody, private scene: Scene) {
+  constructor(
+    readonly color: CableColor,
+    readonly body: CableBody,
+    private scene: Scene,
+    readonly lengthKey: CableLengthKey = 'default',
+  ) {
     const geo = new BufferGeometry()
     geo.setAttribute('position', new BufferAttribute(this.positions, 3).setUsage(35048))
     geo.setAttribute('normal', new BufferAttribute(this.normals, 3).setUsage(35048))

@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import type { CableLengthKey } from '../physics/constants'
 import type { CableColor } from '../scene/cable-view'
 
 export interface Rect { left: number; top: number; width: number; height: number; fontSize: number }
@@ -18,6 +19,7 @@ export interface ContextMenuState {
 interface UiState {
   status: 'loading' | 'ready' | 'unsupported'
   color: Exclude<CableColor, 'console'>
+  cableLength: CableLengthKey
   cableCount: number
   toast: { id: number; text: string } | null
   /** Active floating device context menu on the workbench. */
@@ -53,6 +55,7 @@ interface UiState {
 export const useUi = create<UiState>(() => ({
   status: 'loading',
   color: 'gray',
+  cableLength: 'default',
   cableCount: 2,
   toast: null,
   contextMenu: null,

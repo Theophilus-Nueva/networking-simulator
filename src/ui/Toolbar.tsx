@@ -1,5 +1,5 @@
 import { getEngine } from '../lab'
-import { MAX_CABLES } from '../physics/constants'
+import { CABLE_LENGTHS, MAX_CABLES } from '../physics/constants'
 import { useUi } from '../store/ui'
 
 const SWATCHES = [
@@ -14,7 +14,7 @@ const solid = `${button} px-3 text-white`
 const outline = `${button} px-2.5 bg-white border border-slate-200`
 
 export function Toolbar() {
-  const { color, cableCount, consoleOpen, status, wifiConnected, cabinetOpen, rackOpen } = useUi()
+  const { color, cableLength, cableCount, consoleOpen, status, wifiConnected, cabinetOpen, rackOpen } = useUi()
   return (
     <div
       inert={consoleOpen || status !== 'ready'}
@@ -35,14 +35,34 @@ export function Toolbar() {
           ))}
         </div>
 
+        <div role="group" aria-label="Cable length" className="flex items-center gap-0.5 pr-1 border-r border-slate-200/80">
+          {(['short', 'default', 'long'] as const).map((k) => (
+            <button
+              key={k}
+              type="button"
+              title={CABLE_LENGTHS[k].title}
+              aria-label={`${CABLE_LENGTHS[k].label} cable`}
+              aria-pressed={cableLength === k}
+              onClick={() => useUi.setState({ cableLength: k })}
+              className={`px-2 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                cableLength === k
+                  ? 'bg-slate-900 text-white shadow-xs'
+                  : 'text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              {CABLE_LENGTHS[k].shortLabel}
+            </button>
+          ))}
+        </div>
+
         <div className="flex items-center gap-1.5">
-          <button type="button" onClick={() => getEngine()?.addCable(color)} className={`${solid} bg-slate-900 hover:bg-slate-800`}>
+          <button type="button" onClick={() => getEngine()?.addCable(color, cableLength)} className={`${solid} bg-slate-900 hover:bg-slate-800`}>
             + Add Cable
           </button>
           <button
             type="button"
             title="Spawn a sky-blue RJ45-to-USB Console Cable"
-            onClick={() => getEngine()?.addCable('console')}
+            onClick={() => getEngine()?.addCable('console', cableLength)}
             className={`${solid} bg-sky-500 hover:bg-sky-600`}
           >
             + Console Cable

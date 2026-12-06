@@ -8,7 +8,8 @@ import type { DeviceInstance, DeviceKind, LabPort } from '../network/types'
 import type { Collider } from '../physics/cable'
 import { DESK_DEPTH, DESK_WIDTH, PLUG_RADIUS } from '../physics/constants'
 import { StaticBatch, std } from './batch'
-import { createLabelAtlas, createOakWoodTexture, createVentGridTexture } from './textures'
+import { createOakWoodTexture, createVentGridTexture } from './textures'
+import { createVectorText } from './vector-text'
 
 export type MovableDeviceId = string
 
@@ -107,6 +108,7 @@ export interface Hardware {
   syncWifiLinks: (associations: { laptopId: string; apId: string }[]) => void
   setDevicePose: (dev: MovableDeviceId, pose: DevicePose) => void
   getDevicePose: (dev: MovableDeviceId) => DevicePose
+  setDeviceVisible: (id: string, visible: boolean) => void
   redrawLabels: () => void
 }
 
@@ -213,8 +215,6 @@ function assembleDevice(opts: {
   const portBindings: PortBinding[] = []
   const devColliders: Collider[] = []
   const colliderBindings: ColliderBinding[] = []
-  const labels: { text: string; blue: boolean }[] = []
-  const labelSpots: { geo: PlaneGeometry; matrix: Matrix4 }[] = []
   const disposables: { dispose(): void }[] = []
   const ownedGeos: BufferGeometry[] = []
 
@@ -248,13 +248,12 @@ function assembleDevice(opts: {
     hitTargets.push(hit)
   }
 
-  const addNameplate = (x: number, y: number, z: number, rotX = 0, w = 0.72, h = 0.22, blue = false) => {
-    labels.push({ text: label, blue })
-    const geo = new PlaneGeometry(w, h)
-    ownedGeos.push(geo)
+  const addNameplate = (x: number, y: number, z: number, rotX = 0, _w = 0.72, h = 0.22, blue = false) => {
     const m = new Matrix4().makeTranslation(x, y, z)
     if (rotX) m.multiply(new Matrix4().makeRotationX(rotX))
-    labelSpots.push({ geo, matrix: m })
+    const t = createVectorText({ text: label, fontSize: h * 0.56, blue, matrix: m })
+    root.add(t)
+    disposables.push(t)
   }
 
   const findLabPort = (suffix: string) => devicePorts.find((p) => p.portName === suffix)!
@@ -293,15 +292,19 @@ function assembleDevice(opts: {
     g.updateWorldMatrix(true, true)
     const quat = g.getWorldQuaternion(new Quaternion())
 
-    labels.push({ text: lp.portName, blue: con || usb })
-    const labelGeo = new PlaneGeometry(portOpts?.side ? 0.24 : 0.32, portOpts?.side ? 0.085 : 0.11)
-    ownedGeos.push(labelGeo)
     const labelLocal = new Matrix4().makeTranslation(
       portOpts?.side ? 0.32 * sideDir : 0,
       portOpts?.side ? 0 : usb ? -0.145 : -0.175,
       portOpts?.side ? 0.008 : 0.046,
     )
-    labelSpots.push({ geo: labelGeo, matrix: g.matrixWorld.clone().multiply(labelLocal) })
+    const portLabel = createVectorText({
+      text: lp.portName,
+      fontSize: portOpts?.side ? 0.048 : 0.060,
+      blue: con || usb,
+      matrix: g.matrixWorld.clone().multiply(labelLocal),
+    })
+    root.add(portLabel)
+    disposables.push(portLabel)
 
     if (!interactive) {
       if (portOpts?.side) part(g, sideLedGeo, offLedMat, [0.165 * sideDir, 0, 0.004])
@@ -645,15 +648,6 @@ function assembleDevice(opts: {
 
   batch.addTree(bodyGroup)
 
-  const atlas = createLabelAtlas(labels)
-  const labelMat = new MeshBasicMaterial({ map: atlas.tex, transparent: true, depthWrite: false })
-  disposables.push(atlas.tex, labelMat)
-  labelSpots.forEach(({ geo, matrix }, i) => {
-    const uv = geo.attributes.uv
-    for (let k = 0; k < uv.count; k++) uv.setY(k, 1 - (i + 1 - uv.getY(k)) / labels.length)
-    batch.add(geo, labelMat, matrix)
-  })
-
   const builtBatch = batch.build()
   root.add(builtBatch)
 
@@ -668,7 +662,7 @@ function assembleDevice(opts: {
     screenMesh,
     statusLed,
     wifiTopLocal,
-    redrawLabel: atlas.draw,
+    redrawLabel: () => {},
     dispose: () => {
       builtBatch.traverse((o) => {
         if (o instanceof Mesh) o.geometry.dispose()
@@ -940,6 +934,10 @@ export function buildHardware(
     syncWifiLinks,
     setDevicePose,
     getDevicePose: (dev) => ({ ...(records.get(dev)?.pose ?? { x: 0, z: 0, rotY: 0 }) }),
+    setDeviceVisible: (id, visible) => {
+      const rec = records.get(id)
+      if (rec) rec.root.visible = visible
+    },
     redrawLabels: () => {
       for (const r of records.values()) r.redrawLabel()
     },

@@ -1,12 +1,12 @@
 import {
-  BoxGeometry, type BufferGeometry, Group, type Material, Matrix4, Mesh, MeshBasicMaterial,
-  MeshStandardMaterial, type Object3D, PlaneGeometry, Quaternion, type Scene, Vector3,
+  BoxGeometry, type BufferGeometry, Group, type Material, Mesh, MeshBasicMaterial,
+  MeshStandardMaterial, type Object3D, Quaternion, type Scene, Vector3,
 } from 'three'
 import { MAX_DEVICES, MAX_PER_KIND } from '../network/lab'
 import type { DeviceKind } from '../network/types'
 import { StaticBatch, std } from './batch'
 import { buildDeviceDisplayModel, type PanelView } from './devices'
-import { createLabelAtlas } from './textures'
+import { createVectorText } from './vector-text'
 import { WORKSHOP_FLOOR_Y } from './workshop'
 
 export interface CabinetBay {
@@ -129,25 +129,11 @@ export function buildPhysicalCabinet(scene: Scene): PhysicalCabinet {
 
   // Labels: header plaque + 6 bay lip plaques on bright slate backing plates
   part(frameGroup, new BoxGeometry(4.4, 0.52, 0.03), std(0xe2e8f0, 0.45, 0.1), [0, 11.78, 2.495])
-  const labels: { text: string; blue: boolean }[] = [{ text: 'CABINET', blue: false }]
-  const labelSpots: { geo: PlaneGeometry; matrix: Matrix4 }[] = [
-    { geo: new PlaneGeometry(4.0, 0.64), matrix: new Matrix4().makeTranslation(0, 11.78, 2.52) },
-  ]
+  root.add(createVectorText({ text: 'CABINET', fontSize: 0.30, position: [0, 11.78, 2.52] }))
   for (const spec of SHELF_SPECS) {
     part(frameGroup, new BoxGeometry(2.8, 0.24, 0.03), std(0xe2e8f0, 0.45, 0.1), [spec.x, spec.y - 0.10, 2.455])
-    labels.push({ text: spec.label, blue: !!spec.blue })
-    labelSpots.push({
-      geo: new PlaneGeometry(2.65, 0.40),
-      matrix: new Matrix4().makeTranslation(spec.x, spec.y - 0.10, 2.48),
-    })
+    root.add(createVectorText({ text: spec.label, fontSize: 0.155, blue: !!spec.blue, position: [spec.x, spec.y - 0.10, 2.48] }))
   }
-  const atlas = createLabelAtlas(labels)
-  const labelMat = new MeshBasicMaterial({ map: atlas.tex, transparent: true, depthWrite: false })
-  labelSpots.forEach(({ geo, matrix }, i) => {
-    const uv = geo.attributes.uv
-    for (let k = 0; k < uv.count; k++) uv.setY(k, 1 - (i + 1 - uv.getY(k)) / labels.length)
-    frameBatch.add(geo, labelMat, matrix)
-  })
 
   frameBatch.addTree(frameGroup)
   root.add(frameBatch.build())
@@ -244,7 +230,6 @@ export function buildPhysicalCabinet(scene: Scene): PhysicalCabinet {
     setHoverBay,
     updateStock,
     redrawLabels: () => {
-      atlas.draw()
       for (const fn of deviceLabelRedraws) fn()
     },
   }

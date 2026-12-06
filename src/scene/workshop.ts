@@ -1,12 +1,15 @@
 import {
-  BoxGeometry, type BufferGeometry, CylinderGeometry, Group, type Material, Mesh, MeshBasicMaterial,
-  MeshStandardMaterial, type Object3D, PlaneGeometry, type Scene, TorusGeometry,
+  BoxGeometry, type BufferGeometry, CatmullRomCurve3, CylinderGeometry, Group, type Material, Mesh, MeshBasicMaterial,
+  MeshStandardMaterial, type Object3D, PlaneGeometry, type Scene, TubeGeometry, Vector3,
 } from 'three'
-import { DESK_DEPTH, DESK_WIDTH } from '../physics/constants'
+import { CABLE_RADIUS, DESK_DEPTH, DESK_WIDTH } from '../physics/constants'
 import { StaticBatch, std } from './batch'
+import { buildPlug, CABLE_COLORS, type CableColor } from './cable-view'
 import {
-  createVentGridTexture, createWhiteboardTexture, createWindowViewTexture, createWorkshopFloorTexture,
+  createVentGridTexture, createWhiteboardTexture, createWorkshopFloorTexture,
+  WHITEBOARD_NODES,
 } from './textures'
+import { createVectorText } from './vector-text'
 
 export const WORKSHOP_FLOOR_Y = -7.8
 
@@ -136,40 +139,7 @@ export function buildWorkshop(scene: Scene) {
   part(root, box(0.22, 0.16, 0.04), pwrGlow, [-6.1, -0.68, -legInsetZ + 0.07])
 
   // ---- Back Wall (z = -19.8) Props ----
-  // 1) Industrial Daylight Windows with outdoor scenic views & oak sills
-  const addWindow = (
-    cx: number,
-    cy: number,
-    cz: number,
-    w: number,
-    h: number,
-    rotY = 0,
-    variant: 'back' | 'side' = 'back',
-  ) => {
-    const wg = new Group()
-    wg.position.set(cx, cy, cz)
-    wg.rotation.y = rotY
-    root.add(wg)
-    part(wg, box(w + 0.36, h + 0.36, 0.26), steelDark, [0, 0, 0])
-    for (const mx of [-w / 6, w / 6]) part(wg, box(0.18, h, 0.22), steelDark, [mx, 0, 0.16])
-    part(wg, box(w, 0.18, 0.22), steelDark, [0, 0, 0.16])
-    part(wg, box(w + 0.8, 0.26, 0.85), oakTrim, [0, -h / 2 - 0.22, 0.34], 'cr')
-
-    const viewGroup = new Group()
-    viewGroup.position.set(cx, cy, cz)
-    viewGroup.rotation.y = rotY
-    const viewMesh = new Mesh(
-      new PlaneGeometry(w - 0.08, h - 0.08),
-      new MeshBasicMaterial({ map: createWindowViewTexture(variant) }),
-    )
-    viewMesh.position.z = 0.145
-    viewGroup.add(viewMesh)
-    scene.add(viewGroup)
-  }
-  addWindow(-23.5, 11.2, -19.72, 16.0, 13.0, 0, 'back')
-  addWindow(-35.72, 11.2, 10.0, 15.0, 13.0, Math.PI / 2, 'side')
-
-  // 2) Industrial Pegboard Cable & Tool Wall (center-back: x = -1, y = 8.0)
+  // 1) Industrial Pegboard Cable & Tool Wall (center-back: x = -1, y = 8.0)
   const pegW = 21.0
   const pegH = 10.4
   part(root, box(pegW + 0.4, pegH + 0.4, 0.22), steelDark, [-1.0, 8.0, -19.72], 'r')
@@ -188,13 +158,65 @@ export function buildWorkshop(scene: Scene) {
   pegOverlay.position.set(-1.0, 8.0, -19.56)
   scene.add(pegOverlay)
 
-  // Hanging coiled spare patch cords + small pegboard shelf
-  const hookColors = [0x1e293b, 0x2563eb, 0xeab308, 0xe11d48, 0x56a8ec]
-  hookColors.forEach((hex, idx) => {
+  // Hanging coiled spare patch cords at exact 1:1 workbench cable & plug scale
+  const pegPlugs = new Group()
+  scene.add(pegPlugs)
+  const pegColors: CableColor[] = ['gray', 'blue', 'yellow', 'red', 'console']
+  const pegY = 11.45
+  const archTopY = pegY + 0.36
+  const r = 0.46
+  const z0 = -19.42
+  const z1 = -19.315
+  const z2 = -19.21
+  pegColors.forEach((color, idx) => {
+    const isCon = color === 'console'
     const hx = -8.6 + idx * 3.8
-    part(root, new CylinderGeometry(0.08, 0.08, 0.55, 8), aluminum, [hx, 9.6, -19.32]).rotation.x = Math.PI / 2
-    const coil = part(root, new TorusGeometry(0.95, 0.075, 10, 26), std(hex, 0.52, 0.05), [hx, 8.5, -19.22], 'c')
-    coil.scale.set(0.86, 1.18, 1)
+    // Compact aluminum peg positioned so the inner underside of the 1:1 cable arches rests directly on it
+    part(root, new CylinderGeometry(0.11, 0.11, 0.05, 12), steelDark, [hx, pegY + 0.255, -19.53]).rotation.x = Math.PI / 2
+    part(root, new CylinderGeometry(0.065, 0.065, 0.48, 10), aluminum, [hx, pegY + 0.255, -19.32], 'c').rotation.x = Math.PI / 2
+    part(root, new CylinderGeometry(0.085, 0.085, 0.04, 10), aluminum, [hx, pegY + 0.275, -19.08]).rotation.x = Math.PI / 2
+
+    const leftTailY = pegY - 4.35
+    const rightTailY = pegY - 5.15
+    const addArch = (pts: Vector3[], topY: number, z: number) => {
+      pts.push(
+        new Vector3(hx - r, topY - 0.46, z),
+        new Vector3(hx - r * 0.72, topY - 0.10, z),
+        new Vector3(hx, topY, z),
+        new Vector3(hx + r * 0.72, topY - 0.10, z),
+        new Vector3(hx + r, topY - 0.46, z),
+      )
+    }
+    const addBottomCoil = (pts: Vector3[], botY: number, za: number, zb: number) => {
+      const zm = (za + zb) / 2
+      pts.push(
+        new Vector3(hx + r, botY + 0.50, za),
+        new Vector3(hx + r * 0.72, botY + 0.12, za * 0.65 + zb * 0.35),
+        new Vector3(hx, botY, zm),
+        new Vector3(hx - r * 0.72, botY + 0.12, za * 0.35 + zb * 0.65),
+        new Vector3(hx - r, botY + 0.50, zb),
+      )
+    }
+    const pts: Vector3[] = [new Vector3(hx - r, leftTailY, z0), new Vector3(hx - r, pegY - 1.5, z0)]
+    addArch(pts, archTopY, z0)
+    addBottomCoil(pts, pegY - 3.35, z0, z1)
+    addArch(pts, archTopY + 0.015, z1)
+    addBottomCoil(pts, pegY - 3.70, z1, z2)
+    addArch(pts, archTopY + 0.008, z2)
+    pts.push(new Vector3(hx + r, pegY - 1.6, z2), new Vector3(hx + r, rightTailY, z2))
+
+    const curve = new CatmullRomCurve3(pts, false, 'centripetal', 0.5)
+    const cableMat = std(CABLE_COLORS[color].hex, isCon ? 0.44 : 0.54, 0.05)
+    part(root, new TubeGeometry(curve, 128, isCon ? 0.036 : CABLE_RADIUS, 8, false), cableMat, [0, 0, 0], 'c')
+
+    const attachTip = (end: 0 | 1, x: number, tailY: number, z: number) => {
+      const plug = buildPlug(color, end)
+      plug.rotation.x = Math.PI / 2
+      plug.position.set(x, tailY - (isCon && end === 1 ? 0.04 : 0.11), z)
+      pegPlugs.add(plug)
+    }
+    attachTip(0, hx - r, leftTailY, z0)
+    attachTip(1, hx + r, rightTailY, z2)
   })
   // Floating oak parts shelf above pegboard with boxed spares
   part(root, box(18.0, 0.30, 2.5), oakTrim, [-1.0, 14.3, -18.58], 'cr')
@@ -210,6 +232,40 @@ export function buildWorkshop(scene: Scene) {
   const wbMesh = new Mesh(new PlaneGeometry(11.9, 7.1), new MeshStandardMaterial({ map: wbTex, roughness: 0.35 }))
   wbMesh.position.set(18.5, 8.2, -19.60)
   scene.add(wbMesh)
+
+  const wbX = (px: number) => 18.5 - 11.9 / 2 + (px / 512) * 11.9
+  const wbY = (py: number) => 8.2 + 7.1 / 2 - (py / 256) * 7.1
+  const wbTextZ = -19.585
+  scene.add(createVectorText({
+    text: 'LAB TOPOLOGY · 192.168.1.0/24',
+    fontSize: 0.38,
+    color: 0x1e293b,
+    anchorX: 'left',
+    position: [wbX(24), wbY(26), wbTextZ],
+  }))
+  for (const n of WHITEBOARD_NODES) {
+    scene.add(createVectorText({
+      text: n.label,
+      fontSize: 0.28,
+      color: 0x0f172a,
+      anchorX: 'left',
+      position: [wbX(n.x + 10), wbY(n.y + 16), wbTextZ],
+    }))
+    scene.add(createVectorText({
+      text: n.sub,
+      fontSize: 0.21,
+      color: 0x475569,
+      anchorX: 'left',
+      position: [wbX(n.x + 10), wbY(n.y + 34), wbTextZ],
+    }))
+  }
+  scene.add(createVectorText({
+    text: 'Console: PC-USB -> Switch/Router CON (9600 8N1)',
+    fontSize: 0.23,
+    color: 0x64748b,
+    anchorX: 'left',
+    position: [wbX(24), wbY(230), wbTextZ],
+  }))
 
   // ---- Front Wall (z = +43.8, visible when viewing rear of workbench) ----
   // Workshop steel double-height entry door & frosted vision glass

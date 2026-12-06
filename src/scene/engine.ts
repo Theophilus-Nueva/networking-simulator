@@ -15,7 +15,8 @@ import type { DeviceKind } from '../network/types'
 import { activeLaptopAssociation, rssiToPercent, scanWifiNetworks } from '../network/wireless'
 import { CableBody, type Vec3 } from '../physics/cable'
 import {
-  CABLE_LENGTH, DESK_DEPTH, DESK_WIDTH, FIXED_DT, MAX_CABLES, MAX_STEPS_PER_FRAME, NODES, PLUG_RADIUS,
+  CABLE_LENGTHS, type CableLengthKey, DESK_DEPTH, DESK_WIDTH, FIXED_DT, MAX_CABLES, MAX_STEPS_PER_FRAME, NODES,
+  PLUG_RADIUS,
 } from '../physics/constants'
 import { CableWorld } from '../physics/world'
 import { clearSavedLab, loadLab, saveLab, type SavedCable, type SavedExtraDevice } from '../store/save'
@@ -28,6 +29,7 @@ import {
 } from './devices'
 import { FirstPersonCamera } from './first-person'
 import { buildPhysicalRack, RACK_SLOT_COUNT, type PhysicalRack } from './rack-mesh'
+import { setVectorTextInvalidator } from './vector-text'
 import { buildWorkshop } from './workshop'
 
 const SNAP_MOUSE = 46 // px from cursor to port
@@ -36,7 +38,6 @@ const GRAB_RADIUS = 0.3
 const WIRE_GRAB_RADIUS = 0.22
 const GLIDE_SECONDS = 0.55
 const TAB_BAR = 30 // px on the monitor canvas
-const MAX_REACH = CABLE_LENGTH * 0.99
 
 const LEDS: Record<LedState, [color: number, emissive: number, intensity: number]> = {
   down: [0xef4444, 0xdc2626, 1.6],
@@ -59,6 +60,7 @@ interface DevicePress {
   dragging: boolean
   offsetX: number
   offsetZ: number
+  stickyRackSlot: number | null
 }
 interface Glide { t: number; fromPos: Vector3; toPos: Vector3; fromTarget: Vector3; toTarget: Vector3; done: () => void }
 interface ScreenSurface {
@@ -99,6 +101,7 @@ export class LabEngine {
   private rightPress: { x: number; y: number } | null = null
   private showedMoveTip = false
   private saveTimer = 0
+  private ghostHiddenDevice: string | null = null
 
   // Adaptive resolution: drops only while things move on a slow GPU.
   private scale = 1
@@ -167,6 +170,7 @@ export class LabEngine {
     fill.position.set(-10, 8, -4)
     scene.add(hemi, key, fill)
 
+    setVectorTextInvalidator(this.invalidate)
     this.hw = buildHardware(
       scene,
       Object.values(session.lab.devices),
@@ -266,7 +270,7 @@ export class LabEngine {
 
   // ------------------------------------------------------------------ actions
 
-  addCable(color: CableColor) {
+  addCable(color: CableColor, lengthKey: CableLengthKey = useUi.getState().cableLength) {
     if (this.cables.length >= MAX_CABLES) {
       showToast(`Maximum ${MAX_CABLES} cables on workbench`)
       return
@@ -274,17 +278,26 @@ export class LabEngine {
     const o = (this.cables.length % 4) * 0.52 - 0.78
     const y = PLUG_RADIUS + 0.05
     if (useUi.getState().rackOpen) {
-      if (color === 'console') {
-        this.spawn(color, { x: -20.4 + o * 0.25, y, z: -0.3 + o * 0.25 }, { x: -18.2 + o * 0.25, y, z: -1.1 + o * 0.25 })
+      if (lengthKey === 'long') {
+        this.spawn(color, { x: -20.6 + o * 0.25, y, z: -0.5 + o * 0.25 }, { x: -11.5 + o * 0.3, y, z: 2.8 + o * 0.3 }, lengthKey)
+      } else if (lengthKey === 'short') {
+        this.spawn(color, { x: -20.6 + o * 0.25, y, z: -0.4 + o * 0.25 }, { x: -18.2 + o * 0.25, y, z: -1.1 + o * 0.25 }, lengthKey)
+      } else if (color === 'console') {
+        this.spawn(color, { x: -20.4 + o * 0.25, y, z: -0.3 + o * 0.25 }, { x: -18.2 + o * 0.25, y, z: -1.1 + o * 0.25 }, lengthKey)
       } else {
-        this.spawn(color, { x: -20.6 + o * 0.25, y, z: -0.5 + o * 0.25 }, { x: -18.4 + o * 0.25, y, z: -1.3 + o * 0.25 })
+        this.spawn(color, { x: -20.6 + o * 0.25, y, z: -0.5 + o * 0.25 }, { x: -18.4 + o * 0.25, y, z: -1.3 + o * 0.25 }, lengthKey)
       }
+    } else if (lengthKey === 'short') {
+      this.spawn(color, { x: -2.4 + o * 0.4, y, z: 3.9 + o * 0.35 }, { x: 2.4 + o * 0.4, y, z: 4.0 + o * 0.35 }, lengthKey)
+    } else if (lengthKey === 'long') {
+      this.spawn(color, { x: -12.4 + o * 0.4, y, z: 3.7 + o * 0.35 }, { x: 12.4 + o * 0.4, y, z: 4.0 + o * 0.35 }, lengthKey)
     } else if (color === 'console') {
-      this.spawn(color, { x: -5.4 + o * 0.4, y, z: 4.1 + o * 0.45 }, { x: 5.4 + o * 0.4, y, z: 3.9 + o * 0.45 })
+      this.spawn(color, { x: -5.4 + o * 0.4, y, z: 4.1 + o * 0.45 }, { x: 5.4 + o * 0.4, y, z: 3.9 + o * 0.45 }, lengthKey)
     } else {
-      this.spawn(color, { x: -5.2 + o * 0.5, y, z: 3.8 + o * 0.45 }, { x: 5.6 + o * 0.5, y, z: 4.1 + o * 0.45 })
+      this.spawn(color, { x: -5.2 + o * 0.5, y, z: 3.8 + o * 0.45 }, { x: 5.6 + o * 0.5, y, z: 4.1 + o * 0.45 }, lengthKey)
     }
-    showToast(color === 'console' ? 'Added RJ45-to-USB Console Cable' : `Added ${CABLE_COLORS[color].name} Cat6 Cable`)
+    const baseName = color === 'console' ? (lengthKey === 'default' ? 'RJ45-to-USB Console Cable' : 'Console Cable') : `${CABLE_COLORS[color].name} Cat6 Cable`
+    showToast(lengthKey === 'default' ? `Added ${baseName}` : `Added ${CABLE_LENGTHS[lengthKey].label} ${baseName}`)
     this.linksChanged()
   }
 
@@ -328,6 +341,7 @@ export class LabEngine {
 
   reset() {
     this.clearCables()
+    this.setRackPreview(null)
     this.closeConsole()
     for (const id of this.hw.getDeviceIds()) {
       const inst = this.session.lab.devices[id]
@@ -514,6 +528,29 @@ export class LabEngine {
     this.invalidate()
   }
 
+  private setRackPreview(slot: number | null, kind?: 'switch' | 'router', hideDeviceId: string | null = null) {
+    this.rack.setHoverSlot(slot, kind, hideDeviceId !== null)
+    const nextHidden = slot !== null ? hideDeviceId : null
+    if (this.ghostHiddenDevice !== nextHidden) {
+      if (this.ghostHiddenDevice) this.hw.setDeviceVisible(this.ghostHiddenDevice, true)
+      this.ghostHiddenDevice = nextHidden
+      if (nextHidden) this.hw.setDeviceVisible(nextHidden, false)
+      this.renderer.shadowMap.needsUpdate = true
+      this.invalidate()
+    }
+  }
+
+  /** Shows or clears a translucent ghost preview of a Switch or Router in the target rack U-slot. */
+  previewRackMount(kind: 'switch' | 'router' | null, deviceId?: string | null) {
+    if (!kind) {
+      this.setRackPreview(null)
+    } else {
+      const slot = this.firstOpenRackSlot(useUi.getState().selectedRackSlot)
+      this.setRackPreview(slot, kind, deviceId ?? null)
+    }
+    this.invalidate()
+  }
+
   /** Mounts an existing workbench switch or router into an open 19" Server Rack U-slot. */
   mountInRack(id: string, preferredSlot?: number | null): boolean {
     const inst = this.session.lab.devices[id]
@@ -525,7 +562,9 @@ export class LabEngine {
       showToast(`Server rack is full (${RACK_SLOT_COUNT} / ${RACK_SLOT_COUNT} U)`)
       return false
     }
+    this.setRackPreview(null)
     this.hw.setDevicePose(id, this.rack.getSlotPose(slot, inst.kind))
+    this.renderer.shadowMap.needsUpdate = true
     this.updateCablesAfterDeviceMove(id)
     this.syncRackDisplay()
     useUi.setState((s) => ({ devicesRev: s.devicesRev + 1 }))
@@ -566,7 +605,7 @@ export class LabEngine {
     if (!kind) return
     useUi.setState({ cabinetOpen: false, rackOpen: false, selectedRackSlot: null, hoveredCabinetKind: null })
     this.cabinet.setHoverBay(null)
-    this.rack.setHoverSlot(null)
+    this.setRackPreview(null)
     this.rack.setSelectedSlot(null)
     if (kind === 'pc') this.openConsole(undefined, id)
     else if (kind === 'laptop') this.openLaptop(undefined, id)
@@ -607,7 +646,7 @@ export class LabEngine {
       const [p0, p1] = cable.ports
       const touches = p0?.deviceId === dev || p1?.deviceId === dev
       if (!touches) continue
-      if (p0 && p1 && p0.worldPos.distanceTo(p1.worldPos) > MAX_REACH) {
+      if (p0 && p1 && p0.worldPos.distanceTo(p1.worldPos) > cable.body.maxReach) {
         const end: 0 | 1 = p0.deviceId === dev ? 0 : 1
         this.unseat(cable, end)
         unplugged = true
@@ -684,7 +723,7 @@ export class LabEngine {
     const wasAway = ui.zoomedDevice !== null || ui.cabinetOpen || ui.rackOpen
     useUi.setState({ focusDevice: targetId, zoomedDevice: null, cabinetOpen: false, rackOpen: false, selectedRackSlot: null, hoveredCabinetKind: null, app })
     this.cabinet.setHoverBay(null)
-    this.rack.setHoverSlot(null)
+    this.setRackPreview(null)
     this.rack.setSelectedSlot(null)
     if (!this.glide && !wasAway) this.home = { pos: this.camera.position.clone(), target: this.controls.target.clone() }
     useUi.setState({ consoleOpen: true })
@@ -708,7 +747,7 @@ export class LabEngine {
     const wasAway = ui.zoomedDevice !== null || ui.cabinetOpen || ui.rackOpen
     useUi.setState({ focusDevice: targetId, zoomedDevice: null, cabinetOpen: false, rackOpen: false, selectedRackSlot: null, hoveredCabinetKind: null, laptopApp })
     this.cabinet.setHoverBay(null)
-    this.rack.setHoverSlot(null)
+    this.setRackPreview(null)
     this.rack.setSelectedSlot(null)
     if (!this.glide && !wasAway) this.home = { pos: this.camera.position.clone(), target: this.controls.target.clone() }
     useUi.setState({ consoleOpen: true })
@@ -726,7 +765,7 @@ export class LabEngine {
     if (!this.glide && !wasAway) this.home = { pos: this.camera.position.clone(), target: this.controls.target.clone() }
     useUi.setState({ zoomedDevice: dev, cabinetOpen: false, rackOpen: false, selectedRackSlot: null, hoveredCabinetKind: null, contextMenu: null })
     this.cabinet.setHoverBay(null)
-    this.rack.setHoverSlot(null)
+    this.setRackPreview(null)
     this.rack.setSelectedSlot(null)
     const pose = this.panelPose(dev)
     this.startGlide(pose.pos, pose.target, () => {
@@ -752,7 +791,7 @@ export class LabEngine {
       directCliDevice: null,
     })
     this.cabinet.setHoverBay(null)
-    this.rack.setHoverSlot(null)
+    this.setRackPreview(null)
     this.rack.setSelectedSlot(null)
     const pose = side === 'front' && this.hw.getPanelView(dev) ? this.panelPose(dev) : this.facePose(dev, side)
     this.startGlide(pose.pos, pose.target, () => {
@@ -788,7 +827,7 @@ export class LabEngine {
     const wasAway = ui.zoomedDevice !== null || ui.cabinetOpen || ui.rackOpen
     if (!wasAway) this.home = { pos: this.camera.position.clone(), target: this.controls.target.clone() }
     useUi.setState({ cabinetOpen: true, rackOpen: false, selectedRackSlot: null, zoomedDevice: null, hoveredCabinetKind: null, contextMenu: null })
-    this.rack.setHoverSlot(null)
+    this.setRackPreview(null)
     this.rack.setSelectedSlot(null)
     const pose = this.cabinetPose()
     this.startGlide(pose.pos, pose.target, () => {
@@ -833,7 +872,7 @@ export class LabEngine {
       hoveredCabinetKind: null,
     })
     this.cabinet.setHoverBay(null)
-    this.rack.setHoverSlot(null)
+    this.setRackPreview(null)
     this.rack.setSelectedSlot(null)
     if (!this.home) {
       this.controls.enabled = true
@@ -851,9 +890,9 @@ export class LabEngine {
     return this.hw.ports.find((p) => p.id === id)!
   }
 
-  private spawn(color: CableColor, start: Vec3, end: Vec3) {
-    const body = new CableBody(color === 'console', start, end)
-    const cable = new CableView(color, body, this.scene)
+  private spawn(color: CableColor, start: Vec3, end: Vec3, lengthKey: CableLengthKey = 'default') {
+    const body = new CableBody(color === 'console', start, end, CABLE_LENGTHS[lengthKey].length)
+    const cable = new CableView(color, body, this.scene, lengthKey)
     this.world.cables.push(body)
     this.cables.push(cable)
     this.world.wakeAll()
@@ -991,6 +1030,7 @@ export class LabEngine {
       extraDevices,
       cables: this.cables.map((c): SavedCable => ({
         color: c.color,
+        length: c.lengthKey,
         ends: [c.ports[0]?.id ?? null, c.ports[1]?.id ?? null],
         pos: Array.from(c.body.pos, (n) => Math.round(n * 1e4) / 1e4),
       })),
@@ -1063,7 +1103,8 @@ export class LabEngine {
     }
     for (const s of saved.cables.slice(0, MAX_CABLES)) {
       if (!Object.hasOwn(CABLE_COLORS, s.color)) continue
-      const cable = this.spawn(s.color as CableColor, { x: -4, y: PLUG_RADIUS, z: 2.15 }, { x: 4, y: PLUG_RADIUS, z: 2.15 })
+      const lengthKey: CableLengthKey = s.length === 'short' || s.length === 'long' ? s.length : 'default'
+      const cable = this.spawn(s.color as CableColor, { x: -4, y: PLUG_RADIUS, z: 2.15 }, { x: 4, y: PLUG_RADIUS, z: 2.15 }, lengthKey)
       if (Array.isArray(s.pos) && s.pos.length === NODES * 3 && s.pos.every(Number.isFinite)) {
         cable.body.pos.set(s.pos)
         cable.body.prev.set(s.pos)
@@ -1642,12 +1683,12 @@ export class LabEngine {
     return this.raycaster.intersectObjects(this.cabinet.frameTargets, false).length > 0
   }
 
-  private pickRackSlot(): number | null {
+  private pickRackSlot(ignoreDeviceId?: string): number | null {
     const occupied = this.getRackSlotMap()
     let best: number | null = null
     let bestDist = Infinity
     for (const s of this.rack.slots) {
-      if (s.slot in occupied) continue
+      if (s.slot in occupied && occupied[s.slot] !== ignoreDeviceId) continue
       const hit = this.raycaster.intersectObjects(s.hitTargets, false)[0]
       if (hit && hit.distance < bestDist) {
         bestDist = hit.distance
@@ -1680,7 +1721,7 @@ export class LabEngine {
     let bestScore = Infinity
     for (const p of this.hw.ports) {
       if (p.occupied || p.type !== type) continue
-      if (other && p.worldPos.distanceTo(other.worldPos) > MAX_REACH) continue
+      if (other && p.worldPos.distanceTo(other.worldPos) > d.cable.body.maxReach) continue
       const s = this.v.copy(p.worldPos).project(this.camera)
       if (s.z < -1 || s.z > 1) continue
       const px = Math.hypot(
@@ -1737,6 +1778,7 @@ export class LabEngine {
         this.controls.enabled = true
         this.renderer.domElement.style.cursor = 'default'
         try { this.renderer.domElement.releasePointerCapture(press.pointerId) } catch { /* already released */ }
+        this.setRackPreview(null)
         this.removeDevice(press.dev)
         e.preventDefault()
       }
@@ -1810,6 +1852,7 @@ export class LabEngine {
     if (dev) {
       this.bgPress = null
       const pose = this.hw.getDevicePose(dev.id)
+      const startRackSlot = typeof pose.rackSlot === 'number' ? pose.rackSlot : null
       const hit = this.raycaster.ray.intersectPlane(this.floorPlane, this.v)
       this.devicePress = {
         dev: dev.id,
@@ -1819,8 +1862,9 @@ export class LabEngine {
         time: performance.now(),
         pointerId: e.pointerId,
         dragging: false,
-        offsetX: hit ? pose.x - hit.x : 0,
-        offsetZ: hit ? pose.z - hit.z : 0,
+        offsetX: startRackSlot === null && hit ? pose.x - hit.x : 0,
+        offsetZ: startRackSlot === null && hit ? pose.z - hit.z : 0,
+        stickyRackSlot: startRackSlot,
       }
       if (!zoomed && !inCab && !inRack) {
         this.controls.enabled = false
@@ -1914,6 +1958,7 @@ export class LabEngine {
             dragging: true,
             offsetX: hit ? pose.x - hit.x : 0,
             offsetZ: hit ? pose.z - hit.z : 0,
+            stickyRackSlot: null,
           }
           this.renderer.domElement.style.cursor = 'grabbing'
         } else {
@@ -1936,12 +1981,36 @@ export class LabEngine {
       }
       if (press.dragging) {
         this.aim(e)
+        if (press.kind === 'switch' || press.kind === 'router') {
+          const hoverSlot = this.pickRackSlot(press.dev)
+          if (hoverSlot !== null) {
+            press.stickyRackSlot = hoverSlot
+            this.setRackPreview(hoverSlot, press.kind, press.dev)
+            this.invalidate()
+            return
+          }
+          const hit = this.raycaster.ray.intersectPlane(this.floorPlane, this.v)
+          const overDesk = hit !== null && Math.abs(hit.x) <= DESK_WIDTH / 2 && Math.abs(hit.z) <= DESK_DEPTH / 2
+          const onRackFrame = this.pickRackFrame()
+          const onCabinet = !overDesk && !onRackFrame && (this.pickCabinetBay() !== null || this.pickCabinetFrame())
+          if (onRackFrame && press.stickyRackSlot === null) {
+            press.stickyRackSlot = this.firstOpenRackSlot()
+          }
+          if (press.stickyRackSlot !== null && (!overDesk || onRackFrame) && !onCabinet) {
+            this.setRackPreview(press.stickyRackSlot, press.kind, press.dev)
+            this.invalidate()
+            return
+          }
+          press.stickyRackSlot = null
+          this.setRackPreview(null)
+          if (hit) {
+            const cur = this.hw.getDevicePose(press.dev)
+            this.moveDevice(press.dev, hit.x + press.offsetX, hit.z + press.offsetZ, cur.rackSlot !== undefined ? 0 : cur.rotY)
+          }
+          return
+        }
         const hit = this.raycaster.ray.intersectPlane(this.floorPlane, this.v)
         if (hit) this.moveDevice(press.dev, hit.x + press.offsetX, hit.z + press.offsetZ)
-        if (press.kind === 'switch' || press.kind === 'router') {
-          this.rack.setHoverSlot(this.pickRackSlot())
-          this.invalidate()
-        }
       }
       return
     }
@@ -1962,7 +2031,7 @@ export class LabEngine {
       useUi.setState({ hoveredCabinetKind: cabBay })
       this.invalidate()
     }
-    this.rack.setHoverSlot(ui.rackOpen ? rackSlot : null)
+    this.setRackPreview(ui.rackOpen ? rackSlot : null)
     if (ui.rackOpen) this.invalidate()
     this.renderer.domElement.style.cursor =
       plug || wire
@@ -2046,14 +2115,14 @@ export class LabEngine {
 
     if (press.dragging) {
       this.aim(e)
-      this.rack.setHoverSlot(null)
+      this.setRackPreview(null)
       const inst = this.session.lab.devices[press.dev]
       if (inst && (this.pickCabinetBay() || this.pickCabinetFrame())) {
         this.removeDevice(press.dev)
         return
       }
       if (inst && (inst.kind === 'switch' || inst.kind === 'router')) {
-        const dropSlot = this.pickRackSlot()
+        const dropSlot = this.pickRackSlot(press.dev) ?? press.stickyRackSlot
         if (dropSlot !== null || this.pickRackFrame()) {
           this.mountInRack(press.dev, dropSlot)
           return

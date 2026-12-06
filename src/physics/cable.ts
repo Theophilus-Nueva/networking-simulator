@@ -1,5 +1,5 @@
 import {
-  CABLE_LENGTH, CABLE_RADIUS, CONSTRAINT_ITERS, DESK_DEPTH, DESK_WIDTH, GRAVITY, NODES, PLUG_RADIUS, SEGMENT_LEN,
+  CABLE_LENGTH, CABLE_RADIUS, CONSTRAINT_ITERS, DESK_DEPTH, DESK_WIDTH, GRAVITY, NODES, PLUG_RADIUS,
 } from './constants'
 
 const BOUND_X_MIN = -26.8
@@ -36,25 +36,34 @@ export class CableBody {
   /** Sleep windows since the user last disturbed this cable. */
   age = 0
   readonly snapshot = new Float64Array(N * 3)
+  readonly segLen: number
   private readonly k2: number
   private readonly k3: number
 
-  constructor(readonly isConsole: boolean, start: Vec3, end: Vec3) {
+  constructor(readonly isConsole: boolean, start: Vec3, end: Vec3, readonly length = CABLE_LENGTH) {
+    this.segLen = length / (N - 1)
     this.radius = isConsole ? 0.021 : CABLE_RADIUS
     this.anchorDist = isConsole ? [0.32, 0.23] : [0.23, 0.23]
     this.k2 = (isConsole ? 0.24 : 0.42) / CONSTRAINT_ITERS
     this.k3 = (isConsole ? 0.12 : 0.22) / CONSTRAINT_ITERS
-    // Slack bow forward on the desk so the cable starts untensioned.
+    // Lay out initial nodes with length-appropriate slack so cables start untensioned.
     for (let i = 0; i < N; i++) {
       const t = i / (N - 1)
       const o = i * 3
+      const rawZ = length > CABLE_LENGTH
+        ? start.z + (end.z - start.z) * t + Math.sin(t * Math.PI * 2) * 2.1 + Math.sin(t * Math.PI) * 0.8
+        : start.z + (end.z - start.z) * t + Math.sin(t * Math.PI) * (length === CABLE_LENGTH ? 0.65 : Math.min(0.45, length * 0.06))
       this.pos[o] = start.x + (end.x - start.x) * t
       this.pos[o + 1] = Math.max(this.nodeRadius(i), start.y + (end.y - start.y) * t)
-      this.pos[o + 2] = start.z + (end.z - start.z) * t + Math.sin(t * Math.PI) * 0.65
+      this.pos[o + 2] = Math.max(BOUND_Z_MIN + 0.4, Math.min(BOUND_Z_MAX - 0.4, rawZ))
     }
     this.prev.set(this.pos)
     this.snapshot.set(this.pos)
     this.updateBounds()
+  }
+
+  get maxReach() {
+    return this.length * 0.99
   }
 
   nodeRadius(i: number) {
@@ -85,9 +94,9 @@ export class CableBody {
     const o = end === 0 ? 0 : LAST
     const n = end === 0 ? 3 : LAST - 3
     const { pos, prev } = this
-    pos[n] = pos[o] + anchor.normal.x * SEGMENT_LEN
-    pos[n + 1] = pos[o + 1] + anchor.normal.y * SEGMENT_LEN
-    pos[n + 2] = pos[o + 2] + anchor.normal.z * SEGMENT_LEN
+    pos[n] = pos[o] + anchor.normal.x * this.segLen
+    pos[n + 1] = pos[o + 1] + anchor.normal.y * this.segLen
+    pos[n + 2] = pos[o + 2] + anchor.normal.z * this.segLen
     prev[n] = pos[n]
     prev[n + 1] = pos[n + 1]
     prev[n + 2] = pos[n + 2]
@@ -169,9 +178,9 @@ export class CableBody {
       this.seat(end)
       const o = end === 0 ? 0 : LAST
       const n = end === 0 ? 3 : LAST - 3
-      pos[n] += (pos[o] + a.normal.x * SEGMENT_LEN - pos[n]) * 0.45
-      pos[n + 1] += (pos[o + 1] + a.normal.y * SEGMENT_LEN - pos[n + 1]) * 0.45
-      pos[n + 2] += (pos[o + 2] + a.normal.z * SEGMENT_LEN - pos[n + 2]) * 0.45
+      pos[n] += (pos[o] + a.normal.x * this.segLen - pos[n]) * 0.45
+      pos[n + 1] += (pos[o + 1] + a.normal.y * this.segLen - pos[n + 1]) * 0.45
+      pos[n + 2] += (pos[o + 2] + a.normal.z * this.segLen - pos[n + 2]) * 0.45
     }
 
     if (this.dragEnd !== -1) {
@@ -185,7 +194,7 @@ export class CableBody {
         const dy = y - pos[q + 1]
         const dz = z - pos[q + 2]
         const dist = Math.sqrt(dx * dx + dy * dy + dz * dz)
-        const reach = CABLE_LENGTH * 0.965
+        const reach = this.length * 0.965
         if (dist > reach) {
           const s = reach / dist
           x = pos[q] + dx * s
@@ -207,7 +216,7 @@ export class CableBody {
         if (!this.anchors[anchorEnd]) return
         const q = anchorEnd === 0 ? 0 : LAST
         const hops = anchorEnd === 0 ? idx : N - 1 - idx
-        const reach = hops * SEGMENT_LEN * 0.97
+        const reach = hops * this.segLen * 0.97
         const dx = x - pos[q]
         const dy = y - pos[q + 1]
         const dz = z - pos[q + 2]
@@ -232,10 +241,10 @@ export class CableBody {
 
     // Alternating sweep direction reduces bias.
     const forward = iter % 2 === 0
-    for (let s = 0; s < N - 1; s++) this.link(forward ? s : N - 2 - s, 1, SEGMENT_LEN, 1, false, pin0, pinN)
+    for (let s = 0; s < N - 1; s++) this.link(forward ? s : N - 2 - s, 1, this.segLen, 1, false, pin0, pinN)
     // Two- and three-hop links only push outward, which gives bending stiffness.
-    for (let i = 0; i < N - 2; i++) this.link(i, 2, SEGMENT_LEN * 2, this.k2, true, pin0, pinN)
-    for (let i = 0; i < N - 3; i++) this.link(i, 3, SEGMENT_LEN * 3, this.k3, true, pin0, pinN)
+    for (let i = 0; i < N - 2; i++) this.link(i, 2, this.segLen * 2, this.k2, true, pin0, pinN)
+    for (let i = 0; i < N - 3; i++) this.link(i, 3, this.segLen * 3, this.k3, true, pin0, pinN)
 
     for (let i = pin0 ? 1 : 0, e = pinN ? N - 1 : N; i < e; i++) this.collide(i, colliders)
   }

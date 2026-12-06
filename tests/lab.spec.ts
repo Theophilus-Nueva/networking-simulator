@@ -630,3 +630,40 @@ test('opens the 19-inch server rack, mounts switches/routers, patches wires, ope
   const swAfterUnmount = await page.evaluate('lab.hw.getDevicePose("switch")') as { rackSlot?: number }
   expect(swAfterUnmount.rackSlot).toBeUndefined()
 })
+
+test('spawns short, default, and long cables and persists their lengths across reload', async ({ page }) => {
+  await settled(page)
+
+  // Spawn Short cable (S)
+  await page.getByRole('button', { name: 'Short cable' }).click()
+  await page.getByRole('button', { name: '+ Add Cable' }).click()
+  await expect(page.getByRole('status')).toContainText('Added Short Dark Gray Cat6 Cable')
+  const shortSpec = await page.evaluate('({ len: lab.cables[2].body.length, key: lab.cables[2].lengthKey })') as { len: number; key: string }
+  expect(shortSpec).toEqual({ len: 6, key: 'short' })
+
+  // Spawn Long cable (L)
+  await page.getByRole('button', { name: 'Long cable' }).click()
+  await page.getByRole('button', { name: '+ Add Cable' }).click()
+  await expect(page.getByRole('status')).toContainText('Added Long Dark Gray Cat6 Cable')
+  const longSpec = await page.evaluate('({ len: lab.cables[3].body.length, key: lab.cables[3].lengthKey })') as { len: number; key: string }
+  expect(longSpec).toEqual({ len: 42, key: 'long' })
+
+  // Spawn Default cable (M)
+  await page.getByRole('button', { name: 'Default cable' }).click()
+  await page.getByRole('button', { name: '+ Add Cable' }).click()
+  await expect(page.getByRole('status')).toContainText('Added Dark Gray Cat6 Cable')
+  const defSpec = await page.evaluate('({ len: lab.cables[4].body.length, key: lab.cables[4].lengthKey })') as { len: number; key: string }
+  expect(defSpec).toEqual({ len: 21.6, key: 'default' })
+
+  // Persist short, long, and default lengths across reload
+  await page.waitForTimeout(950)
+  await page.reload()
+  await page.waitForFunction('window.lab')
+  await settled(page)
+  const restored = await page.evaluate('lab.cables.map((c) => ({ len: c.body.length, key: c.lengthKey }))') as { len: number; key: string }[]
+  expect(restored.slice(2, 5)).toEqual([
+    { len: 6, key: 'short' },
+    { len: 42, key: 'long' },
+    { len: 21.6, key: 'default' },
+  ])
+})

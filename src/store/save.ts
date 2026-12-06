@@ -1,10 +1,11 @@
 import { createDeviceConfigs, createWirelessState } from '../network/lab'
 import type { DeviceConfigs, DeviceKind, WirelessState } from '../network/types'
+import type { CableLengthKey } from '../physics/constants'
 import type { DeviceLayout } from '../scene/devices'
 
 const KEY = 'network-lab:v1'
 
-export interface SavedCable { color: string; ends: [string | null, string | null]; pos: number[] }
+export interface SavedCable { color: string; length?: CableLengthKey; ends: [string | null, string | null]; pos: number[] }
 export interface SavedExtraDevice { id: string; kind: DeviceKind; index: number }
 export interface SavedLab {
   configs: DeviceConfigs

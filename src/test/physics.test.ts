@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { CableBody } from '../physics/cable'
-import { CABLE_LENGTH, MAX_CABLES, NODES } from '../physics/constants'
+import { CABLE_LENGTH, CABLE_LENGTHS, MAX_CABLES, NODES } from '../physics/constants'
 import { CableWorld } from '../physics/world'
 
 const loose = (i: number) => {
@@ -28,6 +28,21 @@ it.each([1, 2, 4, MAX_CABLES])('%i loose cables come to rest and sleep', (n) => 
     expect(c.pos.every(Number.isFinite)).toBe(true)
     expect(Math.abs(length(c) - CABLE_LENGTH)).toBeLessThan(0.6)
   }
+})
+
+it.each([
+  ['short', CABLE_LENGTHS.short.length, -2.4, 2.4, 0.6],
+  ['default', CABLE_LENGTHS.default.length, -4, 4, 0.6],
+  ['long', CABLE_LENGTHS.long.length, -12.4, 12.4, 1.2],
+] as const)('%s cable (%d units) settles to rest and keeps target length', (_, len, x0, x1, tol) => {
+  const w = new CableWorld()
+  const c = new CableBody(false, { x: x0, y: 0.142, z: 3.6 }, { x: x1, y: 0.142, z: 3.8 }, len)
+  w.cables.push(c)
+  const steps = settleSteps(w, 3600)
+  expect(w.awake).toBe(false)
+  expect(steps).toBeLessThan(3600)
+  expect(c.pos.every(Number.isFinite)).toBe(true)
+  expect(Math.abs(length(c) - len)).toBeLessThan(tol)
 })
 
 it('plugged cables sleep, and dragging one wakes its neighbours', () => {

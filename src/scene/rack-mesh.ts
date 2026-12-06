@@ -1,10 +1,11 @@
 import {
-  BoxGeometry, type BufferGeometry, Group, type Material, Matrix4, Mesh, MeshBasicMaterial,
-  type Object3D, PlaneGeometry, Quaternion, type Scene, Vector3,
+  BoxGeometry, type BufferGeometry, Group, type Material, Mesh,
+  MeshBasicMaterial, type Object3D, Quaternion, type Scene, Vector3,
 } from 'three'
+import { Text } from 'troika-three-text'
 import { StaticBatch, std } from './batch'
-import type { DevicePose, PanelView } from './devices'
-import { createLabelAtlas } from './textures'
+import { buildDeviceDisplayModel, type DevicePose, type PanelView } from './devices'
+import { createVectorText } from './vector-text'
 import { WORKSHOP_FLOOR_Y } from './workshop'
 
 export const RACK_SLOT_COUNT = 6
@@ -16,7 +17,6 @@ export interface RackSlot {
   slot: number
   y: number
   hitTargets: Object3D[]
-  highlightBar: Mesh<BoxGeometry, MeshBasicMaterial>
   worldCenter: Vector3
 }
 
@@ -26,8 +26,8 @@ export interface PhysicalRack {
   frameTargets: Object3D[]
   frontView: PanelView
   getSlotPose: (slot: number, kind: 'switch' | 'router') => DevicePose
-  setHoverSlot: (slot: number | null) => void
-  setSelectedSlot: (slot: number | null) => void
+  setHoverSlot: (slot: number | null, kind?: 'switch' | 'router', allowOccupied?: boolean) => void
+  setSelectedSlot: (slot: number | null, kind?: 'switch' | 'router') => void
   updateOccupancy: (occupiedSlots: Set<number>) => void
   redrawLabels: () => void
 }
@@ -112,10 +112,7 @@ export function buildPhysicalRack(scene: Scene): PhysicalRack {
 
   // Header nameplate & 1U..6U rail labels
   part(frameGroup, new BoxGeometry(3.8, 0.36, 0.03), aluminum, [0, 7.26, 2.295])
-  const labels: { text: string; blue: boolean }[] = [{ text: '19" RACK', blue: false }]
-  const labelSpots: { geo: PlaneGeometry; matrix: Matrix4 }[] = [
-    { geo: new PlaneGeometry(2.6, 0.36), matrix: new Matrix4().makeTranslation(0, 7.26, 2.32) },
-  ]
+  root.add(createVectorText({ text: '19" SERVER RACK', fontSize: 0.20, position: [0, 7.26, 2.32] }))
   for (let s = 0; s < RACK_SLOT_COUNT; s++) {
     const sy = RACK_SLOT_YS[s]
     // Full-depth shelf tray & rear/side support rails for each 1U mounting bay
@@ -123,20 +120,8 @@ export function buildPhysicalRack(scene: Scene): PhysicalRack {
     part(frameGroup, new BoxGeometry(0.14, 0.18, 3.92), steelDark, [-2.40, sy + 0.05, 0.04], 'r')
     part(frameGroup, new BoxGeometry(0.14, 0.18, 3.92), steelDark, [2.40, sy + 0.05, 0.04], 'r')
     part(frameGroup, new BoxGeometry(0.42, 0.26, 0.03), aluminum, [-2.59, sy + 0.40, 2.22])
-    labels.push({ text: `${s + 1}U`, blue: true })
-    labelSpots.push({
-      geo: new PlaneGeometry(0.28, 0.20),
-      matrix: new Matrix4().makeTranslation(-2.59, sy + 0.40, 2.242),
-    })
+    root.add(createVectorText({ text: `${s + 1}U`, fontSize: 0.145, blue: true, position: [-2.59, sy + 0.40, 2.242] }))
   }
-
-  const atlas = createLabelAtlas(labels)
-  const labelMat = new MeshBasicMaterial({ map: atlas.tex, transparent: true, depthWrite: false })
-  labelSpots.forEach(({ geo, matrix }, i) => {
-    const uv = geo.attributes.uv
-    for (let k = 0; k < uv.count; k++) uv.setY(k, 1 - (i + 1 - uv.getY(k)) / labels.length)
-    frameBatch.add(geo, labelMat, matrix)
-  })
 
   frameBatch.addTree(frameGroup)
   root.add(frameBatch.build())
@@ -152,7 +137,6 @@ export function buildPhysicalRack(scene: Scene): PhysicalRack {
   }
 
   const slotGeo = new BoxGeometry(4.84, 0.94, 3.84)
-  const barGeo = new BoxGeometry(4.84, 0.08, 0.10)
   const slots: RackSlot[] = []
   root.updateMatrixWorld(true)
 
@@ -163,14 +147,56 @@ export function buildPhysicalRack(scene: Scene): PhysicalRack {
     hit.position.set(0, sy + 0.44, 0.06)
     root.add(hit)
 
-    const hlMat = new MeshBasicMaterial({ color: 0x0284c7, transparent: true, opacity: 0 })
-    const highlightBar = new Mesh(barGeo, hlMat)
-    highlightBar.position.set(0, sy - 0.03, 2.06)
-    highlightBar.visible = false
-    root.add(highlightBar)
-
     const worldCenter = new Vector3(0, sy + 0.42, 1.92).applyMatrix4(root.matrixWorld)
-    slots.push({ slot: s, y: sy, hitTargets: [hit], highlightBar, worldCenter })
+    slots.push({ slot: s, y: sy, hitTargets: [hit], worldCenter })
+  }
+
+  // Translucent 3D ghost previews showing where a dragged/selected Switch or Router will mount
+  const GHOST_OPACITY = 0.44
+  const ghostMatCache = new Map<Material, Material>()
+  const isDecalMat = (mat: Material) =>
+    mat.transparent && 'map' in mat && Boolean((mat as { map?: unknown }).map)
+
+  const toGhostMat = (src: Material): Material => {
+    const cached = ghostMatCache.get(src)
+    if (cached) return cached
+    const clone = src.clone()
+    const isDecal = isDecalMat(src)
+    clone.transparent = true
+    clone.opacity = (src.transparent ? src.opacity : 1) * GHOST_OPACITY
+    clone.depthWrite = !isDecal
+    clone.needsUpdate = true
+    ghostMatCache.set(src, clone)
+    return clone
+  }
+
+  const makeGhost = (kind: 'switch' | 'router') => {
+    const { group } = buildDeviceDisplayModel(kind)
+    group.traverse((o) => {
+      if (o instanceof Text) {
+        ;(o as Text & { fillOpacity: number }).fillOpacity = GHOST_OPACITY
+        o.renderOrder = 3
+        return
+      }
+      if (!(o instanceof Mesh)) return
+      o.castShadow = false
+      o.receiveShadow = false
+      const decal = Array.isArray(o.material)
+        ? o.material.some((m) => isDecalMat(m))
+        : isDecalMat(o.material)
+      o.material = Array.isArray(o.material)
+        ? o.material.map((m) => toGhostMat(m))
+        : toGhostMat(o.material)
+      o.renderOrder = decal ? 2 : 1
+    })
+    group.visible = false
+    root.add(group)
+    return group
+  }
+
+  const ghosts: Record<'switch' | 'router', Group> = {
+    switch: makeGhost('switch'),
+    router: makeGhost('router'),
   }
 
   const frontTarget = new Vector3(0, 3.55, 1.95).applyMatrix4(root.matrixWorld)
@@ -183,40 +209,50 @@ export function buildPhysicalRack(scene: Scene): PhysicalRack {
   }
 
   let hoveredSlot: number | null = null
+  let hoverKind: 'switch' | 'router' = 'switch'
+  let hoverAllowOccupied = false
   let selectedSlot: number | null = null
+  let selectedKind: 'switch' | 'router' = 'switch'
   const occupiedSet = new Set<number>()
 
-  const refreshBars = () => {
-    for (const s of slots) {
-      const isSelected = selectedSlot === s.slot && !occupiedSet.has(s.slot)
-      const isHovered = hoveredSlot === s.slot && !occupiedSet.has(s.slot)
-      s.highlightBar.visible = isSelected || isHovered
-      if (isSelected) {
-        s.highlightBar.material.color.setHex(0x10b981)
-        s.highlightBar.material.opacity = 0.95
-      } else if (isHovered) {
-        s.highlightBar.material.color.setHex(0x0284c7)
-        s.highlightBar.material.opacity = 0.85
+  const refreshGhost = () => {
+    const showHover = hoveredSlot !== null && (hoverAllowOccupied || !occupiedSet.has(hoveredSlot))
+    const showSelect = !showHover && selectedSlot !== null && !occupiedSet.has(selectedSlot)
+    if (!showHover && !showSelect) {
+      ghosts.switch.visible = false
+      ghosts.router.visible = false
+      return
+    }
+    const activeSlot = showHover ? hoveredSlot! : selectedSlot!
+    const activeKind = showHover ? hoverKind : selectedKind
+    for (const k of ['switch', 'router'] as const) {
+      const g = ghosts[k]
+      g.visible = k === activeKind
+      if (g.visible) {
+        g.position.set(0, RACK_SLOT_YS[activeSlot], k === 'switch' ? 0.74 : 0.30)
       }
     }
   }
 
-  const setHoverSlot = (slot: number | null) => {
-    if (hoveredSlot === slot) return
+  const setHoverSlot = (slot: number | null, kind: 'switch' | 'router' = 'switch', allowOccupied = false) => {
+    if (hoveredSlot === slot && hoverKind === kind && hoverAllowOccupied === allowOccupied) return
     hoveredSlot = slot
-    refreshBars()
+    hoverKind = kind
+    hoverAllowOccupied = allowOccupied
+    refreshGhost()
   }
 
-  const setSelectedSlot = (slot: number | null) => {
-    if (selectedSlot === slot) return
+  const setSelectedSlot = (slot: number | null, kind: 'switch' | 'router' = 'switch') => {
+    if (selectedSlot === slot && selectedKind === kind) return
     selectedSlot = slot
-    refreshBars()
+    selectedKind = kind
+    refreshGhost()
   }
 
   const updateOccupancy = (occupied: Set<number>) => {
     occupiedSet.clear()
     for (const s of occupied) occupiedSet.add(s)
-    refreshBars()
+    refreshGhost()
   }
 
   const getSlotPose = (slot: number, kind: 'switch' | 'router'): DevicePose => {
@@ -242,6 +278,6 @@ export function buildPhysicalRack(scene: Scene): PhysicalRack {
     setHoverSlot,
     setSelectedSlot,
     updateOccupancy,
-    redrawLabels: () => atlas.draw(),
+    redrawLabels: () => {},
   }
 }

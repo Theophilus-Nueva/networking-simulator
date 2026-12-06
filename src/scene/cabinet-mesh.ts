@@ -28,8 +28,8 @@ export interface PhysicalCabinet {
   redrawLabels: () => void
 }
 
-const CABINET_POS: [number, number, number] = [28.6, -0.36, -2.6]
-const CABINET_ROT_Y = -0.38
+const CABINET_POS: [number, number, number] = [41.2, -0.36, 0.0]
+const CABINET_ROT_Y = -Math.PI / 2
 
 const SHELF_SPECS: { kind: DeviceKind; label: string; x: number; y: number; tall?: boolean; blue?: boolean }[] = [
   { kind: 'pc', label: 'PC HOST', x: -4.4, y: 6.35, tall: true },
@@ -51,9 +51,6 @@ export function buildPhysicalCabinet(scene: Scene): PhysicalCabinet {
   const steel = std(0x334155, 0.42, 0.35)
   const silver = std(0xdbe3ec, 0.28, 0.45)
   const backMat = std(0xf1f5f9, 0.85, 0.05)
-  const glass = new MeshStandardMaterial({
-    color: 0xe0f2fe, transparent: true, opacity: 0.2, roughness: 0.08, metalness: 0.15,
-  })
   const ledStrip = new MeshStandardMaterial({
     color: 0xfffbeb, emissive: 0xfef3c7, emissiveIntensity: 0.95, roughness: 0.3,
   })
@@ -110,21 +107,6 @@ export function buildPhysicalCabinet(scene: Scene): PhysicalCabinet {
     part(frameGroup, new BoxGeometry(17.52, 0.20, 4.78), oakLight, [0, sy, -0.01], 'cr')
     part(frameGroup, new BoxGeometry(17.52, 0.22, 0.14), steel, [0, sy, 2.38], 'r')
     part(frameGroup, new BoxGeometry(16.4, 0.09, 0.22), ledStrip, [0, sy + roofOff, 1.92])
-  }
-
-  // Hinged glass cabinet doors swung open beside the outer walls (~99 deg)
-  for (const side of [-1, 1] as const) {
-    const hinge = new Group()
-    hinge.position.set(side * 8.80, 6.02, 2.44)
-    hinge.rotation.y = side * -1.72
-    frameGroup.add(hinge)
-    const dir = -side
-    part(hinge, new BoxGeometry(8.60, 10.90, 0.05), glass, [dir * 4.30, 0, 0])
-    part(hinge, new BoxGeometry(8.66, 0.16, 0.12), steel, [dir * 4.30, 5.44, 0])
-    part(hinge, new BoxGeometry(8.66, 0.16, 0.12), steel, [dir * 4.30, -5.44, 0])
-    part(hinge, new BoxGeometry(0.16, 11.02, 0.12), steel, [dir * 8.56, 0, 0])
-    part(hinge, new BoxGeometry(0.16, 11.02, 0.12), steel, [dir * 0.08, 0, 0])
-    part(hinge, new BoxGeometry(0.10, 1.15, 0.14), silver, [dir * 8.12, 0, side * 0.09])
   }
 
   // Labels: header plaque + 6 bay lip plaques on bright slate backing plates

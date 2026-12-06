@@ -318,9 +318,9 @@
     "semantic_hash": ""
   },
   "src/scene/cabinet-mesh.ts": {
-    "mtime": 1796510824.7285187,
-    "seen": 1796512064.523689,
-    "ast_hash": "6403483a09371207794d2c45a13a75a3",
+    "mtime": 1796550714.205533,
+    "seen": 1796550762.673745,
+    "ast_hash": "9e0bbe149badb6428fe4fe7e308e72c2",
     "semantic_hash": ""
   },
   "src/ui/ContextMenu.tsx": {
@@ -342,9 +342,9 @@
     "semantic_hash": ""
   },
   "src/scene/first-person.ts": {
-    "mtime": 1796349724.9964864,
-    "seen": 1796350639.634995,
-    "ast_hash": "de99632db9da196cf180a5559eca2714",
+    "mtime": 1796529305.0065448,
+    "seen": 1796529338.035788,
+    "ast_hash": "76ca2097300b6e03c366ad94737350f9",
     "semantic_hash": ""
   },
   "src/scene/rack-mesh.ts": {

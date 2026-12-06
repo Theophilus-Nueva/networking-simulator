@@ -243,14 +243,14 @@ export class FirstPersonCamera {
       else p.z = -5.8
     }
 
-    // Keep outside the solid Equipment Cabinet carcass on the right side
-    if (p.x > 19.8 && p.x < 37.5 && p.z > -9.2 && p.z < 4.2 && p.y < 12.8) {
-      const distLeft = p.x - 19.8
-      const distFront = 4.2 - p.z
-      const distBack = p.z - -9.2
-      if (distFront <= distLeft && distFront <= distBack) p.z = 4.2
-      else if (distLeft <= distBack) p.x = 19.8
-      else p.z = -9.2
+    // Keep outside the solid Equipment Cabinet flush against the right wall (x = 41.2, z = 0)
+    if (p.x > 37.4 && p.z > -10.3 && p.z < 10.3 && p.y < 12.8) {
+      const distFront = p.x - 37.4
+      const distLeft = p.z - -10.3
+      const distRight = 10.3 - p.z
+      if (distFront <= distLeft && distFront <= distRight) p.x = 37.4
+      else if (distLeft <= distRight) p.z = -10.3
+      else p.z = 10.3
     }
   }
 

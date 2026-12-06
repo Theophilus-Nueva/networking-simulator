@@ -1,7 +1,7 @@
 # Graph Report - theo-network-simulator  (2026-12-06)
 
 ## Corpus Check
-- 61 files · ~79,221 words
+- 61 files · ~79,104 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 3 file(s) not represented in the graph (top: (none) 2, .css 1)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `827b5272`
+- Built from commit: `0bd9db92`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -57,12 +57,12 @@
   src/scene/cabinet-mesh.ts → src/network/types.ts
 - `index.html Application Entry Point` --implements--> `Network Lab Simulator`  [INFERRED]
   index.html → README.md
-- `startEngine()` --calls--> `LabEngine`  [EXTRACTED]
-  src/lab.ts → src/scene/engine.ts
+- `PhysicalCabinet` --references--> `DeviceKind`  [EXTRACTED]
+  src/scene/cabinet-mesh.ts → src/network/types.ts
 - `LabEngine` --references--> `PhysicalCabinet`  [EXTRACTED]
   src/scene/engine.ts → src/scene/cabinet-mesh.ts
-- `LabEngine` --references--> `Hardware`  [EXTRACTED]
-  src/scene/engine.ts → src/scene/devices.ts
+- `buildWorkshop()` --calls--> `StaticBatch`  [EXTRACTED]
+  src/scene/workshop.ts → src/scene/batch.ts
 
 ## Import Cycles
 - None detected.

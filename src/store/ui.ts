@@ -50,6 +50,11 @@ interface UiState {
   /** Bumped whenever wireless state changes. */
   wifiRev: number
   wifiConnected: boolean
+  /** Enables subtle synthesized Web Audio sound effects on packet hops. */
+  soundEnabled: boolean
+  /** Two-click Simple PDU (Mail icon) ping tool state. */
+  pduMode: boolean
+  pduSource: string | null
 }
 
 export const useUi = create<UiState>(() => ({
@@ -74,6 +79,9 @@ export const useUi = create<UiState>(() => ({
   terminalRev: 0,
   wifiRev: 0,
   wifiConnected: false,
+  soundEnabled: true,
+  pduMode: false,
+  pduSource: null,
 }))
 
 let toastId = 0

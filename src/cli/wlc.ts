@@ -1,5 +1,6 @@
 import { hostInfo, pingFromWlc } from '../network/reach'
 import { findPort, isPortLinkUp } from '../network/topology'
+import { emitTraffic } from '../network/traffic'
 import type { Lab } from '../network/types'
 import { activeLaptopAssociation, createWlcWlan, deleteWlcWlan, findWlan, setApRadio, updateWlcWlan } from '../network/wireless'
 import { isValidIPv4, matchAbbrev } from './utils'
@@ -279,6 +280,9 @@ export function runWlcCommand(lab: Lab, rawCmd: string, wlcId = 'wlc'): string {
     if (!target || !isValidIPv4(target)) return 'Usage: ping <ip-address>'
     const echo = pingFromWlc(lab, target, wlcId)
     const ok = echo.kind === 'reply'
+    for (let i = 0; i < 3; i++) {
+      emitTraffic({ kind: ok ? 'icmp-req' : 'icmp-fail', fromDeviceId: wlcId, targetIp: target, roundTrip: ok, delay: i * 0.22 })
+    }
     return [
       `Send count=3, Receive count=${ok ? 3 : 0} from ${target}`,
       ok ? `Round-trip min/avg/max = ${Math.max(1, echo.ms)}/${Math.max(1, echo.ms)}/${Math.max(2, echo.ms + 1)} ms` : 'Request timed out.',

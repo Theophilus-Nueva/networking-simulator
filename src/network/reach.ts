@@ -26,7 +26,7 @@ export type Echo =
   | { kind: 'timeout'; hops: string[] }
   | { kind: 'failed'; hops: string[] }
 
-const sameNet = (a: string, b: string, mask: string) =>
+export const sameNet = (a: string, b: string, mask: string) =>
   isValidIPv4(a) && isValidIPv4(b) && isValidIPv4(mask) && computeNetworkAddr(a, mask) === computeNetworkAddr(b, mask)
 
 export function hostInfo(lab: Lab, hostId: string): HostIdentity {

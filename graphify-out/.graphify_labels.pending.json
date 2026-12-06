@@ -1,16 +1,23 @@
 {
   "0": "network/lab.ts",
   "3": "package.json",
-  "4": "CmdSession",
+  "4": "troika-three-text.d.ts",
   "5": "wireless.ts",
   "6": "cmd.ts",
   "7": "Network Lab Simulator",
   "8": "StaticBatch",
-  "16": "engine.ts",
+  "16": "constants.ts",
+  "17": "packet-pulse.ts",
   "18": "cable-view.ts",
+  "19": "CableBody",
   "20": "FirstPersonCamera",
-  "22": "reach.ts",
+  "21": "package.json",
+  "22": "cmd.ts",
   "23": "devices.ts",
-  "26": "cabinet-mesh.ts",
-  "29": "workshop.ts"
+  "24": "cabinet-mesh.ts",
+  "25": "CliSession",
+  "27": "lab.spec.ts",
+  "29": "workshop.ts",
+  "30": "vite.config.ts",
+  "31": "scripts"
 }

@@ -5,12 +5,16 @@ import {
 } from 'three'
 import type { CmdSession } from '../cli/cmd'
 import type { CliSession } from '../cli/session'
+import { isValidIPv4 } from '../cli/utils'
 import { getHostSessions, removeHostSessions, resetExtraHostSessions, setExtraSessionHooks } from '../lab'
 import {
   addLabDevice, createPorts, MAX_DEVICES, MAX_PER_KIND, removeLabDevice,
 } from '../network/lab'
-import { canReachWlc, hostInfo, pcLinkUp } from '../network/reach'
-import { ledState, type LedState } from '../network/topology'
+import {
+  canReachWlc, hostInfo, pcLinkUp, pingFromLaptop, pingFromPc, pingFromWlc, sameNet, switchVlanNeighbors,
+} from '../network/reach'
+import { findPort, isPortLinkUp, ledState, type LedState, vlanAllowedOnSwitchPort } from '../network/topology'
+import { emitTraffic, onTraffic, type TrafficEvent } from '../network/traffic'
 import type { DeviceKind } from '../network/types'
 import { activeLaptopAssociation, rssiToPercent, scanWifiNetworks } from '../network/wireless'
 import { CableBody, type Vec3 } from '../physics/cable'
@@ -28,6 +32,8 @@ import {
   type MovableDeviceId, type PortView,
 } from './devices'
 import { FirstPersonCamera } from './first-person'
+import { PacketPulseSystem, type PulseHop } from './packet-pulse'
+import { unlockPacketAudio } from './packet-sound'
 import { buildPhysicalRack, RACK_SLOT_COUNT, type PhysicalRack } from './rack-mesh'
 import { setVectorTextInvalidator } from './vector-text'
 import { buildWorkshop } from './workshop'
@@ -40,6 +46,22 @@ const GLIDE_SECONDS = 0.55
 const WIN_TITLE_H = 26 // px on the 640x384 canvas
 const WIN_TASKBAR_H = 34
 const WIN_BODY_BOTTOM = 384 - WIN_TASKBAR_H
+
+const PDU_CURSOR_SVG = [
+  '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">',
+  '<rect x="12" y="14" width="19" height="14" rx="2.6" fill="#0f172a" fill-opacity="0.22"/>',
+  '<rect x="11" y="12.5" width="19" height="14" rx="2.5" fill="#ffffff"/>',
+  '<polygon points="12.2,25.5 20.5,19.4 28.8,25.5" fill="#e0f2fe"/>',
+  '<path d="M12.2 13.6 L20.5 20.2 L28.8 13.6 Z" fill="#bae6fd" fill-opacity="0.6"/>',
+  '<path d="M12.2 25.3 L17.6 20.6 M28.8 25.3 L23.4 20.6" stroke="#93c5fd" stroke-width="1.2" stroke-linecap="round"/>',
+  '<path d="M12 13.8 L20.5 20.4 L29 13.8" fill="none" stroke="#0284c7" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round"/>',
+  '<rect x="11" y="12.5" width="19" height="14" rx="2.5" fill="none" stroke="#0f172a" stroke-width="1.75"/>',
+  '<path d="M7 2.5 V11.5 M2.5 7 H11.5" stroke="#0f172a" stroke-width="4.2" stroke-linecap="round"/>',
+  '<path d="M7 2.5 V11.5 M2.5 7 H11.5" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"/>',
+  '<circle cx="7" cy="7" r="1.05" fill="#0284c7"/>',
+  '</svg>',
+].join('')
+const PDU_CURSOR = `url("data:image/svg+xml,${encodeURIComponent(PDU_CURSOR_SVG)}") 7 7, crosshair`
 
 const LEDS: Record<LedState, [color: number, emissive: number, intensity: number]> = {
   down: [0xef4444, 0xdc2626, 1.6],
@@ -86,6 +108,7 @@ export class LabEngine {
   private readonly hw: Hardware
   private readonly cabinet: PhysicalCabinet
   private readonly rack: PhysicalRack
+  private readonly pulses: PacketPulseSystem
   private readonly screens = new Map<string, ScreenSurface>()
 
   private width = 1
@@ -104,6 +127,8 @@ export class LabEngine {
   private showedMoveTip = false
   private saveTimer = 0
   private ghostHiddenDevice: string | null = null
+  private initialized = false
+  private readonly prevApJoined = new Map<string, string | null>()
 
   // Adaptive resolution: drops only while things move on a slow GPU.
   private scale = 1
@@ -181,8 +206,10 @@ export class LabEngine {
     )
     this.cabinet = buildPhysicalCabinet(scene)
     this.rack = buildPhysicalRack(scene)
+    this.pulses = new PacketPulseSystem(scene)
     buildWorkshop(scene)
     this.world.colliders.push(...this.hw.colliders)
+    onTraffic((e) => this.handleTraffic(e))
 
     session.onNetwork = laptopSession.onNetwork = this.networkChanged
     session.onTerminal = cmd.onTerminal = this.terminalChanged
@@ -203,10 +230,14 @@ export class LabEngine {
         this.markScreensByKind('laptop')
         this.invalidate()
       }
+      if (now.pduMode !== was.pduMode) {
+        this.renderer.domElement.style.cursor = now.pduMode ? PDU_CURSOR : 'default'
+      }
     })
 
     if (!this.restore()) this.spawnStarters()
     this.linksChanged()
+    this.initialized = true
     this.syncCabinetStock()
     this.syncRackDisplay()
 
@@ -342,7 +373,10 @@ export class LabEngine {
   }
 
   reset() {
+    this.initialized = false
+    this.pulses.clear((p) => this.restorePortLed(p))
     this.clearCables()
+    this.prevApJoined.clear()
     this.setRackPreview(null)
     this.closeConsole()
     for (const id of this.hw.getDeviceIds()) {
@@ -376,9 +410,16 @@ export class LabEngine {
     this.renderer.shadowMap.needsUpdate = true
     this.spawnStarters()
     this.linksChanged()
+    this.initialized = true
     this.markScreensByKind('pc')
     this.markScreensByKind('laptop')
-    useUi.setState((s) => ({ devicesRev: s.devicesRev + 1, contextMenu: null, directCliDevice: null }))
+    useUi.setState((s) => ({
+      devicesRev: s.devicesRev + 1,
+      contextMenu: null,
+      directCliDevice: null,
+      pduMode: false,
+      pduSource: null,
+    }))
     this.syncCabinetStock()
     this.syncRackDisplay()
     this.cancelSave()
@@ -723,7 +764,7 @@ export class LabEngine {
     }
     const ui = useUi.getState()
     const wasAway = ui.zoomedDevice !== null || ui.cabinetOpen || ui.rackOpen
-    useUi.setState({ focusDevice: targetId, zoomedDevice: null, cabinetOpen: false, rackOpen: false, selectedRackSlot: null, hoveredCabinetKind: null, app })
+    useUi.setState({ focusDevice: targetId, zoomedDevice: null, cabinetOpen: false, rackOpen: false, selectedRackSlot: null, hoveredCabinetKind: null, pduMode: false, pduSource: null, app })
     this.cabinet.setHoverBay(null)
     this.setRackPreview(null)
     this.rack.setSelectedSlot(null)
@@ -747,7 +788,7 @@ export class LabEngine {
     }
     const ui = useUi.getState()
     const wasAway = ui.zoomedDevice !== null || ui.cabinetOpen || ui.rackOpen
-    useUi.setState({ focusDevice: targetId, zoomedDevice: null, cabinetOpen: false, rackOpen: false, selectedRackSlot: null, hoveredCabinetKind: null, laptopApp })
+    useUi.setState({ focusDevice: targetId, zoomedDevice: null, cabinetOpen: false, rackOpen: false, selectedRackSlot: null, hoveredCabinetKind: null, pduMode: false, pduSource: null, laptopApp })
     this.cabinet.setHoverBay(null)
     this.setRackPreview(null)
     this.rack.setSelectedSlot(null)
@@ -828,7 +869,7 @@ export class LabEngine {
     const ui = useUi.getState()
     const wasAway = ui.zoomedDevice !== null || ui.cabinetOpen || ui.rackOpen
     if (!wasAway) this.home = { pos: this.camera.position.clone(), target: this.controls.target.clone() }
-    useUi.setState({ cabinetOpen: true, rackOpen: false, selectedRackSlot: null, zoomedDevice: null, hoveredCabinetKind: null, contextMenu: null })
+    useUi.setState({ cabinetOpen: true, rackOpen: false, selectedRackSlot: null, zoomedDevice: null, hoveredCabinetKind: null, contextMenu: null, pduMode: false, pduSource: null })
     this.setRackPreview(null)
     this.rack.setSelectedSlot(null)
     const pose = this.cabinetPose()
@@ -848,7 +889,7 @@ export class LabEngine {
     const ui = useUi.getState()
     const wasAway = ui.zoomedDevice !== null || ui.cabinetOpen || ui.rackOpen
     if (!wasAway) this.home = { pos: this.camera.position.clone(), target: this.controls.target.clone() }
-    useUi.setState({ rackOpen: true, cabinetOpen: false, hoveredCabinetKind: null, zoomedDevice: null, contextMenu: null, directCliDevice: null })
+    useUi.setState({ rackOpen: true, cabinetOpen: false, hoveredCabinetKind: null, zoomedDevice: null, contextMenu: null, directCliDevice: null, pduMode: false, pduSource: null })
     this.cabinet.setHoverBay(null)
     const pose = this.rackPose()
     this.startGlide(pose.pos, pose.target, () => {
@@ -859,6 +900,148 @@ export class LabEngine {
   toggleRack = () => {
     if (useUi.getState().rackOpen) this.closeConsole()
     else this.openRack()
+  }
+
+  /** Toggles two-click Simple PDU (Mail icon) ping mode. */
+  togglePduMode = () => {
+    const ui = useUi.getState()
+    if (ui.pduMode) {
+      useUi.setState({ pduMode: false, pduSource: null })
+      return
+    }
+    if (ui.consoleOpen || ui.cabinetOpen || ui.zoomedDevice) this.closeConsole()
+    useUi.setState({ pduMode: true, pduSource: null, contextMenu: null })
+  }
+
+  private devicePrimaryIp(id: string, fromId?: string): string | null {
+    const { lab } = this.session
+    const inst = lab.devices[id]
+    if (!inst) return null
+    if (inst.kind === 'pc' || inst.kind === 'laptop') return hostInfo(lab, id).ip
+    if (inst.kind === 'wlc') return lab.wireless.wlcs[id]?.mgmtIp ?? null
+    if (inst.kind === 'ap') return lab.wireless.aps[id]?.ip ?? null
+    const cfg = lab.configs[id]
+    if (!cfg) return null
+    if (inst.kind === 'switch') {
+      const s1 = cfg.svis[1]
+      if (s1?.adminUp && isValidIPv4(s1.ip)) return s1.ip
+      const anySvi = Object.values(cfg.svis).find((s) => s.adminUp && isValidIPv4(s.ip))
+      return anySvi ? anySvi.ip : null
+    }
+    if (fromId) {
+      const linked = lab.ports.find((p) => p.deviceId === id && p.portType === 'ethernet' && p.peer?.deviceId === fromId)
+      const linkedCfg = linked ? cfg.ports[linked.portName] : null
+      if (linkedCfg?.adminUp && isValidIPv4(linkedCfg.ip)) return linkedCfg.ip
+    }
+    const g1 = cfg.ports['Gig0/1']
+    if (g1?.adminUp && isValidIPv4(g1.ip)) return g1.ip
+    const anyPort = Object.values(cfg.ports).find((p) => p.adminUp && isValidIPv4(p.ip))
+    return anyPort ? anyPort.ip : null
+  }
+
+  private canIosDevicePing(devId: string, target: string): boolean {
+    const { lab } = this.session
+    const cfg = lab.configs[devId]
+    if (!cfg) return false
+    for (const p of Object.values(cfg.ports)) {
+      if (p.adminUp && p.ip === target) return true
+    }
+    if (cfg.type === 'switch') {
+      for (const svi of Object.values(cfg.svis)) {
+        if (svi.adminUp && svi.ip === target) return true
+      }
+      const s1 = cfg.svis[1]
+      if (!s1?.adminUp || !sameNet(s1.ip, target, s1.mask)) return false
+      if (devId === 'switch' && target === '192.168.1.1' && lab.network.switchToRouter) return true
+      if (devId === 'switch' && target === '192.168.1.10' && lab.network.pcToSwitch) return true
+      return switchVlanNeighbors(lab, devId, 1).some((n) => n.ip === target)
+    }
+    for (const p of Object.values(cfg.ports)) {
+      if (!p.adminUp || !sameNet(p.ip, target, p.mask)) continue
+      const link = findPort(lab, devId, p.name)
+      if (!link?.peer || !isPortLinkUp(lab, link)) continue
+      const peerId = link.peer.deviceId
+      const peerKind = lab.devices[peerId]?.kind
+      if (peerKind === 'pc') {
+        const h = hostInfo(lab, peerId)
+        if (h.ip === target && sameNet(p.ip, h.ip, h.mask)) return true
+      }
+      if (peerKind === 'wlc' && lab.wireless.wlcs[peerId]?.mgmtIp === target) return true
+      if (peerKind === 'ap' && lab.wireless.aps[peerId]?.ip === target) return true
+      if (peerKind === 'router' && lab.configs[peerId]?.ports[link.peer.portName]?.ip === target) return true
+      if (peerKind === 'switch') {
+        const swCfg = lab.configs[peerId]
+        const swPort = swCfg.ports[link.peer.portName]
+        for (const vid of Object.keys(swCfg.vlans).map(Number)) {
+          if (vlanAllowedOnSwitchPort(swPort, vid) && switchVlanNeighbors(lab, peerId, vid).some((n) => n.ip === target)) {
+            return true
+          }
+        }
+      }
+    }
+    if (target === '203.0.113.1' && cfg.ports['Gig0/0']?.adminUp) return true
+    if (target === '8.8.8.8' && cfg.ports['Gig0/0']?.adminUp && cfg.staticRoutes.some((r) => r.dest === '0.0.0.0')) return true
+    return false
+  }
+
+  private handlePduClick(devId: string) {
+    const ui = useUi.getState()
+    const inst = this.session.lab.devices[devId]
+    if (!inst) return
+    if (!ui.pduSource) {
+      if (inst.kind === 'ap') {
+        showToast('Select a PC, Laptop, Switch, Router, or WLC as ping source')
+        return
+      }
+      useUi.setState({ pduSource: devId })
+      return
+    }
+    useUi.setState({ pduMode: false, pduSource: null })
+    this.sendSimplePdu(ui.pduSource, devId)
+  }
+
+  private sendSimplePdu(srcId: string, dstId: string) {
+    const { lab } = this.session
+    const src = lab.devices[srcId]
+    const dst = lab.devices[dstId]
+    if (!src || !dst) return
+    const dstIp = this.devicePrimaryIp(dstId, srcId)
+    if (!dstIp) {
+      showToast(`Ping Failed: ${dst.label} has no IP address configured`)
+      return
+    }
+    let ok = false
+    let ms = 1
+    let reason = 'Unreachable'
+    if (src.kind === 'pc' || src.kind === 'laptop' || src.kind === 'wlc') {
+      const echo =
+        src.kind === 'laptop'
+          ? pingFromLaptop(lab, dstIp, srcId)
+          : src.kind === 'wlc'
+            ? pingFromWlc(lab, dstIp, srcId)
+            : pingFromPc(lab, dstIp, srcId)
+      ok = echo.kind === 'reply'
+      ms = echo.kind === 'reply' ? echo.ms : 0
+      reason = echo.kind === 'failed' ? 'No link' : echo.kind === 'timeout' ? 'Timed out' : 'Unreachable'
+    } else {
+      ok = this.canIosDevicePing(srcId, dstIp)
+      ms = 1
+      reason = 'Unreachable'
+    }
+
+    emitTraffic({
+      kind: ok ? 'icmp-req' : 'icmp-fail',
+      fromDeviceId: srcId,
+      targetIp: dstIp,
+      toDeviceId: dstId,
+      roundTrip: ok,
+    })
+
+    if (ok) {
+      showToast(`Ping Successful: ${src.label} -> ${dst.label} (${dstIp}) · ${ms < 1 ? '<1' : ms}ms`)
+    } else {
+      showToast(`Ping Failed: ${src.label} -> ${dst.label} (${dstIp}) — ${reason}`)
+    }
   }
 
   closeConsole = () => {
@@ -911,6 +1094,7 @@ export class LabEngine {
 
   private clearCables() {
     this.cancelDrag()
+    this.pulses.clear((p) => this.restorePortLed(p))
     for (const cable of this.cables) {
       for (const p of cable.ports) if (p) p.occupied = false
       cable.dispose()
@@ -937,6 +1121,122 @@ export class LabEngine {
     this.session.setLinks(
       this.cables.map((c) => ({ console: c.body.isConsole, ends: [c.ports[0]?.id ?? null, c.ports[1]?.id ?? null] })),
     )
+  }
+
+  private restorePortLed(view: PortView) {
+    const lp = this.session.lab.ports.find((p) => p.id === view.id)
+    if (!lp) return
+    const [color, emissive, intensity] = LEDS[ledState(this.session.lab, lp)]
+    view.led.color.setHex(color)
+    view.led.emissive.setHex(emissive)
+    view.led.emissiveIntensity = intensity
+  }
+
+  private findDeviceByIp(ip: string): string | null {
+    const { lab } = this.session
+    for (const [id, host] of Object.entries(lab.hosts)) {
+      if (host.ip === ip) return id
+    }
+    for (const [id, wlc] of Object.entries(lab.wireless.wlcs)) {
+      if (wlc.mgmtIp === ip) return id
+    }
+    for (const [id, ap] of Object.entries(lab.wireless.aps)) {
+      if (ap.ip === ip) return id
+    }
+    for (const [id, cfg] of Object.entries(lab.configs)) {
+      for (const p of Object.values(cfg.ports)) {
+        if (p.adminUp && p.ip === ip) return id
+      }
+      for (const svi of Object.values(cfg.svis)) {
+        if (svi.adminUp && svi.ip === ip) return id
+      }
+    }
+    return null
+  }
+
+  private tracePulseHops(fromDeviceId: string, toDeviceId: string | null): PulseHop[] {
+    if (toDeviceId && fromDeviceId === toDeviceId) return []
+    const { lab } = this.session
+    const adj = new Map<string, { nextId: string; hop: PulseHop }[]>()
+    const addEdge = (a: string, b: string, hop: PulseHop) => {
+      let list = adj.get(a)
+      if (!list) {
+        list = []
+        adj.set(a, list)
+      }
+      list.push({ nextId: b, hop })
+    }
+
+    const portById = new Map(lab.ports.map((p) => [p.id, p]))
+    for (const cable of this.cables) {
+      if (cable.body.isConsole) continue
+      const [p0, p1] = cable.ports
+      if (!p0 || !p1) continue
+      const lp0 = portById.get(p0.id)
+      const lp1 = portById.get(p1.id)
+      if (!lp0 || !lp1 || !isPortLinkUp(lab, lp0) || !isPortLinkUp(lab, lp1)) continue
+      addEdge(p0.deviceId, p1.deviceId, { kind: 'cable', cable, reverse: false, fromPort: p0, toPort: p1 })
+      addEdge(p1.deviceId, p0.deviceId, { kind: 'cable', cable, reverse: true, fromPort: p1, toPort: p0 })
+    }
+
+    for (const lapId of Object.keys(lab.wireless.laptops)) {
+      const assoc = activeLaptopAssociation(lab, lapId)
+      if (!assoc) continue
+      const lp = this.hw.getDevicePose(lapId)
+      const ap = this.hw.getDevicePose(assoc.apId)
+      const lapPos = new Vector3(lp.x, (lp.y ?? 0) + 1.0, lp.z)
+      const apPos = new Vector3(ap.x, (ap.y ?? 0) + 0.55, ap.z)
+      addEdge(lapId, assoc.apId, { kind: 'air', fromPos: lapPos, toPos: apPos })
+      addEdge(assoc.apId, lapId, { kind: 'air', fromPos: apPos.clone(), toPos: lapPos.clone() })
+    }
+
+    if (toDeviceId) {
+      const queue = [fromDeviceId]
+      const visited = new Set<string>([fromDeviceId])
+      const prev = new Map<string, { from: string; hop: PulseHop }>()
+      for (let q = 0; q < queue.length; q++) {
+        const cur = queue[q]
+        if (cur === toDeviceId) {
+          const path: PulseHop[] = []
+          let node = toDeviceId
+          while (node !== fromDeviceId) {
+            const step = prev.get(node)!
+            path.push(step.hop)
+            node = step.from
+          }
+          path.reverse()
+          return path
+        }
+        for (const edge of adj.get(cur) ?? []) {
+          if (visited.has(edge.nextId)) continue
+          visited.add(edge.nextId)
+          prev.set(edge.nextId, { from: cur, hop: edge.hop })
+          queue.push(edge.nextId)
+        }
+      }
+    }
+
+    const first = adj.get(fromDeviceId)?.[0]
+    return first ? [first.hop] : []
+  }
+
+  private handleTraffic(e: TrafficEvent) {
+    const { lab } = this.session
+    let toDeviceId = e.toDeviceId ?? (e.targetIp ? this.findDeviceByIp(e.targetIp) : null)
+    if (!toDeviceId && e.targetIp) {
+      const gwIp = lab.hosts[e.fromDeviceId]?.gateway ?? lab.wireless.wlcs[e.fromDeviceId]?.mgmtGateway
+      const gwDev = gwIp ? this.findDeviceByIp(gwIp) : null
+      toDeviceId = gwDev ?? Object.entries(lab.devices).find(([, d]) => d.kind === 'router')?.[0] ?? null
+    }
+    const hops = this.tracePulseHops(e.fromDeviceId, toDeviceId)
+    if (hops.length === 0) return
+    const returnKind = 'icmp-rep'
+    this.pulses.spawn(hops, e.kind, {
+      delay: e.delay,
+      roundTrip: Boolean(e.roundTrip && toDeviceId !== null),
+      returnKind,
+    })
+    this.invalidate()
   }
 
   private networkChanged = () => {
@@ -978,6 +1278,19 @@ export class LabEngine {
       this.hw.setStatusLed(lapId, lc, le, li)
     }
     this.hw.syncWifiLinks(associations)
+
+    if (this.initialized) {
+      for (const [apId, wlcId] of Object.entries(net.apJoinedWlcId)) {
+        if (wlcId && this.prevApJoined.get(apId) !== wlcId) {
+          for (let i = 0; i < 2; i++) {
+            this.handleTraffic({ kind: 'capwap', fromDeviceId: apId, toDeviceId: wlcId, roundTrip: true, delay: i * 0.24 })
+          }
+        }
+      }
+    }
+
+    this.prevApJoined.clear()
+    for (const [apId, wlcId] of Object.entries(net.apJoinedWlcId)) this.prevApJoined.set(apId, wlcId)
 
     const anyWifiConnected = associations.length > 0
     useUi.setState((s) => ({ wifiConnected: anyWifiConnected, wifiRev: s.wifiRev + 1 }))
@@ -1156,6 +1469,16 @@ export class LabEngine {
       active = true
     } else if (this.controls.enabled && this.controls.update(dt)) active = true
 
+    if (
+      this.pulses.update(
+        dt,
+        (c) => this.cables.includes(c) && Boolean(c.ports[0] && c.ports[1]),
+        (p) => this.restorePortLed(p),
+      )
+    ) {
+      active = true
+    }
+
     for (const [hostId, surf] of this.screens) {
       if (!surf.dirty) continue
       surf.dirty = false
@@ -1167,6 +1490,7 @@ export class LabEngine {
     // The last frame before resting is always drawn at full resolution.
     if (!active && this.scale < 1) this.setScale(1)
     this.renderer.render(this.scene, this.camera)
+    if (this.frames === 0) this.pulses.finishFirstRender()
     this.frames++
 
     this.lastTime = active ? now : 0
@@ -1949,7 +2273,12 @@ export class LabEngine {
   }
 
   private onDown = (e: PointerEvent) => {
+    unlockPacketAudio()
     if (e.button === 2 && e.pointerType === 'mouse') {
+      if (useUi.getState().pduMode) {
+        useUi.setState({ pduMode: false, pduSource: null })
+        return
+      }
       this.rightPress = { x: e.clientX, y: e.clientY }
       if (this.controls.enabled && !this.drag && !this.glide && !this.devicePress) {
         this.controls.beginLook(e, 6)
@@ -1970,6 +2299,12 @@ export class LabEngine {
     }
     if (e.button !== 0 && e.pointerType === 'mouse') return
     this.aim(e)
+
+    if (useUi.getState().pduMode) {
+      const dev = this.pickDevice()
+      if (dev) this.handlePduClick(dev.id)
+      return
+    }
 
     const grab = this.pickPlug()
     if (grab) {
@@ -2181,6 +2516,10 @@ export class LabEngine {
     if (e.pointerType === 'touch' || e.buttons || this.glide || useUi.getState().consoleOpen) return
     this.aim(e)
     const ui = useUi.getState()
+    if (ui.pduMode) {
+      this.renderer.domElement.style.cursor = PDU_CURSOR
+      return
+    }
     const zoomed = ui.zoomedDevice
     const plug = this.pickPlug()
     const wire = plug ? null : this.pickWire()

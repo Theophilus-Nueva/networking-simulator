@@ -1,5 +1,6 @@
 import { getEngine } from '../lab'
 import { CABLE_LENGTHS, MAX_CABLES } from '../physics/constants'
+import { unlockPacketAudio } from '../scene/packet-sound'
 import { useUi } from '../store/ui'
 
 const SWATCHES = [
@@ -14,7 +15,7 @@ const solid = `${button} px-3 text-white`
 const outline = `${button} px-2.5 bg-white border border-slate-200`
 
 export function Toolbar() {
-  const { color, cableLength, cableCount, consoleOpen, status, wifiConnected, cabinetOpen, rackOpen } = useUi()
+  const { color, cableLength, cableCount, consoleOpen, status, wifiConnected, cabinetOpen, rackOpen, soundEnabled, pduMode } = useUi()
   return (
     <div
       inert={consoleOpen || status !== 'ready'}
@@ -113,6 +114,48 @@ export function Toolbar() {
           </button>
           <button type="button" onClick={() => getEngine()?.autoWire()} className={`${outline} hover:bg-slate-100 text-slate-700`}>
             Auto-Wire
+          </button>
+          <button
+            type="button"
+            aria-label="Packet sound"
+            aria-pressed={soundEnabled}
+            title={soundEnabled ? 'Mute packet sound effects' : 'Unmute packet sound effects'}
+            onClick={() => {
+              const next = !soundEnabled
+              if (next) unlockPacketAudio()
+              useUi.setState({ soundEnabled: next })
+            }}
+            className={`${outline} px-2 hover:bg-slate-100 ${soundEnabled ? 'text-slate-800' : 'text-slate-400'} inline-flex items-center justify-center`}
+          >
+            {soundEnabled ? (
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5" aria-hidden="true">
+                <path d="M10 4.5 6 8H3.5v4H6l4 3.5V4.5z" />
+                <path d="M13.5 7.5a3.6 3.6 0 0 1 0 5" />
+                <path d="M15.8 5.5a6.5 6.5 0 0 1 0 9" />
+              </svg>
+            ) : (
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5" aria-hidden="true">
+                <path d="M10 4.5 6 8H3.5v4H6l4 3.5V4.5z" />
+                <line x1="13.5" y1="8" x2="17" y2="12" />
+                <line x1="17" y1="8" x2="13.5" y2="12" />
+              </svg>
+            )}
+          </button>
+          <button
+            type="button"
+            aria-label="Ping tool"
+            aria-pressed={pduMode}
+            title="Simple PDU Ping: click a source device, then a destination device"
+            onClick={() => {
+              unlockPacketAudio()
+              getEngine()?.togglePduMode()
+            }}
+            className={`${pduMode ? `${solid} bg-sky-600 hover:bg-sky-700 px-2.5` : `${outline} hover:bg-slate-100 text-slate-800`} inline-flex items-center justify-center`}
+          >
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4" aria-hidden="true">
+              <rect x="2.5" y="4.5" width="15" height="11" rx="2" />
+              <path d="m3.5 6 6.5 4.75L16.5 6" />
+            </svg>
           </button>
           <button
             type="button"

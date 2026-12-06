@@ -1,4 +1,5 @@
 import { hostInfo, laptopLinkUp, pcLinkUp, pingFromLaptop, pingFromPc, type Echo } from '../network/reach'
+import { emitTraffic } from '../network/traffic'
 import type { Lab } from '../network/types'
 import {
   activeLaptopWlan, AP_WIFI_BSSID_PREFIX, connectLaptopWifi, disconnectLaptopWifi, rssiToPercent,
@@ -316,6 +317,12 @@ export class CmdSession {
     // Each echo is checked when it is sent, so pulling a cable or dropping Wi-Fi mid-ping shows up.
     const send = () => {
       const echo = this.sendPing(target)
+      emitTraffic({
+        kind: echo.kind === 'reply' ? 'icmp-req' : 'icmp-fail',
+        fromDeviceId: this.host,
+        targetIp: target,
+        roundTrip: echo.kind === 'reply',
+      })
       const ms = echo.kind === 'reply' ? vary(echo.ms, sent) : 0
       sent++
       if (echo.kind === 'reply') {
@@ -349,11 +356,19 @@ export class CmdSession {
     if (!target) return
     this.append(`\nTracing route to ${target} over a maximum of 30 hops\n`)
     const echo = this.sendPing(target)
+    const hopIps: (string | null)[] = echo.hops.map((ip) => ip)
     const steps = echo.hops.map((ip, i) => hopRow(i + 1, hopTime(i), ip))
-    if (echo.kind === 'failed') steps.push(`${hopRow(1, '', '').slice(0, 3)}  General failure.`)
-    else if (echo.kind === 'unreachable') steps.push(`${String(steps.length + 1).padStart(3)}  ${echo.from}  reports: Destination host unreachable.`)
-    else if (echo.kind === 'timeout') {
-      for (let n = steps.length + 1; n <= 30; n++) steps.push(hopRow(n, '*', 'Request timed out.'))
+    if (echo.kind === 'failed') {
+      hopIps.push(null)
+      steps.push(`${hopRow(1, '', '').slice(0, 3)}  General failure.`)
+    } else if (echo.kind === 'unreachable') {
+      hopIps.push(null)
+      steps.push(`${String(steps.length + 1).padStart(3)}  ${echo.from}  reports: Destination host unreachable.`)
+    } else if (echo.kind === 'timeout') {
+      for (let n = steps.length + 1; n <= 30; n++) {
+        hopIps.push(null)
+        steps.push(hopRow(n, '*', 'Request timed out.'))
+      }
     }
     const finish = () => {
       this.append('\nTrace complete.\n')
@@ -364,7 +379,14 @@ export class CmdSession {
       this.done()
     }
     const next = () => {
+      const hopIp = hopIps.shift() ?? null
       this.append(steps.shift()!)
+      emitTraffic({
+        kind: 'tracert',
+        fromDeviceId: this.host,
+        targetIp: hopIp ?? target,
+        roundTrip: Boolean(hopIp),
+      })
       if (steps.length) this.timer = setTimeout(next, 350)
       else finish()
       this.onTerminal()

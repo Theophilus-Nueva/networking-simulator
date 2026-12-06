@@ -1,6 +1,7 @@
 import { saveStartup } from '../network/lab'
-import { switchVlanNeighbors } from '../network/reach'
+import { hostInfo, sameNet, switchVlanNeighbors } from '../network/reach'
 import { findPort, isPortLinkUp, vlanAllowedOnSwitchPort } from '../network/topology'
+import { emitTraffic } from '../network/traffic'
 import type { DevId, Lab } from '../network/types'
 import { buildRunningConfig } from './running-config'
 import { executeShowCommand } from './show'
@@ -99,19 +100,21 @@ export function runExecCommand(lab: Lab, devId: DevId, fullCmd: string) {
       for (const svi of Object.values(cfg.svis)) {
         if (svi.ip === target && svi.adminUp) reachable = true;
       }
-      const sviUp = !!(cfg.svis[1] && cfg.svis[1].adminUp);
-      if (!reachable && sviUp) {
+      const s1 = cfg.svis[1];
+      if (!reachable && s1?.adminUp && sameNet(s1.ip, target, s1.mask)) {
         if (devId === 'switch' && target === '192.168.1.1' && lab.network.switchToRouter) reachable = true;
         else if (devId === 'switch' && target === '192.168.1.10' && lab.network.pcToSwitch) reachable = true;
         else reachable = switchVlanNeighbors(lab, devId, 1).some((n) => n.ip === target);
       }
     } else {
       for (const p of Object.values(cfg.ports)) {
-        if (!p.adminUp) continue;
+        if (!p.adminUp || !sameNet(p.ip, target, p.mask)) continue;
         const link = findPort(lab, devId, p.name);
         if (!link?.peer || !isPortLinkUp(lab, link)) continue;
-        if (link.peer.deviceId === 'pc' && lab.hosts[link.peer.deviceId]?.ip === target) reachable = true;
-        else if (lab.devices[link.peer.deviceId]?.kind === 'switch') {
+        if (lab.devices[link.peer.deviceId]?.kind === 'pc') {
+          const h = hostInfo(lab, link.peer.deviceId);
+          if (h.ip === target && sameNet(p.ip, h.ip, h.mask)) reachable = true;
+        } else if (lab.devices[link.peer.deviceId]?.kind === 'switch') {
           const swId = link.peer.deviceId;
           const swCfg = lab.configs[swId];
           const swPort = swCfg.ports[link.peer.portName];
@@ -126,6 +129,16 @@ export function runExecCommand(lab: Lab, devId: DevId, fullCmd: string) {
       if (target === '8.8.8.8' && cfg.ports['Gig0/0'].adminUp && cfg.staticRoutes.some(r => r.dest === '0.0.0.0')) reachable = true;
     }
 
+    for (let i = 0; i < 3; i++) {
+      emitTraffic({
+        kind: reachable ? 'icmp-req' : 'icmp-fail',
+        fromDeviceId: devId,
+        targetIp: target,
+        roundTrip: reachable,
+        delay: i * 0.22,
+      })
+    }
+
     const seq = reachable ? '!!!!!' : '.....';
     const pct = reachable ? '100 percent (5/5), round-trip min/avg/max = 1/2/4 ms' : '0 percent (0/5)';
     return [
@@ -138,7 +151,11 @@ export function runExecCommand(lab: Lab, devId: DevId, fullCmd: string) {
   if (verb === 'traceroute') {
     const target = tokens[1];
     if (!target || !isValidIPv4(target)) return '% Incomplete command.';
-    if (cfg.type === 'router' && cfg.ports['Gig0/0'].adminUp && (target === '8.8.8.8' || target === '203.0.113.1')) {
+    const routed = cfg.type === 'router' && cfg.ports['Gig0/0'].adminUp && (target === '8.8.8.8' || target === '203.0.113.1');
+    for (let i = 0; i < 2; i++) {
+      emitTraffic({ kind: 'tracert', fromDeviceId: devId, targetIp: target, roundTrip: routed, delay: i * 0.28 })
+    }
+    if (routed) {
       return `Type escape sequence to abort.\nTracing the route to ${target}\n  1 203.0.113.1 4 msec 2 msec 2 msec${target === '8.8.8.8' ? '\n  2 8.8.8.8 11 msec 9 msec 10 msec' : ''}`;
     }
     return `Type escape sequence to abort.\nTracing the route to ${target}\n  1  *  *  *`;

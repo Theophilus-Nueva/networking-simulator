@@ -705,3 +705,70 @@ test('navigates Windows-style desktop, Start menu, window controls, and Network 
   await page.getByRole('button', { name: 'Command Prompt', exact: true }).click()
   await expect(page.getByRole('region', { name: 'Laptop Command Prompt', exact: true })).toBeVisible()
 })
+
+test('animates 3D packet pulses along connected cables automatically without a Realtime toggle', async ({ page }) => {
+  await settled(page)
+  const baseGeom = (await stats(page)).geometries
+  await expect(page.getByRole('button', { name: 'Realtime', exact: true })).toHaveCount(0)
+
+  // Auto-Wire triggers CAPWAP join pulses automatically
+  await page.getByRole('button', { name: 'Auto-Wire' }).click()
+  await expect.poll(async () => page.evaluate('lab.pulses.totalEmitted'), { timeout: 5_000 }).toBeGreaterThan(0)
+  await settled(page)
+
+  // CLI ping automatically animates 3D packet beads along cables
+  await page.getByRole('button', { name: 'C:\\ CMD' }).click()
+  const input = page.getByLabel('Command Prompt input')
+  await expect(input).toBeFocused({ timeout: 15_000 })
+  const beforePing = await page.evaluate('lab.pulses.totalEmitted') as number
+  await input.fill('ping 192.168.1.1')
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('log')).toContainText('Reply from 192.168.1.1', { timeout: 8_000 })
+  await expect.poll(async () => page.evaluate('lab.pulses.totalEmitted'), { timeout: 5_000 }).toBeGreaterThan(beforePing)
+  await page.waitForTimeout(80)
+  await page.screenshot({ path: 'test-results/packet-pulses-chromium.png' })
+
+  await page.getByRole('button', { name: 'Step Back' }).click()
+  await page.waitForFunction('!window.lab.glide', { timeout: 5_000 })
+
+  // Reset returns cleanly to idle with no active beads or geometry leak
+  await page.getByRole('button', { name: 'Reset' }).click()
+  await settled(page)
+  expect(await page.evaluate('lab.pulses.activeCount')).toBe(0)
+  expect((await stats(page)).geometries).toBeLessThanOrEqual(baseGeom)
+})
+
+test('pings between two devices by clicking source and destination with the mail ping tool', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'mouse click')
+  await settled(page)
+
+  const mailBtn = page.getByRole('button', { name: 'Ping tool', exact: true })
+  const pc = await locate(page, { device: 'pc' })
+  const rtr = await locate(page, { device: 'router' })
+
+  // Before wiring cables: PC1 -> Router1 reports Ping Failed
+  await mailBtn.click()
+  const promptBanner = page.getByRole('region', { name: 'Ping tool prompt' })
+  await expect(promptBanner).toContainText('Click a source device to ping from')
+  await page.mouse.click(pc.x, pc.y)
+  await expect(promptBanner).toContainText('Ping from PC1 -> Click destination device')
+  await page.mouse.click(rtr.x, rtr.y)
+  await expect(page.getByRole('status')).toContainText('Ping Failed: PC1 -> Router1')
+
+  // Wire lab + Mail tool PC1 -> Router1: succeeds & automatically animates packet bead
+  await page.getByRole('button', { name: 'Auto-Wire' }).click()
+  await settled(page)
+  await mailBtn.click()
+  await expect(promptBanner).toBeVisible()
+  await expect(page.locator('canvas')).toHaveCSS('cursor', /data:image\/svg\+xml/)
+  await page.mouse.click(pc.x, pc.y)
+  await expect(promptBanner).toContainText('Ping from PC1')
+  await page.screenshot({ path: 'test-results/mail-ping-prompt-chromium.png' })
+  const beforeCount = await page.evaluate('lab.pulses.totalEmitted') as number
+  await page.mouse.click(rtr.x, rtr.y)
+  await expect(page.locator('canvas')).toHaveCSS('cursor', 'default')
+  await expect(page.getByRole('status')).toContainText('Ping Successful: PC1 -> Router1 (192.168.1.1)')
+  await expect.poll(async () => page.evaluate('lab.pulses.totalEmitted'), { timeout: 5_000 }).toBeGreaterThan(beforeCount)
+  await page.waitForTimeout(350)
+  await page.screenshot({ path: 'test-results/ping-bead-prominent-chromium.png' })
+})

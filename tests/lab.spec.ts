@@ -667,3 +667,41 @@ test('spawns short, default, and long cables and persists their lengths across r
     { len: 21.6, key: 'default' },
   ])
 })
+
+test('navigates Windows-style desktop, Start menu, window controls, and Network Info on PC and Laptop', async ({ page }) => {
+  // Open PC screen into Terminal inside Windows shell
+  await page.getByRole('button', { name: '>_ Console' }).click()
+  await expect(page.getByLabel('Console', { exact: true })).toBeVisible({ timeout: 15_000 })
+
+  // Open Start menu, search/launch Network Info, verify PC IPv4 details
+  await page.getByRole('button', { name: 'Start', exact: true }).click()
+  const startMenu = page.getByRole('dialog', { name: 'Start menu' })
+  await expect(startMenu).toBeVisible()
+  await startMenu.getByRole('button', { name: 'Launch Network Info' }).click()
+  await expect(startMenu).toBeHidden()
+  const pcNet = page.getByRole('region', { name: 'Network Info', exact: true })
+  await expect(pcNet).toContainText('192.168.1.10')
+
+  // Minimize to Windows Desktop & launch Browser from desktop shortcut
+  await page.getByRole('button', { name: 'Minimize window' }).click()
+  await expect(page.getByRole('region', { name: 'Desktop', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Desktop: Browser' }).click()
+  await expect(page.getByRole('region', { name: 'Browser', exact: true })).toBeVisible()
+
+  // Toggle Restore -> Maximize -> Close window
+  await page.getByRole('button', { name: 'Restore window' }).click()
+  await expect(page.getByRole('button', { name: 'Maximize window' })).toBeVisible()
+  await page.getByRole('button', { name: 'Maximize window' }).click()
+  await page.getByRole('button', { name: 'Close window' }).click()
+  await expect(page.getByRole('region', { name: 'Desktop', exact: true })).toBeVisible()
+
+  await page.getByRole('button', { name: 'Step Back' }).click()
+
+  // Verify Laptop Windows taskbar & Network Info
+  await page.getByRole('button', { name: 'Laptop' }).click()
+  await expect(page.getByLabel('Laptop Wi-Fi')).toBeVisible({ timeout: 15_000 })
+  await page.getByRole('button', { name: 'Network Info', exact: true }).click()
+  await expect(page.getByLabel('Laptop Network Info')).toContainText('192.168.1.20')
+  await page.getByRole('button', { name: 'Command Prompt', exact: true }).click()
+  await expect(page.getByRole('region', { name: 'Laptop Command Prompt', exact: true })).toBeVisible()
+})

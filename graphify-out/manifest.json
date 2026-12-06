@@ -132,9 +132,9 @@
     "semantic_hash": ""
   },
   "src/scene/engine.ts": {
-    "mtime": 1796525483.8326592,
-    "seen": 1796525552.1318452,
-    "ast_hash": "78dbd7f93ec5c861e90f96ce8e5364d1",
+    "mtime": 1796526592.71424,
+    "seen": 1796526894.924059,
+    "ast_hash": "144c8cde02b9e1e7bda801f792adb9ab",
     "semantic_hash": ""
   },
   "src/scene/textures.ts": {
@@ -150,9 +150,9 @@
     "semantic_hash": ""
   },
   "src/store/ui.ts": {
-    "mtime": 1796353350.4483724,
-    "seen": 1796353705.3116748,
-    "ast_hash": "ee5afa91e9dff45dff76865fe08a44e2",
+    "mtime": 1796526515.1603892,
+    "seen": 1796526894.924065,
+    "ast_hash": "2cd55f597df2c6f2ab6c72a0935f4244",
     "semantic_hash": ""
   },
   "src/test/cli-parity.test.ts": {
@@ -174,9 +174,9 @@
     "semantic_hash": ""
   },
   "src/ui/Terminal.tsx": {
-    "mtime": 1796295597.9178205,
-    "seen": 1796296191.107898,
-    "ast_hash": "d478ee40109edca42a5b00577ea78f51",
+    "mtime": 1796526632.0691066,
+    "seen": 1796526894.9240751,
+    "ast_hash": "e01e8d865787058f7d1bd4110a90c895",
     "semantic_hash": ""
   },
   "src/ui/Toast.tsx": {
@@ -192,9 +192,9 @@
     "semantic_hash": ""
   },
   "tests/lab.spec.ts": {
-    "mtime": 1796353422.6659968,
-    "seen": 1796353705.311714,
-    "ast_hash": "36632d71bfc905c61f98e497144b42b3",
+    "mtime": 1796526905.7351108,
+    "seen": 1796526961.7675111,
+    "ast_hash": "c3b29184f3f4b1dd215f9420a9c8d290",
     "semantic_hash": ""
   },
   "tsconfig.app.json": {
@@ -369,6 +369,18 @@
     "mtime": 1796510569.5295703,
     "seen": 1796512064.523702,
     "ast_hash": "15265015e548f4d58e9f858fda5781d7",
+    "semantic_hash": ""
+  },
+  "src/ui/WindowsDesktop.tsx": {
+    "mtime": 1796526631.8729079,
+    "seen": 1796526894.9240801,
+    "ast_hash": "0d7910d9b05ad4bfdf106f09d1b81ce7",
+    "semantic_hash": ""
+  },
+  "src/ui/windows-meta.ts": {
+    "mtime": 1796526631.7743335,
+    "seen": 1796526894.9240818,
+    "ast_hash": "495be2f7d7facf9b11954ee142ab62d4",
     "semantic_hash": ""
   },
   "package-lock.json": {

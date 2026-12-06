@@ -138,9 +138,9 @@
     "semantic_hash": ""
   },
   "src/scene/textures.ts": {
-    "mtime": 1796510949.3918912,
-    "seen": 1796512064.523694,
-    "ast_hash": "c74b25d5711f8f006d5fce019b06c184",
+    "mtime": 1796525905.3069365,
+    "seen": 1796525929.624643,
+    "ast_hash": "b85ec18015924e8e68853f2f8ba9b0a6",
     "semantic_hash": ""
   },
   "src/store/save.ts": {
@@ -336,9 +336,9 @@
     "semantic_hash": ""
   },
   "src/scene/workshop.ts": {
-    "mtime": 1796512047.9542503,
-    "seen": 1796512064.5236962,
-    "ast_hash": "bffefd8442743e70e89fb338f46e6dc2",
+    "mtime": 1796525886.8362784,
+    "seen": 1796525929.6246452,
+    "ast_hash": "754108c3c7d5063edc8953df6dbf8eae",
     "semantic_hash": ""
   },
   "src/scene/first-person.ts": {

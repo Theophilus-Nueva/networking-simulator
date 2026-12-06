@@ -9,7 +9,7 @@ import { getHostSessions, removeHostSessions, resetExtraHostSessions, setExtraSe
 import {
   addLabDevice, createPorts, MAX_DEVICES, MAX_PER_KIND, removeLabDevice,
 } from '../network/lab'
-import { canReachWlc, hostInfo } from '../network/reach'
+import { canReachWlc, hostInfo, pcLinkUp } from '../network/reach'
 import { ledState, type LedState } from '../network/topology'
 import type { DeviceKind } from '../network/types'
 import { activeLaptopAssociation, rssiToPercent, scanWifiNetworks } from '../network/wireless'
@@ -37,7 +37,9 @@ const SNAP_TOUCH = 60
 const GRAB_RADIUS = 0.3
 const WIRE_GRAB_RADIUS = 0.22
 const GLIDE_SECONDS = 0.55
-const TAB_BAR = 30 // px on the monitor canvas
+const WIN_TITLE_H = 26 // px on the 640x384 canvas
+const WIN_TASKBAR_H = 34
+const WIN_BODY_BOTTOM = 384 - WIN_TASKBAR_H
 
 const LEDS: Record<LedState, [color: number, emissive: number, intensity: number]> = {
   down: [0xef4444, 0xdc2626, 1.6],
@@ -1215,76 +1217,107 @@ export class LabEngine {
   private drawPcSurface(hostId: string, surf: ScreenSurface) {
     const ctx = surf.canvas.getContext('2d')!
     const { app } = useUi.getState()
+    const pcTabs = [['terminal', 'Terminal'], ['cmd', 'CMD'], ['browser', 'Browser'], ['network', 'Network']] as const
+    const connected = pcLinkUp(this.session.lab, hostId)
+
+    if (app === 'desktop') {
+      this.drawDesktopWallpaper(ctx, pcTabs, hostId, false, connected)
+      return
+    }
+    if (app === 'network') {
+      this.drawNetworkInfoPreview(ctx, pcTabs, hostId, false, connected)
+      return
+    }
     if (app === 'browser') {
-      this.drawBrowserPreview(ctx, [['terminal', 'Terminal'], ['cmd', 'Command Prompt'], ['browser', 'Browser']], hostId)
+      this.drawBrowserPreview(ctx, pcTabs, hostId, false, connected)
       return
     }
     const { cli, cmd } = getHostSessions(hostId)
     ctx.fillStyle = '#000000'
-    ctx.fillRect(0, 0, 640, 384)
+    ctx.fillRect(0, 0, 640, WIN_BODY_BOTTOM)
+    this.drawWindowsTitleBar(ctx, app === 'cmd' ? 'Command Prompt — C:\\' : 'Terminal — Serial Console', true)
     ctx.font = '400 13px "JetBrains Mono Variable", "JetBrains Mono", monospace'
     ctx.fillStyle = '#e4e4e7'
     const screen = app === 'cmd' ? cmd : cli
-    this.drawTabs(ctx, app)
-    let y = TAB_BAR + 24
+    let y = WIN_TITLE_H + 22
     const rows: string[] = []
     for (const line of screen.lines.slice(-36)) {
       if (!line) rows.push('')
       for (let i = 0; i < line.length; i += 72) rows.push(line.slice(i, i + 72))
     }
-    for (const row of rows.slice(-16)) {
+    for (const row of rows.slice(-14)) {
       ctx.fillText(row, 14, y)
       y += 19
     }
     const { prompt } = screen
     ctx.fillText(prompt, 14, y)
-    ctx.fillRect(14 + ctx.measureText(prompt).width, Math.min(y - 11, 384 - 18), 8, 14)
+    ctx.fillRect(14 + ctx.measureText(prompt).width, Math.min(y - 11, WIN_BODY_BOTTOM - 16), 8, 14)
+    this.drawWindowsTaskbar(ctx, pcTabs, app, connected)
   }
 
   private drawLaptopSurface(hostId: string, surf: ScreenSurface) {
     const ctx = surf.canvas.getContext('2d')!
     const { laptopApp } = useUi.getState()
-    const lapTabs = [['wifi', 'Wi-Fi'], ['terminal', 'Terminal'], ['cmd', 'Command Prompt'], ['browser', 'Browser']] as const
+    const lapTabs = [
+      ['wifi', 'Wi-Fi'],
+      ['terminal', 'Terminal'],
+      ['cmd', 'CMD'],
+      ['browser', 'Browser'],
+      ['network', 'Network'],
+    ] as const
+    const lapState = this.session.lab.wireless.laptops[hostId]
+    const host = hostInfo(this.session.lab, hostId)
+    const assoc = activeLaptopAssociation(this.session.lab, hostId)
+    const connected = !!assoc
 
+    if (laptopApp === 'desktop') {
+      this.drawDesktopWallpaper(ctx, lapTabs, hostId, true, connected)
+      return
+    }
+    if (laptopApp === 'network') {
+      this.drawNetworkInfoPreview(ctx, lapTabs, hostId, true, connected)
+      return
+    }
     if (laptopApp === 'browser') {
-      this.drawBrowserPreview(ctx, lapTabs, hostId)
+      this.drawBrowserPreview(ctx, lapTabs, hostId, true, connected)
       return
     }
 
     if (laptopApp === 'cmd' || laptopApp === 'terminal') {
       const { cli, cmd } = getHostSessions(hostId)
       ctx.fillStyle = '#09090b'
-      ctx.fillRect(0, 0, 640, 384)
+      ctx.fillRect(0, 0, 640, WIN_BODY_BOTTOM)
+      this.drawWindowsTitleBar(
+        ctx,
+        laptopApp === 'cmd' ? 'Command Prompt — C:\\' : 'Terminal — Serial Console',
+        true,
+      )
       ctx.font = '400 13px "JetBrains Mono Variable", "JetBrains Mono", monospace'
-      this.drawTabBar(ctx, lapTabs, laptopApp)
       const screen = laptopApp === 'cmd' ? cmd : cli
       ctx.fillStyle = '#e4e4e7'
-      let y = TAB_BAR + 24
+      let y = WIN_TITLE_H + 22
       const rows: string[] = []
       for (const line of screen.lines.slice(-36)) {
         if (!line) rows.push('')
         for (let i = 0; i < line.length; i += 72) rows.push(line.slice(i, i + 72))
       }
-      for (const row of rows.slice(-16)) {
+      for (const row of rows.slice(-14)) {
         ctx.fillText(row, 14, y)
         y += 19
       }
       const { prompt } = screen
       ctx.fillText(prompt, 14, y)
-      ctx.fillRect(14 + ctx.measureText(prompt).width, Math.min(y - 11, 384 - 18), 8, 14)
+      ctx.fillRect(14 + ctx.measureText(prompt).width, Math.min(y - 11, WIN_BODY_BOTTOM - 16), 8, 14)
+      this.drawWindowsTaskbar(ctx, lapTabs, laptopApp, connected)
     } else {
-      const lapState = this.session.lab.wireless.laptops[hostId]
-      const host = hostInfo(this.session.lab, hostId)
-      const assoc = activeLaptopAssociation(this.session.lab, hostId)
       const networks = scanWifiNetworks(this.session.lab, hostId)
-      const connected = !!assoc
       const radioOn = lapState?.radioOn ?? true
       const sans = '"Inter Variable", "Inter", system-ui, sans-serif'
       const mono = '"JetBrains Mono Variable", "JetBrains Mono", monospace'
 
       ctx.fillStyle = '#f4f5f7'
-      ctx.fillRect(0, 0, 640, 384)
-      this.drawLightTabBar(ctx, lapTabs, 'wifi')
+      ctx.fillRect(0, 0, 640, WIN_BODY_BOTTOM)
+      this.drawWindowsTitleBar(ctx, 'Settings — Wi-Fi', false)
 
       const card = (x: number, y: number, w: number, h: number) => {
         ctx.fillStyle = '#ffffff'
@@ -1296,59 +1329,59 @@ export class LabEngine {
         ctx.stroke()
       }
 
-      card(20, 48, 600, 74)
+      card(20, 42, 600, 74)
       ctx.fillStyle = connected ? '#10b981' : radioOn ? '#0ea5e9' : '#cbd5e1'
       ctx.beginPath()
-      ctx.roundRect(36, 65, 40, 40, 10)
+      ctx.roundRect(36, 59, 40, 40, 10)
       ctx.fill()
       ctx.fillStyle = '#0f172a'
       ctx.font = `600 17px ${sans}`
-      ctx.fillText(`Wi-Fi · ${host.hostname}`, 90, 82)
+      ctx.fillText(`Wi-Fi · ${host.hostname}`, 90, 76)
       ctx.fillStyle = connected ? '#047857' : '#64748b'
       ctx.font = `500 13px ${sans}`
       ctx.fillText(
         connected ? `Connected · ${assoc.wlan.ssid}` : radioOn ? 'Not connected' : 'Wi-Fi is turned off',
         90,
-        103,
+        97,
       )
       ctx.fillStyle = radioOn ? '#0ea5e9' : '#cbd5e1'
       ctx.beginPath()
-      ctx.roundRect(558, 73, 44, 24, 12)
+      ctx.roundRect(558, 67, 44, 24, 12)
       ctx.fill()
       ctx.fillStyle = '#ffffff'
       ctx.beginPath()
-      ctx.arc(radioOn ? 590 : 570, 85, 9, 0, Math.PI * 2)
+      ctx.arc(radioOn ? 590 : 570, 79, 9, 0, Math.PI * 2)
       ctx.fill()
 
       const rssi = lapState?.rssi ?? -42
       if (connected && assoc) {
-        card(20, 138, 600, 128)
+        card(20, 132, 600, 128)
         ctx.fillStyle = '#0f172a'
         ctx.font = `600 15px ${sans}`
-        ctx.fillText(assoc.wlan.ssid, 38, 166)
+        ctx.fillText(assoc.wlan.ssid, 38, 160)
         ctx.fillStyle = '#64748b'
         ctx.font = `400 12px ${sans}`
-        ctx.fillText(`${assoc.wlan.security} · ${assoc.wlan.band} · Channel ${assoc.wlan.channel} · ${rssiToPercent(rssi)}%`, 38, 186)
+        ctx.fillText(`${assoc.wlan.security} · ${assoc.wlan.band} · Channel ${assoc.wlan.channel} · ${rssiToPercent(rssi)}%`, 38, 180)
         ctx.strokeStyle = '#f1f5f9'
         ctx.beginPath()
-        ctx.moveTo(20, 200)
-        ctx.lineTo(620, 200)
+        ctx.moveTo(20, 194)
+        ctx.lineTo(620, 194)
         ctx.stroke()
         ctx.font = `500 13px ${mono}`
         ctx.fillStyle = '#334155'
-        ctx.fillText(`IPv4: ${host.ip}`, 38, 226)
-        ctx.fillText(`Mask: ${host.mask}`, 320, 226)
-        ctx.fillText(`Gateway: ${host.gateway}`, 38, 250)
-        ctx.fillText(`MAC: ${host.mac}`, 320, 250)
+        ctx.fillText(`IPv4: ${host.ip}`, 38, 220)
+        ctx.fillText(`Mask: ${host.mask}`, 320, 220)
+        ctx.fillText(`Gateway: ${host.gateway}`, 38, 244)
+        ctx.fillText(`MAC: ${host.mac}`, 320, 244)
       } else {
         ctx.fillStyle = '#94a3b8'
         ctx.font = `600 11px ${sans}`
-        ctx.fillText('NETWORKS', 26, 152)
+        ctx.fillText('NETWORKS', 26, 146)
         const first = networks[0]
-        card(20, 162, 600, 74)
+        card(20, 156, 600, 74)
         ctx.fillStyle = '#0f172a'
         ctx.font = `600 15px ${sans}`
-        ctx.fillText(first ? first.ssid : 'No networks in range', 38, 194)
+        ctx.fillText(first ? first.ssid : 'No networks in range', 38, 188)
         ctx.fillStyle = '#64748b'
         ctx.font = `400 12px ${sans}`
         ctx.fillText(
@@ -1356,43 +1389,190 @@ export class LabEngine {
             ? `${first.security} · ${first.band} · Ch ${first.channel} · ${first.signalPct}%`
             : 'Wire an AP and WLC to the Switch so AP joins via CAPWAP.',
           38,
-          215,
+          209,
         )
         if (first) {
           ctx.fillStyle = '#0ea5e9'
           ctx.beginPath()
-          ctx.roundRect(522, 184, 80, 28, 7)
+          ctx.roundRect(522, 178, 80, 28, 7)
           ctx.fill()
           ctx.fillStyle = '#ffffff'
           ctx.font = `600 12px ${sans}`
-          ctx.fillText('Connect', 538, 202)
+          ctx.fillText('Connect', 538, 196)
         }
       }
+      this.drawWindowsTaskbar(ctx, lapTabs, laptopApp, connected)
     }
   }
 
-  private drawLightTabBar(ctx: CanvasRenderingContext2D, tabs: readonly (readonly [string, string])[], active: string) {
+  private drawWindowsTitleBar(ctx: CanvasRenderingContext2D, title: string, dark: boolean) {
     const sans = '"Inter Variable", "Inter", system-ui, sans-serif'
-    ctx.fillStyle = '#e2e8f0'
-    ctx.fillRect(0, 0, 640, TAB_BAR)
-    ctx.font = `500 13px ${sans}`
-    let tx = 0
-    for (const [id, label] of tabs) {
-      const w = ctx.measureText(label).width + 28
+    ctx.fillStyle = dark ? '#1c1e24' : '#eef2f8'
+    ctx.fillRect(0, 0, 640, WIN_TITLE_H)
+    ctx.fillStyle = dark ? '#f4f4f5' : '#1e293b'
+    ctx.font = `500 11.5px ${sans}`
+    ctx.fillText(title, 14, 17)
+    ctx.fillStyle = dark ? '#a1a1aa' : '#64748b'
+    ctx.font = `500 12px ${sans}`
+    ctx.fillText('—   □   ×', 574, 17)
+  }
+
+  private drawWindowsTaskbar(
+    ctx: CanvasRenderingContext2D,
+    apps: readonly (readonly [string, string])[],
+    active: string,
+    connected: boolean,
+  ) {
+    const sans = '"Inter Variable", "Inter", system-ui, sans-serif'
+    const y = WIN_BODY_BOTTOM
+    ctx.fillStyle = '#0f172a'
+    ctx.fillRect(0, y, 640, WIN_TASKBAR_H)
+    ctx.fillStyle = 'rgba(255,255,255,0.12)'
+    ctx.fillRect(0, y, 640, 1)
+
+    // Start logo + centered app pills
+    ctx.font = `500 11px ${sans}`
+    const totalW = 30 + apps.reduce((acc, [, label]) => acc + ctx.measureText(label).width + 24, 0)
+    let tx = (640 - totalW) / 2
+
+    // 4-pane Start icon
+    ctx.fillStyle = '#38bdf8'
+    ctx.fillRect(tx + 4, y + 9, 7, 7)
+    ctx.fillRect(tx + 13, y + 9, 7, 7)
+    ctx.fillStyle = '#0284c7'
+    ctx.fillRect(tx + 4, y + 18, 7, 7)
+    ctx.fillStyle = '#60a5fa'
+    ctx.fillRect(tx + 13, y + 18, 7, 7)
+    tx += 30
+
+    for (const [id, label] of apps) {
+      const w = ctx.measureText(label).width + 20
       if (id === active) {
-        ctx.fillStyle = '#f4f5f7'
-        ctx.fillRect(tx, 0, w, TAB_BAR)
+        ctx.fillStyle = 'rgba(255,255,255,0.14)'
+        ctx.beginPath()
+        ctx.roundRect(tx, y + 5, w, 24, 5)
+        ctx.fill()
+        ctx.fillStyle = '#38bdf8'
+        ctx.beginPath()
+        ctx.roundRect(tx + w * 0.28, y + 29, w * 0.44, 2.5, 1)
+        ctx.fill()
       }
-      ctx.fillStyle = id === active ? '#0f172a' : '#64748b'
-      ctx.fillText(label, tx + 14, 20)
-      tx += w
+      ctx.fillStyle = id === active ? '#f8fafc' : '#94a3b8'
+      ctx.fillText(label, tx + 10, y + 21)
+      tx += w + 4
     }
+
+    // System tray network indicator dot + clock
+    ctx.fillStyle = connected ? '#34d399' : '#fbbf24'
+    ctx.beginPath()
+    ctx.arc(572, y + 17, 4, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.fillStyle = '#cbd5e1'
+    ctx.font = `500 11px ${sans}`
+    ctx.fillText('11:00', 586, y + 21)
+  }
+
+  private drawDesktopWallpaper(
+    ctx: CanvasRenderingContext2D,
+    apps: readonly (readonly [string, string])[],
+    hostId: string,
+    _isLaptop: boolean,
+    connected: boolean,
+  ) {
+    const sans = '"Inter Variable", "Inter", system-ui, sans-serif'
+    const grad = ctx.createLinearGradient(0, 0, 640, WIN_BODY_BOTTOM)
+    grad.addColorStop(0, '#071329')
+    grad.addColorStop(0.55, '#0f2d64')
+    grad.addColorStop(1, '#091836')
+    ctx.fillStyle = grad
+    ctx.fillRect(0, 0, 640, WIN_BODY_BOTTOM)
+
+    const bloom = ctx.createRadialGradient(350, 170, 20, 350, 170, 210)
+    bloom.addColorStop(0, 'rgba(56, 189, 248, 0.52)')
+    bloom.addColorStop(0.5, 'rgba(37, 99, 235, 0.25)')
+    bloom.addColorStop(1, 'rgba(15, 23, 42, 0)')
+    ctx.fillStyle = bloom
+    ctx.fillRect(0, 0, 640, WIN_BODY_BOTTOM)
+
+    // Desktop shortcut tiles on left column
+    apps.forEach(([, label], idx) => {
+      const sy = 20 + idx * 62
+      ctx.fillStyle = 'rgba(255,255,255,0.14)'
+      ctx.beginPath()
+      ctx.roundRect(24, sy, 34, 34, 7)
+      ctx.fill()
+      ctx.fillStyle = '#38bdf8'
+      ctx.beginPath()
+      ctx.roundRect(30, sy + 6, 22, 22, 4)
+      ctx.fill()
+      ctx.fillStyle = '#f8fafc'
+      ctx.font = `500 11px ${sans}`
+      ctx.fillText(label, 18, sy + 49)
+    })
+
+    const host = hostInfo(this.session.lab, hostId)
+    ctx.fillStyle = 'rgba(248,250,252,0.55)'
+    ctx.font = `500 12px ${sans}`
+    ctx.fillText(`${host.hostname} · ${host.ip}`, 470, 32)
+    this.drawWindowsTaskbar(ctx, apps, 'desktop', connected)
+  }
+
+  private drawNetworkInfoPreview(
+    ctx: CanvasRenderingContext2D,
+    apps: readonly (readonly [string, string])[],
+    hostId: string,
+    isLaptop: boolean,
+    connected: boolean,
+  ) {
+    const sans = '"Inter Variable", "Inter", system-ui, sans-serif'
+    const mono = '"JetBrains Mono Variable", "JetBrains Mono", monospace'
+    const host = hostInfo(this.session.lab, hostId)
+    ctx.fillStyle = '#f4f5f7'
+    ctx.fillRect(0, 0, 640, WIN_BODY_BOTTOM)
+    this.drawWindowsTitleBar(ctx, 'Settings — Network & Internet', false)
+
+    ctx.fillStyle = '#ffffff'
+    ctx.strokeStyle = '#e2e8f0'
+    ctx.beginPath()
+    ctx.roundRect(24, 46, 592, 74, 10)
+    ctx.fill()
+    ctx.stroke()
+
+    ctx.fillStyle = '#0f766e'
+    ctx.beginPath()
+    ctx.roundRect(40, 63, 40, 40, 9)
+    ctx.fill()
+    ctx.fillStyle = '#0f172a'
+    ctx.font = `600 16px ${sans}`
+    ctx.fillText(`${host.hostname} · ${isLaptop ? 'Laptop' : 'Workstation'}`, 94, 80)
+    ctx.fillStyle = connected ? '#047857' : '#64748b'
+    ctx.font = `500 12.5px ${sans}`
+    ctx.fillText(connected ? 'Connected' : 'Disconnected', 94, 100)
+
+    ctx.fillStyle = '#ffffff'
+    ctx.beginPath()
+    ctx.roundRect(24, 136, 592, 126, 10)
+    ctx.fill()
+    ctx.stroke()
+    ctx.fillStyle = '#0f172a'
+    ctx.font = `600 14px ${sans}`
+    ctx.fillText('IPv4 Configuration', 42, 164)
+    ctx.fillStyle = '#334155'
+    ctx.font = `500 13px ${mono}`
+    ctx.fillText(`IPv4: ${host.ip}`, 42, 198)
+    ctx.fillText(`Mask: ${host.mask}`, 320, 198)
+    ctx.fillText(`Gateway: ${host.gateway}`, 42, 226)
+    ctx.fillText(`MAC: ${host.mac}`, 320, 226)
+
+    this.drawWindowsTaskbar(ctx, apps, 'network', connected)
   }
 
   private drawBrowserPreview(
     ctx: CanvasRenderingContext2D,
     tabs: readonly (readonly [string, string])[],
     hostId: string,
+    _isLaptop: boolean,
+    connected: boolean,
   ) {
     const sans = '"Inter Variable", "Inter", system-ui, sans-serif'
     const mono = '"JetBrains Mono Variable", "JetBrains Mono", monospace'
@@ -1400,30 +1580,31 @@ export class LabEngine {
     const host = hostInfo(this.session.lab, hostId)
 
     ctx.fillStyle = '#f8fafc'
-    ctx.fillRect(0, 0, 640, 384)
-    this.drawLightTabBar(ctx, tabs, 'browser')
+    ctx.fillRect(0, 0, 640, WIN_BODY_BOTTOM)
+    this.drawWindowsTitleBar(ctx, 'Edge Browser — WLC Management', false)
     ctx.fillStyle = '#ffffff'
-    ctx.fillRect(0, TAB_BAR, 640, 34)
+    ctx.fillRect(0, WIN_TITLE_H, 640, 34)
     ctx.strokeStyle = '#e2e8f0'
     ctx.beginPath()
-    ctx.moveTo(0, TAB_BAR + 34)
-    ctx.lineTo(640, TAB_BAR + 34)
+    ctx.moveTo(0, WIN_TITLE_H + 34)
+    ctx.lineTo(640, WIN_TITLE_H + 34)
     ctx.stroke()
     ctx.fillStyle = '#f1f5f9'
     ctx.beginPath()
-    ctx.roundRect(16, TAB_BAR + 6, 480, 22, 6)
+    ctx.roundRect(16, WIN_TITLE_H + 6, 480, 22, 6)
     ctx.fill()
     ctx.font = `400 12px ${mono}`
     ctx.fillStyle = '#334155'
 
     if (!wlcEntry) {
-      ctx.fillText('https://192.168.1.5', 26, TAB_BAR + 21)
+      ctx.fillText('https://192.168.1.5', 26, WIN_TITLE_H + 21)
       ctx.fillStyle = '#0f172a'
       ctx.font = `600 18px ${sans}`
-      ctx.fillText('No WLC on workbench', 44, 150)
+      ctx.fillText('No WLC on workbench', 44, 146)
       ctx.fillStyle = '#64748b'
       ctx.font = `400 13px ${sans}`
-      ctx.fillText('Add a Wireless Controller from the Cabinet to open WLC UI.', 44, 178)
+      ctx.fillText('Add a Wireless Controller from the Cabinet to open WLC UI.', 44, 174)
+      this.drawWindowsTaskbar(ctx, tabs, 'browser', connected)
       return
     }
 
@@ -1431,56 +1612,38 @@ export class LabEngine {
     const reachable = canReachWlc(this.session.lab, hostId, wlc.mgmtIp)
     const apJoined = Object.values(this.session.lab.network.apJoinedWlcId).includes(wlcId)
 
-    ctx.fillText(`https://${wlc.mgmtIp}`, 26, TAB_BAR + 21)
+    ctx.fillText(`https://${wlc.mgmtIp}`, 26, WIN_TITLE_H + 21)
 
     if (!reachable) {
       ctx.fillStyle = '#0f172a'
       ctx.font = `600 18px ${sans}`
-      ctx.fillText("This site can't be reached", 44, 150)
+      ctx.fillText("This site can't be reached", 44, 146)
       ctx.fillStyle = '#64748b'
       ctx.font = `400 13px ${sans}`
-      ctx.fillText(`${wlc.mgmtIp} is unreachable from ${host.hostname}.`, 44, 178)
+      ctx.fillText(`${wlc.mgmtIp} is unreachable from ${host.hostname}.`, 44, 174)
+      this.drawWindowsTaskbar(ctx, tabs, 'browser', connected)
       return
     }
     ctx.fillStyle = '#0284c7'
-    ctx.fillRect(0, TAB_BAR + 34, 640, 44)
+    ctx.fillRect(0, WIN_TITLE_H + 34, 640, 44)
     ctx.fillStyle = '#ffffff'
     ctx.font = `600 15px ${sans}`
-    ctx.fillText(`Cisco ${wlc.hostname} · Wireless LAN Controller`, 22, TAB_BAR + 61)
+    ctx.fillText(`Cisco ${wlc.hostname} · Wireless LAN Controller`, 22, WIN_TITLE_H + 61)
     ctx.fillStyle = '#ffffff'
     ctx.strokeStyle = '#e2e8f0'
     ctx.beginPath()
-    ctx.roundRect(22, 126, 596, 120, 10)
+    ctx.roundRect(22, 122, 596, 120, 10)
     ctx.fill()
     ctx.stroke()
     ctx.fillStyle = '#0f172a'
     ctx.font = `600 14px ${sans}`
-    ctx.fillText(`WLANs (${wlc.wlans.length}) · ${apJoined ? 'AP Joined (CAPWAP)' : 'No AP Joined'}`, 38, 156)
+    ctx.fillText(`WLANs (${wlc.wlans.length}) · ${apJoined ? 'AP Joined (CAPWAP)' : 'No AP Joined'}`, 38, 152)
     ctx.font = `400 12px ${mono}`
     ctx.fillStyle = '#475569'
     wlc.wlans.slice(0, 3).forEach((w, i) => {
-      ctx.fillText(`#${w.id}  ${w.ssid}  [${w.security}]  VLAN ${w.vlan}  ${w.enabled ? 'Enabled' : 'Disabled'}`, 38, 184 + i * 20)
+      ctx.fillText(`#${w.id}  ${w.ssid}  [${w.security}]  VLAN ${w.vlan}  ${w.enabled ? 'Enabled' : 'Disabled'}`, 38, 180 + i * 20)
     })
-  }
-
-  /** Matches the tab bar of the Terminal overlay. */
-  private drawTabs(ctx: CanvasRenderingContext2D, app: PcApp) {
-    this.drawTabBar(ctx, [['terminal', 'Terminal'], ['cmd', 'Command Prompt'], ['browser', 'Browser']], app)
-  }
-
-  private drawTabBar(ctx: CanvasRenderingContext2D, tabs: readonly (readonly [string, string])[], active: string) {
-    ctx.fillStyle = '#18181b'
-    ctx.fillRect(0, 0, 640, TAB_BAR)
-    let x = 0
-    for (const [id, label] of tabs) {
-      const w = ctx.measureText(label).width + 28
-      ctx.fillStyle = '#000000'
-      if (id === active) ctx.fillRect(x, 0, w, TAB_BAR)
-      ctx.fillStyle = id === active ? '#f4f4f5' : '#a1a1aa'
-      ctx.fillText(label, x + 14, 20)
-      x += w
-    }
-    ctx.fillStyle = '#e4e4e7'
+    this.drawWindowsTaskbar(ctx, tabs, 'browser', connected)
   }
 
   // ------------------------------------------------------------------- camera

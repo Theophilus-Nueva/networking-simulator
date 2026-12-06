@@ -4,10 +4,10 @@ import type { CableColor } from '../scene/cable-view'
 
 export interface Rect { left: number; top: number; width: number; height: number; fontSize: number }
 
-/** Program on the PC's screen: serial terminal, command prompt, or WLC web browser. */
-export type PcApp = 'terminal' | 'cmd' | 'browser'
-/** Program on the laptop's screen: Wi-Fi manager, serial terminal, command prompt, or WLC web browser. */
-export type LaptopApp = 'wifi' | 'terminal' | 'cmd' | 'browser'
+/** Program on the PC's screen: Windows desktop, serial terminal, command prompt, WLC web browser, or network info. */
+export type PcApp = 'desktop' | 'terminal' | 'cmd' | 'browser' | 'network'
+/** Program on the laptop's screen: Windows desktop, Wi-Fi manager, serial terminal, command prompt, WLC web browser, or network info. */
+export type LaptopApp = 'desktop' | 'wifi' | 'terminal' | 'cmd' | 'browser' | 'network'
 export type FocusDevice = string
 export type PortFocusDevice = string
 export interface ContextMenuState {

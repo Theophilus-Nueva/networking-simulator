@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import type { DeviceKind } from '../network/types'
 import type { CableLengthKey } from '../physics/constants'
 import type { CableColor } from '../scene/cable-view'
 
@@ -50,11 +51,11 @@ interface UiState {
   /** Bumped whenever wireless state changes. */
   wifiRev: number
   wifiConnected: boolean
-  /** Enables subtle synthesized Web Audio sound effects on packet hops. */
-  soundEnabled: boolean
   /** Two-click Simple PDU (Mail icon) ping tool state. */
   pduMode: boolean
   pduSource: string | null
+  /** Active click-to-place device type chosen from the hotbar. */
+  placementKind: DeviceKind | null
 }
 
 export const useUi = create<UiState>(() => ({
@@ -79,9 +80,9 @@ export const useUi = create<UiState>(() => ({
   terminalRev: 0,
   wifiRev: 0,
   wifiConnected: false,
-  soundEnabled: true,
   pduMode: false,
   pduSource: null,
+  placementKind: null,
 }))
 
 let toastId = 0

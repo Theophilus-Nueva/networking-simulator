@@ -32,8 +32,8 @@ test('stops drawing when the bench is at rest', async ({ page }) => {
 })
 
 test('auto-wires, configures a device and keeps it after a refresh', async ({ page }) => {
-  await page.getByRole('button', { name: 'Auto-Wire' }).click()
-  await page.getByRole('button', { name: '>_ Console' }).click()
+  await page.evaluate('lab.autoWire()')
+  await page.evaluate('lab.openConsole("terminal")')
   const prompt = page.getByTestId('prompt')
   await expect(prompt).toHaveText('Switch>', { timeout: 15_000 })
   await expect(page.getByLabel('Console input')).toBeFocused()
@@ -46,7 +46,7 @@ test('auto-wires, configures a device and keeps it after a refresh', async ({ pa
   await page.reload()
   await page.waitForFunction('window.lab')
   await page.waitForTimeout(800)
-  await page.getByRole('button', { name: '>_ Console' }).click()
+  await page.evaluate('lab.openConsole("terminal")')
   await expect(prompt).toHaveText('LAB1>', { timeout: 15_000 })
 })
 
@@ -74,15 +74,17 @@ test('drags a plug into a port and out again', async ({ page, isMobile }) => {
 })
 
 test('adds up to eight cables, then resets without leaking', async ({ page }) => {
-  for (let i = 0; i < 7; i++) await page.getByRole('button', { name: '+ Add Cable' }).click()
+  await page.getByRole('button', { name: 'Cables', exact: true }).click()
+  for (let i = 0; i < 7; i++) await page.getByRole('button', { name: '+ Cat6 Cable' }).click()
   await expect(page.getByRole('status')).toContainText('Maximum 8 cables')
   await page.waitForTimeout(500)
   await page.getByRole('button', { name: 'Reset' }).click()
   await page.waitForTimeout(800)
   const { geometries } = await stats(page)
   for (let i = 0; i < 5; i++) {
-    await page.getByRole('button', { name: '+ Add Cable' }).click()
-    await page.getByRole('button', { name: 'Auto-Wire' }).click()
+    await page.getByRole('button', { name: 'Cables', exact: true }).click()
+    await page.getByRole('button', { name: '+ Cat6 Cable' }).click()
+    await page.evaluate('lab.autoWire()')
     await page.getByRole('button', { name: 'Reset' }).click()
   }
   await page.waitForTimeout(800)
@@ -90,8 +92,8 @@ test('adds up to eight cables, then resets without leaking', async ({ page }) =>
 })
 
 test('pings from the command prompt and keeps the console separate', async ({ page }) => {
-  await page.getByRole('button', { name: 'Auto-Wire' }).click()
-  await page.getByRole('button', { name: 'CMD' }).click()
+  await page.evaluate('lab.autoWire()')
+  await page.evaluate('lab.openConsole("cmd")')
   const input = page.getByLabel('Command Prompt input')
   await expect(input).toBeFocused({ timeout: 15_000 })
   await input.fill('ipconfig')
@@ -114,8 +116,8 @@ test('pings from the command prompt and keeps the console separate', async ({ pa
 
 test('connects laptop via AP1 + WLC1 CAPWAP, manages WLANs in WLC Browser GUI, pings internet, and persists', async ({ page }) => {
   // Auto-Wire connects PC, Switch, Router, WLC1 (G1 -> Fa0/6), and AP1 (Eth0 -> Fa0/7)
-  await page.getByRole('button', { name: 'Auto-Wire' }).click()
-  await page.getByRole('button', { name: 'Laptop' }).click()
+  await page.evaluate('lab.autoWire()')
+  await page.evaluate('lab.openLaptop()')
   await expect(page.getByLabel('Laptop Wi-Fi')).toBeVisible({ timeout: 15_000 })
   await expect(page.getByLabel('Laptop Wi-Fi')).toContainText('AP1 Joined')
 
@@ -163,7 +165,7 @@ test('connects laptop via AP1 + WLC1 CAPWAP, manages WLANs in WLC Browser GUI, p
   await page.reload()
   await page.waitForFunction('window.lab')
   await page.waitForTimeout(800)
-  await page.getByRole('button', { name: 'Laptop' }).click()
+  await page.evaluate('lab.openLaptop()')
   await expect(page.getByLabel('Laptop Wi-Fi')).toContainText('Connected · Lab-WiFi', { timeout: 15_000 })
 })
 
@@ -193,7 +195,7 @@ test('plugs a console cable into the laptop USB port and configures the router',
   expect(await page.evaluate('lab.session.lab.links[1].ends')).toEqual(['laptop-usb', 'rtr-con'])
   await page.screenshot({ path: `test-results/laptop-usb-${test.info().project.name}.png` })
 
-  await page.getByRole('button', { name: 'Laptop' }).click()
+  await page.evaluate('lab.openLaptop()')
   await expect(page.getByLabel('Laptop Wi-Fi')).toBeVisible({ timeout: 15_000 })
   await page.getByRole('button', { name: 'Terminal', exact: true }).click()
   await expect(page.getByTestId('prompt')).toHaveText('Router>')
@@ -273,7 +275,7 @@ test('clicks the switch and router to zoom into their ports and steps back', asy
 
 test('drags and rotates a device with attached cables, persists, and resets', async ({ page, isMobile }) => {
   test.skip(isMobile, 'mouse drag')
-  await page.getByRole('button', { name: 'Auto-Wire' }).click()
+  await page.evaluate('lab.autoWire()')
   await settled(page)
 
   const getPose = () => page.evaluate('lab.hw.getDevicePose("router")') as Promise<{ x: number; z: number; rotY: number }>
@@ -313,7 +315,7 @@ test('drags and rotates a device with attached cables, persists, and resets', as
 
 test('drags a plugged wire by invisible handles along its length without unplugging it', async ({ page, isMobile }) => {
   test.skip(isMobile, 'mouse drag')
-  await page.getByRole('button', { name: 'Auto-Wire' }).click()
+  await page.evaluate('lab.autoWire()')
   await settled(page)
 
   // Drag the yellow AP1 <-> Switch cable (index 4), which runs across the open right side of the desk
@@ -343,7 +345,7 @@ test('walks to the physical 3D equipment cabinet, picks devices off shelves, per
   await settled(page)
 
   // Open the physical 3D Equipment Cabinet view beside the workbench
-  await page.getByRole('button', { name: 'Cabinet' }).click()
+  await page.evaluate('lab.toggleCabinet()')
   await expect(page.getByLabel('Equipment Cabinet')).toBeVisible()
   await page.waitForTimeout(750)
   await page.screenshot({ path: `test-results/cabinet-3d-${test.info().project.name}.png` })
@@ -388,7 +390,7 @@ test('walks to the physical 3D equipment cabinet, picks devices off shelves, per
   expect(await page.evaluate('Boolean(lab.session.lab.devices["switch-2"])')).toBe(true)
 
   // Open cabinet again and return PC2 & Switch2
-  await page.getByRole('button', { name: 'Cabinet' }).click()
+  await page.evaluate('lab.toggleCabinet()')
   await page.waitForTimeout(700)
   await page.getByLabel('Remove PC2').click()
   await page.getByLabel('Remove Switch2').click()
@@ -456,7 +458,7 @@ test('right-clicks a device for View Front, View Rear, Open CLI, and red Remove 
   await expect(dialog).toBeHidden()
 
   // Spawn PC2 from Cabinet, right-click PC2, and remove it via red Remove Device
-  await page.getByRole('button', { name: 'Cabinet' }).click()
+  await page.evaluate('lab.toggleCabinet()')
   await page.waitForTimeout(750)
   const pcBay = await locate(page, { cabinet: 'pc' })
   await page.mouse.click(pcBay.x, pcBay.y)
@@ -587,7 +589,7 @@ test('moves in first person with WASD and mouse look without moving while typing
   expect((await stats(page)).frames - framesBefore).toBeLessThanOrEqual(1)
 
   // Typing WASD inside Command Prompt must NOT move the camera
-  await page.getByRole('button', { name: 'C:\\ CMD' }).click()
+  await page.evaluate('lab.openConsole("cmd")')
   await expect(page.getByLabel('Command Prompt input')).toBeFocused({ timeout: 15_000 })
   const cmdCamBefore = await cam()
   await page.keyboard.type('wasd')
@@ -601,7 +603,7 @@ test('opens the 19-inch server rack, mounts switches/routers, patches wires, ope
   await settled(page)
 
   // Open the interactive 19" Server Rack view
-  await page.getByRole('button', { name: 'Rack', exact: true }).click()
+  await page.evaluate('lab.toggleRack()')
   const rackPanel = page.getByLabel('Server Rack')
   await expect(rackPanel).toBeVisible()
   await page.waitForTimeout(750)
@@ -619,7 +621,9 @@ test('opens the 19-inch server rack, mounts switches/routers, patches wires, ope
   expect((rtrPose.y ?? 0)).toBeGreaterThan(1.2)
 
   // Spawn a Cat6 cable in front of the rack and patch Switch1 Fa0/8 to Router1 Gig0/1
-  await page.getByRole('button', { name: '+ Add Cable' }).click()
+  await page.getByRole('button', { name: 'Cables', exact: true }).click()
+  await page.getByRole('button', { name: '+ Cat6 Cable' }).click()
+  await page.mouse.click(20, 20)
   await settled(page)
   const cableIndex = (await page.evaluate('lab.session.lab.links.length')) as number - 1
 
@@ -669,7 +673,7 @@ test('opens the 19-inch server rack, mounts switches/routers, patches wires, ope
   expect(await page.evaluate('lab.session.lab.network.switchToRouter')).toBe(true)
 
   // Open Rack panel and unmount Switch1 back onto the workbench
-  await page.getByRole('button', { name: 'Rack', exact: true }).click()
+  await page.evaluate('lab.toggleRack()')
   await expect(rackPanel).toBeVisible()
   await rackPanel.getByRole('button', { name: 'Unmount Switch1' }).click()
   const swAfterUnmount = await page.evaluate('lab.hw.getDevicePose("switch")') as { rackSlot?: number }
@@ -678,24 +682,25 @@ test('opens the 19-inch server rack, mounts switches/routers, patches wires, ope
 
 test('spawns short, default, and long cables and persists their lengths across reload', async ({ page }) => {
   await settled(page)
+  await page.getByRole('button', { name: 'Cables', exact: true }).click()
 
   // Spawn Short cable (S)
   await page.getByRole('button', { name: 'Short cable' }).click()
-  await page.getByRole('button', { name: '+ Add Cable' }).click()
+  await page.getByRole('button', { name: '+ Cat6 Cable' }).click()
   await expect(page.getByRole('status')).toContainText('Added Short Dark Gray Cat6 Cable')
   const shortSpec = await page.evaluate('({ len: lab.cables[2].body.length, key: lab.cables[2].lengthKey })') as { len: number; key: string }
   expect(shortSpec).toEqual({ len: 6, key: 'short' })
 
   // Spawn Long cable (L)
   await page.getByRole('button', { name: 'Long cable' }).click()
-  await page.getByRole('button', { name: '+ Add Cable' }).click()
+  await page.getByRole('button', { name: '+ Cat6 Cable' }).click()
   await expect(page.getByRole('status')).toContainText('Added Long Dark Gray Cat6 Cable')
   const longSpec = await page.evaluate('({ len: lab.cables[3].body.length, key: lab.cables[3].lengthKey })') as { len: number; key: string }
   expect(longSpec).toEqual({ len: 42, key: 'long' })
 
   // Spawn Default cable (M)
   await page.getByRole('button', { name: 'Default cable' }).click()
-  await page.getByRole('button', { name: '+ Add Cable' }).click()
+  await page.getByRole('button', { name: '+ Cat6 Cable' }).click()
   await expect(page.getByRole('status')).toContainText('Added Dark Gray Cat6 Cable')
   const defSpec = await page.evaluate('({ len: lab.cables[4].body.length, key: lab.cables[4].lengthKey })') as { len: number; key: string }
   expect(defSpec).toEqual({ len: 21.6, key: 'default' })
@@ -715,7 +720,7 @@ test('spawns short, default, and long cables and persists their lengths across r
 
 test('navigates Windows-style desktop, Start menu, window controls, and Network Info on PC and Laptop', async ({ page }) => {
   // Open PC screen into Terminal inside Windows shell
-  await page.getByRole('button', { name: '>_ Console' }).click()
+  await page.evaluate('lab.openConsole("terminal")')
   await expect(page.getByLabel('Console', { exact: true })).toBeVisible({ timeout: 15_000 })
 
   // Open Start menu, search/launch Network Info, verify PC IPv4 details
@@ -743,7 +748,7 @@ test('navigates Windows-style desktop, Start menu, window controls, and Network 
   await page.getByRole('button', { name: 'Step Back' }).click()
 
   // Verify Laptop Windows taskbar & Network Info
-  await page.getByRole('button', { name: 'Laptop' }).click()
+  await page.evaluate('lab.openLaptop()')
   await expect(page.getByLabel('Laptop Wi-Fi')).toBeVisible({ timeout: 15_000 })
   await page.getByRole('button', { name: 'Network Info', exact: true }).click()
   await expect(page.getByLabel('Laptop Network Info')).toContainText('192.168.1.20')
@@ -757,12 +762,12 @@ test('animates 3D packet pulses along connected cables automatically without a R
   await expect(page.getByRole('button', { name: 'Realtime', exact: true })).toHaveCount(0)
 
   // Auto-Wire triggers CAPWAP join pulses automatically
-  await page.getByRole('button', { name: 'Auto-Wire' }).click()
+  await page.evaluate('lab.autoWire()')
   await expect.poll(async () => page.evaluate('lab.pulses.totalEmitted'), { timeout: 5_000 }).toBeGreaterThan(0)
   await settled(page)
 
   // CLI ping automatically animates 3D packet beads along cables
-  await page.getByRole('button', { name: 'C:\\ CMD' }).click()
+  await page.evaluate('lab.openConsole("cmd")')
   const input = page.getByLabel('Command Prompt input')
   await expect(input).toBeFocused({ timeout: 15_000 })
   const beforePing = await page.evaluate('lab.pulses.totalEmitted') as number
@@ -801,7 +806,7 @@ test('pings between two devices by clicking source and destination with the mail
   await expect(page.getByRole('status')).toContainText('Ping Failed: PC1 -> Router1')
 
   // Wire lab + Mail tool PC1 -> Router1: succeeds & automatically animates packet bead
-  await page.getByRole('button', { name: 'Auto-Wire' }).click()
+  await page.evaluate('lab.autoWire()')
   await settled(page)
   await mailBtn.click()
   await expect(promptBanner).toBeVisible()
@@ -816,4 +821,48 @@ test('pings between two devices by clicking source and destination with the mail
   await expect.poll(async () => page.evaluate('lab.pulses.totalEmitted'), { timeout: 5_000 }).toBeGreaterThan(beforeCount)
   await page.waitForTimeout(350)
   await page.screenshot({ path: 'test-results/ping-bead-prominent-chromium.png' })
+})
+
+test('places devices from the revised hotbar popovers onto the workbench and cancels cleanly', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'mouse click')
+  await settled(page)
+
+  // Removed buttons must not appear on the revised hotbar
+  for (const removed of ['Cabinet', 'Rack', '>_ Console', 'C:\\ CMD', 'Laptop', 'Auto-Wire']) {
+    await expect(page.getByRole('button', { name: removed, exact: true })).toHaveCount(0)
+  }
+
+  // Open End Devices popover, capture screenshot, then place a Desktop PC via click-to-place ghost
+  await page.getByRole('button', { name: 'End Devices', exact: true }).click()
+  await expect(page.getByRole('region', { name: 'End Devices picker' })).toBeVisible()
+  await page.screenshot({ path: 'test-results/revised-hotbar-chromium.png' })
+  await page.getByRole('button', { name: 'Place Desktop PC' }).click()
+
+  const prompt = page.getByRole('region', { name: 'Device placement prompt' })
+  await expect(prompt).toContainText('Click workbench to place Desktop PC')
+  await page.mouse.move(640, 440)
+  expect(await page.evaluate('lab.placementGhost.visible')).toBe(true)
+  await page.mouse.click(640, 440)
+
+  await expect(page.getByRole('status')).toContainText('Added PC2 (192.168.1.11)')
+  await expect(prompt).toHaveCount(0)
+  expect(await page.evaluate('lab.placementGhost.visible')).toBe(false)
+  expect(await page.evaluate('Boolean(lab.session.lab.devices["pc-2"])')).toBe(true)
+
+  // Open Network popover, start Router placement, and cancel with Escape
+  await page.getByRole('button', { name: 'Network', exact: true }).click()
+  await page.getByRole('button', { name: 'Place Cisco Router' }).click()
+  await expect(prompt).toContainText('Click workbench or 19" Rack to place Cisco Router')
+  await page.keyboard.press('Escape')
+  await expect(prompt).toHaveCount(0)
+  expect(await page.evaluate('Boolean(lab.session.lab.devices["router-2"])')).toBe(false)
+
+  // Open Cables popover, pick Blue + Short, and spawn Cat6 cable
+  await page.getByRole('button', { name: 'Cables', exact: true }).click()
+  await page.getByRole('button', { name: 'Blue Cat6' }).click()
+  await page.getByRole('button', { name: 'Short cable' }).click()
+  await page.getByRole('button', { name: '+ Cat6 Cable' }).click()
+  await expect(page.getByRole('status')).toContainText('Added Short Blue Cat6 Cable')
+  const added = await page.evaluate('({ color: lab.cables[2].color, key: lab.cables[2].lengthKey })') as { color: string; key: string }
+  expect(added).toEqual({ color: 'blue', key: 'short' })
 })

@@ -1,7 +1,12 @@
-import { getEngine } from '../lab'
+import { useEffect, useRef, useState } from 'react'
+import { getEngine, session } from '../lab'
+import { MAX_DEVICES, MAX_PER_KIND } from '../network/lab'
+import type { DeviceKind } from '../network/types'
 import { CABLE_LENGTHS, MAX_CABLES } from '../physics/constants'
 import { unlockPacketAudio } from '../scene/packet-sound'
 import { useUi } from '../store/ui'
+
+type PopoverId = 'end-devices' | 'network' | 'wireless' | 'cables'
 
 const SWATCHES = [
   ['gray', 'Dark Gray Cat6', 'bg-slate-800'],
@@ -10,161 +15,378 @@ const SWATCHES = [
   ['red', 'Red Cat6', 'bg-rose-500'],
 ] as const
 
-const button = 'rounded-xl active:scale-95 text-xs font-medium shadow-sm transition cursor-pointer py-1.5'
-const solid = `${button} px-3 text-white`
-const outline = `${button} px-2.5 bg-white border border-slate-200`
+interface DeviceItem {
+  kind: DeviceKind
+  title: string
+  spec: string
+  accent: string
+}
+
+const CATEGORY_GROUPS: Record<'end-devices' | 'network' | 'wireless', { heading: string; items: DeviceItem[] }> = {
+  'end-devices': {
+    heading: 'End Devices',
+    items: [
+      { kind: 'pc', title: 'Desktop PC', spec: 'Eth0 · USB Console', accent: 'bg-slate-800 text-white' },
+      { kind: 'laptop', title: 'Wireless Laptop', spec: 'Wi-Fi 6E · USB Console', accent: 'bg-sky-600 text-white' },
+    ],
+  },
+  network: {
+    heading: 'Network',
+    items: [
+      { kind: 'switch', title: 'Catalyst Switch', spec: '8× Fa0/1-8 · CON', accent: 'bg-emerald-600 text-white' },
+      { kind: 'router', title: 'Cisco Router', spec: '4× Gig0/0-3 · CON', accent: 'bg-indigo-600 text-white' },
+    ],
+  },
+  wireless: {
+    heading: 'Wireless',
+    items: [
+      { kind: 'wlc', title: 'WLC 2504', spec: '4× G · CAPWAP · Web UI', accent: 'bg-blue-600 text-white' },
+      { kind: 'ap', title: 'AP 2702', spec: 'Eth0 · Dual-Band', accent: 'bg-teal-600 text-white' },
+    ],
+  },
+}
+
+const SWATCH_BG: Record<string, string> = {
+  gray: 'bg-slate-800',
+  blue: 'bg-blue-600',
+  yellow: 'bg-amber-400',
+  red: 'bg-rose-500',
+}
+
+function DeviceIcon({ kind, className = 'w-4 h-4' }: { kind: DeviceKind; className?: string }) {
+  switch (kind) {
+    case 'pc':
+      return (
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+          <rect x="2.5" y="3.5" width="15" height="10" rx="1.6" />
+          <path d="M7.5 16.5h5M10 13.5v3" />
+        </svg>
+      )
+    case 'laptop':
+      return (
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+          <rect x="3.5" y="4" width="13" height="8.5" rx="1.3" />
+          <path d="M2 15.5h16" />
+        </svg>
+      )
+    case 'switch':
+      return (
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+          <rect x="2.5" y="5.5" width="15" height="9" rx="1.6" />
+          <path d="M5.5 8.5h4M8.5 7l1.5 1.5L8.5 10M14.5 11.5h-4M11.5 10l-1.5 1.5L11.5 13" />
+        </svg>
+      )
+    case 'router':
+      return (
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+          <circle cx="10" cy="10" r="7" />
+          <path d="M10 5.5v9M5.5 10h9M8.3 7 10 5.5 11.7 7M8.3 13 10 14.5 11.7 13" />
+        </svg>
+      )
+    case 'wlc':
+      return (
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+          <rect x="2.5" y="10.5" width="15" height="5.5" rx="1.4" />
+          <path d="M6.5 13.2h.01M9.5 13.2h.01M10 10.5V7M7.5 6a3.6 3.6 0 0 1 5 0" />
+        </svg>
+      )
+    case 'ap':
+      return (
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+          <circle cx="10" cy="12.5" r="1.4" fill="currentColor" stroke="none" />
+          <path d="M7.1 9.9a4.2 4.2 0 0 1 5.8 0M4.6 7.4a7.7 7.7 0 0 1 10.8 0M6.5 15.5h7" />
+        </svg>
+      )
+  }
+}
+
+function CableIcon({ className = 'w-4 h-4' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <rect x="2.5" y="12" width="4" height="4.5" rx="0.8" />
+      <rect x="13.5" y="3.5" width="4" height="4.5" rx="0.8" />
+      <path d="M4.5 12V9.5c0-1.6 1.2-2.5 3-2.5h5c1.8 0 3-.9 3-2.5V8" />
+    </svg>
+  )
+}
+
+const tileBase =
+  'relative flex flex-col items-center justify-center gap-0.5 min-w-[68px] sm:min-w-[74px] px-2.5 py-1.5 rounded-xl text-[10px] font-semibold tracking-tight transition active:scale-95 cursor-pointer select-none'
+const toolTileBase =
+  'relative flex flex-col items-center justify-center gap-0.5 min-w-[54px] sm:min-w-[60px] px-2.5 py-1.5 rounded-xl text-[10px] font-semibold tracking-tight transition active:scale-95 cursor-pointer select-none'
 
 export function Toolbar() {
-  const { color, cableLength, cableCount, consoleOpen, status, wifiConnected, cabinetOpen, rackOpen, soundEnabled, pduMode } = useUi()
+  const { color, cableLength, cableCount, consoleOpen, status, pduMode, placementKind } = useUi()
+  useUi((s) => s.devicesRev)
+
+  const [openMenu, setOpenMenu] = useState<PopoverId | null>(null)
+  const dockRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    return useUi.subscribe((s) => {
+      if (s.consoleOpen) setOpenMenu(null)
+    })
+  }, [])
+
+  useEffect(() => {
+    if (!openMenu) return
+    const onPointerDown = (e: PointerEvent) => {
+      if (dockRef.current && !dockRef.current.contains(e.target as Node)) setOpenMenu(null)
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenMenu(null)
+    }
+    window.addEventListener('pointerdown', onPointerDown)
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown)
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [openMenu])
+
+  const devices = Object.values(session.lab.devices)
+  const counts: Partial<Record<DeviceKind, number>> = {}
+  for (const d of devices) counts[d.kind] = (counts[d.kind] ?? 0) + 1
+
+  const toggleMenu = (id: PopoverId) => setOpenMenu((cur) => (cur === id ? null : id))
+
+  const isGroupActive = (group: 'end-devices' | 'network' | 'wireless') =>
+    openMenu === group || CATEGORY_GROUPS[group].items.some((item) => item.kind === placementKind)
+
+  const activeCategory = openMenu && openMenu !== 'cables' ? CATEGORY_GROUPS[openMenu] : null
+
   return (
     <div
+      ref={dockRef}
       inert={consoleOpen || status !== 'ready'}
       className={`fixed bottom-4 left-1/2 -translate-x-1/2 z-20 transition-all duration-200 w-max max-w-[96vw] ${consoleOpen ? 'opacity-0 pointer-events-none' : ''}`}
     >
-      <div className="glass-light rounded-2xl px-3 py-2 flex flex-wrap items-center justify-center gap-2 sm:gap-2.5">
-        <div role="group" aria-label="Cable color" className="flex items-center gap-1.5 pr-1 border-r border-slate-200/80">
-          {SWATCHES.map(([key, label, bg]) => (
-            <button
-              key={key}
-              type="button"
-              title={label}
-              aria-label={label}
-              aria-pressed={color === key}
-              onClick={() => useUi.setState({ color: key })}
-              className={`w-5 h-5 rounded-full transition cursor-pointer ${bg} ${color === key ? 'ring-2 ring-offset-2 ring-slate-900' : 'ring-1 ring-slate-300 hover:scale-110'}`}
-            />
-          ))}
+      {activeCategory && (
+        <div
+          role="region"
+          aria-label={`${activeCategory.heading} picker`}
+          className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2.5 w-[276px] glass-light rounded-2xl border border-slate-200/90 shadow-xl p-2.5 flex flex-col gap-2"
+        >
+          <div className="flex items-center justify-between px-1">
+            <span className="text-[11px] font-semibold text-slate-800">{activeCategory.heading}</span>
+            <span className="font-mono text-[10px] px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-600">
+              {devices.length} / {MAX_DEVICES}
+            </span>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            {activeCategory.items.map((item) => {
+              const count = counts[item.kind] ?? 0
+              const limit = MAX_PER_KIND[item.kind]
+              const atLimit = count >= limit || devices.length >= MAX_DEVICES
+              const placing = placementKind === item.kind
+              return (
+                <button
+                  key={item.kind}
+                  type="button"
+                  aria-label={`Place ${item.title}`}
+                  aria-pressed={placing}
+                  disabled={atLimit}
+                  onClick={() => {
+                    setOpenMenu(null)
+                    getEngine()?.startPlacement(item.kind)
+                  }}
+                  className={`flex items-center gap-2.5 px-2.5 py-2 rounded-xl border text-left transition ${
+                    atLimit
+                      ? 'bg-slate-50/80 border-slate-200/70 opacity-50 cursor-not-allowed'
+                      : placing
+                        ? 'bg-sky-50 border-sky-400 shadow-xs cursor-pointer'
+                        : 'bg-white/95 border-slate-200/90 hover:border-sky-300 hover:bg-sky-50/40 shadow-2xs cursor-pointer active:scale-[0.99]'
+                  }`}
+                >
+                  <span className={`w-8 h-8 rounded-lg grid place-items-center shrink-0 ${item.accent}`}>
+                    <DeviceIcon kind={item.kind} className="w-4 h-4" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-xs font-semibold text-slate-900 leading-tight">{item.title}</span>
+                    <span className="block font-mono text-[10px] text-slate-500 truncate mt-0.5">{item.spec}</span>
+                  </span>
+                  <span
+                    className={`font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded-md shrink-0 ${
+                      atLimit ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600'
+                    }`}
+                  >
+                    {count}/{limit}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
         </div>
+      )}
 
-        <div role="group" aria-label="Cable length" className="flex items-center gap-0.5 pr-1 border-r border-slate-200/80">
-          {(['short', 'default', 'long'] as const).map((k) => (
+      {openMenu === 'cables' && (
+        <div
+          role="region"
+          aria-label="Cables menu"
+          className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2.5 w-[276px] glass-light rounded-2xl border border-slate-200/90 shadow-xl p-3 flex flex-col gap-2.5"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-semibold text-slate-800">Cables</span>
+            <span className="font-mono text-[10px] px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-600">
+              {cableCount} / {MAX_CABLES}
+            </span>
+          </div>
+
+          <div className="flex items-center justify-between gap-2">
+            <div role="group" aria-label="Cable color" className="flex items-center gap-1.5">
+              {SWATCHES.map(([key, label, bg]) => (
+                <button
+                  key={key}
+                  type="button"
+                  title={label}
+                  aria-label={label}
+                  aria-pressed={color === key}
+                  onClick={() => useUi.setState({ color: key })}
+                  className={`w-5 h-5 rounded-full transition cursor-pointer ${bg} ${color === key ? 'ring-2 ring-offset-2 ring-slate-900' : 'ring-1 ring-slate-300 hover:scale-110'}`}
+                />
+              ))}
+            </div>
+
+            <div role="group" aria-label="Cable length" className="flex items-center gap-0.5 bg-slate-100/90 p-0.5 rounded-lg">
+              {(['short', 'default', 'long'] as const).map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  title={CABLE_LENGTHS[k].title}
+                  aria-label={`${CABLE_LENGTHS[k].label} cable`}
+                  aria-pressed={cableLength === k}
+                  onClick={() => useUi.setState({ cableLength: k })}
+                  className={`px-2 py-0.5 rounded-md text-[11px] font-semibold transition cursor-pointer ${
+                    cableLength === k
+                      ? 'bg-slate-900 text-white shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {CABLE_LENGTHS[k].shortLabel}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-1.5">
             <button
-              key={k}
               type="button"
-              title={CABLE_LENGTHS[k].title}
-              aria-label={`${CABLE_LENGTHS[k].label} cable`}
-              aria-pressed={cableLength === k}
-              onClick={() => useUi.setState({ cableLength: k })}
-              className={`px-2 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
-                cableLength === k
-                  ? 'bg-slate-900 text-white shadow-xs'
-                  : 'text-slate-600 hover:bg-slate-100'
-              }`}
+              onClick={() => getEngine()?.addCable(color, cableLength)}
+              className="rounded-xl py-2 px-2.5 bg-slate-900 hover:bg-slate-800 active:scale-95 text-white text-xs font-medium shadow-xs transition cursor-pointer"
             >
-              {CABLE_LENGTHS[k].shortLabel}
+              + Cat6 Cable
             </button>
-          ))}
+            <button
+              type="button"
+              title="Spawn a sky-blue RJ45-to-USB Console Cable"
+              onClick={() => getEngine()?.addCable('console', cableLength)}
+              className="rounded-xl py-2 px-2.5 bg-sky-500 hover:bg-sky-600 active:scale-95 text-white text-xs font-medium shadow-xs transition cursor-pointer"
+            >
+              + Console Cable
+            </button>
+          </div>
         </div>
+      )}
 
-        <div className="flex items-center gap-1.5">
-          <button type="button" onClick={() => getEngine()?.addCable(color, cableLength)} className={`${solid} bg-slate-900 hover:bg-slate-800`}>
-            + Add Cable
-          </button>
-          <button
-            type="button"
-            title="Spawn a sky-blue RJ45-to-USB Console Cable"
-            onClick={() => getEngine()?.addCable('console', cableLength)}
-            className={`${solid} bg-sky-500 hover:bg-sky-600`}
-          >
-            + Console Cable
-          </button>
-          <span className="font-mono text-[10px] text-slate-500 hidden sm:inline">{cableCount} / {MAX_CABLES}</span>
-        </div>
+      <div className="glass-light rounded-2xl border border-slate-200/80 shadow-lg px-2 py-1.5 flex items-center gap-1 sm:gap-1.5">
+        <button
+          type="button"
+          aria-expanded={openMenu === 'end-devices'}
+          onClick={() => toggleMenu('end-devices')}
+          className={`${tileBase} ${
+            isGroupActive('end-devices')
+              ? 'bg-slate-900 text-white shadow-sm'
+              : 'text-slate-700 hover:bg-white/80 hover:text-slate-900'
+          }`}
+        >
+          <DeviceIcon kind="pc" className="w-[18px] h-[18px]" />
+          <span>End Devices</span>
+        </button>
 
-        <div className="h-5 w-px bg-slate-200/80 hidden sm:block" />
+        <button
+          type="button"
+          aria-expanded={openMenu === 'network'}
+          onClick={() => toggleMenu('network')}
+          className={`${tileBase} ${
+            isGroupActive('network')
+              ? 'bg-slate-900 text-white shadow-sm'
+              : 'text-slate-700 hover:bg-white/80 hover:text-slate-900'
+          }`}
+        >
+          <DeviceIcon kind="router" className="w-[18px] h-[18px]" />
+          <span>Network</span>
+        </button>
 
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            aria-pressed={cabinetOpen}
-            title="Walk up to the 3D Equipment Cabinet to add more devices"
-            onClick={() => getEngine()?.toggleCabinet()}
-            className={cabinetOpen ? `${solid} bg-slate-900 hover:bg-slate-800` : `${outline} hover:bg-slate-100 text-slate-800`}
-          >
-            Cabinet
-          </button>
-          <button
-            type="button"
-            aria-pressed={rackOpen}
-            title='Inspect the 19" Server Rack to mount and wire switches & routers'
-            onClick={() => getEngine()?.toggleRack()}
-            className={rackOpen ? `${solid} bg-slate-900 hover:bg-slate-800` : `${outline} hover:bg-slate-100 text-slate-800`}
-          >
-            Rack
-          </button>
-          <button type="button" title="Terminal: switch and router console" onClick={() => getEngine()?.openConsole('terminal')} className={`${outline} font-mono hover:bg-slate-100 text-slate-800`}>
-            &gt;_ Console
-          </button>
-          <button
-            type="button"
-            title="Command Prompt: ping and ipconfig from the PC"
-            onClick={() => getEngine()?.openConsole('cmd')}
-            className={`${outline} font-mono hover:bg-slate-100 text-slate-800`}
-          >
-            C:\ CMD
-          </button>
-          <button
-            type="button"
-            title="Wireless Laptop: Wi-Fi settings and Command Prompt"
-            onClick={() => getEngine()?.openLaptop()}
-            className={`${outline} inline-flex items-center gap-1.5 hover:bg-slate-100 text-slate-800`}
-          >
-            <span className={`w-1.5 h-1.5 rounded-full ${wifiConnected ? 'bg-emerald-500' : 'bg-slate-400'}`} />
-            Laptop
-          </button>
-          <button type="button" onClick={() => getEngine()?.autoWire()} className={`${outline} hover:bg-slate-100 text-slate-700`}>
-            Auto-Wire
-          </button>
-          <button
-            type="button"
-            aria-label="Packet sound"
-            aria-pressed={soundEnabled}
-            title={soundEnabled ? 'Mute packet sound effects' : 'Unmute packet sound effects'}
-            onClick={() => {
-              const next = !soundEnabled
-              if (next) unlockPacketAudio()
-              useUi.setState({ soundEnabled: next })
-            }}
-            className={`${outline} px-2 hover:bg-slate-100 ${soundEnabled ? 'text-slate-800' : 'text-slate-400'} inline-flex items-center justify-center`}
-          >
-            {soundEnabled ? (
-              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5" aria-hidden="true">
-                <path d="M10 4.5 6 8H3.5v4H6l4 3.5V4.5z" />
-                <path d="M13.5 7.5a3.6 3.6 0 0 1 0 5" />
-                <path d="M15.8 5.5a6.5 6.5 0 0 1 0 9" />
-              </svg>
-            ) : (
-              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5" aria-hidden="true">
-                <path d="M10 4.5 6 8H3.5v4H6l4 3.5V4.5z" />
-                <line x1="13.5" y1="8" x2="17" y2="12" />
-                <line x1="17" y1="8" x2="13.5" y2="12" />
-              </svg>
-            )}
-          </button>
-          <button
-            type="button"
-            aria-label="Ping tool"
-            aria-pressed={pduMode}
-            title="Simple PDU Ping: click a source device, then a destination device"
-            onClick={() => {
-              unlockPacketAudio()
-              getEngine()?.togglePduMode()
-            }}
-            className={`${pduMode ? `${solid} bg-sky-600 hover:bg-sky-700 px-2.5` : `${outline} hover:bg-slate-100 text-slate-800`} inline-flex items-center justify-center`}
-          >
-            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4" aria-hidden="true">
-              <rect x="2.5" y="4.5" width="15" height="11" rx="2" />
-              <path d="m3.5 6 6.5 4.75L16.5 6" />
-            </svg>
-          </button>
-          <button
-            type="button"
-            onClick={() => getEngine()?.reset()}
-            className={`${outline} hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 text-slate-600`}
-          >
-            Reset
-          </button>
-        </div>
+        <button
+          type="button"
+          aria-expanded={openMenu === 'wireless'}
+          onClick={() => toggleMenu('wireless')}
+          className={`${tileBase} ${
+            isGroupActive('wireless')
+              ? 'bg-slate-900 text-white shadow-sm'
+              : 'text-slate-700 hover:bg-white/80 hover:text-slate-900'
+          }`}
+        >
+          <DeviceIcon kind="ap" className="w-[18px] h-[18px]" />
+          <span>Wireless</span>
+        </button>
+
+        <button
+          type="button"
+          aria-expanded={openMenu === 'cables'}
+          onClick={() => toggleMenu('cables')}
+          className={`${tileBase} ${
+            openMenu === 'cables'
+              ? 'bg-slate-900 text-white shadow-sm'
+              : 'text-slate-700 hover:bg-white/80 hover:text-slate-900'
+          }`}
+        >
+          <span className="relative inline-flex items-center justify-center">
+            <CableIcon className="w-[18px] h-[18px]" />
+            <span className={`absolute -top-0.5 -right-1.5 w-2 h-2 rounded-full ring-1 ring-white ${SWATCH_BG[color] ?? 'bg-slate-800'}`} />
+          </span>
+          <span>Cables</span>
+        </button>
+
+        <div className="h-7 w-px bg-slate-300/70 mx-0.5" />
+
+        <button
+          type="button"
+          aria-label="Ping tool"
+          aria-pressed={pduMode}
+          title="Simple PDU Ping: click a source device, then a destination device"
+          onClick={() => {
+            setOpenMenu(null)
+            unlockPacketAudio()
+            getEngine()?.togglePduMode()
+          }}
+          className={`${toolTileBase} ${
+            pduMode
+              ? 'bg-sky-600 text-white shadow-sm hover:bg-sky-700'
+              : 'text-slate-700 hover:bg-white/80 hover:text-slate-900'
+          }`}
+        >
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className="w-[18px] h-[18px]" aria-hidden="true">
+            <rect x="2.5" y="4.5" width="15" height="11" rx="2" />
+            <path d="m3.5 6 6.5 4.75L16.5 6" />
+          </svg>
+          <span>Ping</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setOpenMenu(null)
+            getEngine()?.reset()
+          }}
+          className={`${toolTileBase} text-slate-600 hover:bg-rose-50 hover:text-rose-600`}
+        >
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className="w-[18px] h-[18px]" aria-hidden="true">
+            <path d="M4.5 10a5.5 5.5 0 1 0 1.4-3.7L4.5 7.7" />
+            <path d="M4.5 4.2v3.5H8" />
+          </svg>
+          <span>Reset</span>
+        </button>
       </div>
     </div>
   )

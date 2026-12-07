@@ -1,7 +1,8 @@
 import {
-  ACESFilmicToneMapping, CanvasTexture, Color, ColorManagement, DirectionalLight, Fog, HemisphereLight, LinearFilter,
-  LinearSRGBColorSpace, MathUtils, MeshBasicMaterial, PCFShadowMap, PerspectiveCamera, Plane, Quaternion,
-  Raycaster, Scene, Sphere, Vector2, Vector3, WebGLRenderer,
+  ACESFilmicToneMapping, BoxGeometry, CanvasTexture, Color, ColorManagement, DirectionalLight, EdgesGeometry, Fog,
+  Group, HemisphereLight, LineBasicMaterial, LineSegments, LinearFilter, LinearSRGBColorSpace, MathUtils, Mesh,
+  MeshBasicMaterial, PCFShadowMap, PerspectiveCamera, Plane, Quaternion, Raycaster, Scene, Sphere, Vector2, Vector3,
+  WebGLRenderer,
 } from 'three'
 import type { CmdSession } from '../cli/cmd'
 import type { CliSession } from '../cli/session'
@@ -71,6 +72,15 @@ const LEDS: Record<LedState, [color: number, emissive: number, intensity: number
   off: [0x94a3b8, 0x000000, 0],
 }
 
+const PLACEMENT_HEIGHTS: Record<DeviceKind, number> = {
+  pc: 4.4,
+  laptop: 1.9,
+  switch: 0.78,
+  router: 0.92,
+  wlc: 0.78,
+  ap: 0.56,
+}
+
 type Drag =
   | { kind: 'plug'; cable: CableView; end: 0 | 1; hover: PortView | null; pointerId: number; touch: boolean }
   | { kind: 'wire'; cable: CableView; node: number; pointerId: number; touch: boolean }
@@ -109,6 +119,7 @@ export class LabEngine {
   private readonly cabinet: PhysicalCabinet
   private readonly rack: PhysicalRack
   private readonly pulses: PacketPulseSystem
+  private readonly placementGhost: Group
   private readonly screens = new Map<string, ScreenSurface>()
 
   private width = 1
@@ -209,6 +220,20 @@ export class LabEngine {
     this.cabinet = buildPhysicalCabinet(scene)
     this.rack = buildPhysicalRack(scene)
     this.pulses = new PacketPulseSystem(scene)
+    const ghostGeo = new BoxGeometry(1, 1, 1)
+    const ghostFill = new Mesh(
+      ghostGeo,
+      new MeshBasicMaterial({ color: 0x0ea5e9, transparent: true, opacity: 0.24, depthWrite: false }),
+    )
+    const ghostWire = new LineSegments(
+      new EdgesGeometry(ghostGeo),
+      new LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.92 }),
+    )
+    this.placementGhost = new Group()
+    this.placementGhost.name = 'placement-ghost'
+    this.placementGhost.visible = false
+    this.placementGhost.add(ghostFill, ghostWire)
+    scene.add(this.placementGhost)
     buildWorkshop(scene)
     this.world.colliders.push(...this.hw.colliders)
     onTraffic((e) => this.handleTraffic(e))
@@ -232,8 +257,17 @@ export class LabEngine {
         this.markScreensByKind('laptop')
         this.invalidate()
       }
-      if (now.pduMode !== was.pduMode) {
-        this.renderer.domElement.style.cursor = now.pduMode ? PDU_CURSOR : 'default'
+      if (now.pduMode !== was.pduMode || now.placementKind !== was.placementKind) {
+        if (!now.placementKind) {
+          this.placementGhost.visible = false
+          this.setRackPreview(null)
+          this.invalidate()
+        }
+        this.renderer.domElement.style.cursor = now.pduMode
+          ? PDU_CURSOR
+          : now.placementKind
+            ? 'crosshair'
+            : 'default'
       }
     })
 
@@ -379,6 +413,7 @@ export class LabEngine {
     this.pulses.clear((p) => this.restorePortLed(p))
     this.clearCables()
     this.prevApJoined.clear()
+    this.placementGhost.visible = false
     this.setRackPreview(null)
     this.closeConsole()
     for (const id of this.hw.getDeviceIds()) {
@@ -421,6 +456,7 @@ export class LabEngine {
       directCliDevice: null,
       pduMode: false,
       pduSource: null,
+      placementKind: null,
     }))
     this.syncCabinetStock()
     this.syncRackDisplay()
@@ -871,7 +907,7 @@ export class LabEngine {
     const ui = useUi.getState()
     const wasAway = ui.zoomedDevice !== null || ui.cabinetOpen || ui.rackOpen
     if (!wasAway) this.home = { pos: this.camera.position.clone(), target: this.controls.target.clone() }
-    useUi.setState({ cabinetOpen: true, rackOpen: false, selectedRackSlot: null, zoomedDevice: null, hoveredCabinetKind: null, contextMenu: null, pduMode: false, pduSource: null })
+    useUi.setState({ cabinetOpen: true, rackOpen: false, selectedRackSlot: null, zoomedDevice: null, hoveredCabinetKind: null, contextMenu: null, pduMode: false, pduSource: null, placementKind: null })
     this.setRackPreview(null)
     this.rack.setSelectedSlot(null)
     const pose = this.cabinetPose()
@@ -891,7 +927,7 @@ export class LabEngine {
     const ui = useUi.getState()
     const wasAway = ui.zoomedDevice !== null || ui.cabinetOpen || ui.rackOpen
     if (!wasAway) this.home = { pos: this.camera.position.clone(), target: this.controls.target.clone() }
-    useUi.setState({ rackOpen: true, cabinetOpen: false, hoveredCabinetKind: null, zoomedDevice: null, contextMenu: null, directCliDevice: null, pduMode: false, pduSource: null })
+    useUi.setState({ rackOpen: true, cabinetOpen: false, hoveredCabinetKind: null, zoomedDevice: null, contextMenu: null, directCliDevice: null, pduMode: false, pduSource: null, placementKind: null })
     this.cabinet.setHoverBay(null)
     const pose = this.rackPose()
     this.startGlide(pose.pos, pose.target, () => {
@@ -904,6 +940,71 @@ export class LabEngine {
     else this.openRack()
   }
 
+  /** Enters single-drop click-to-place mode for the chosen device kind. */
+  startPlacement = (kind: DeviceKind) => {
+    const allCount = Object.keys(this.session.lab.devices).length
+    if (allCount >= MAX_DEVICES) {
+      showToast(`Workbench limit reached (${MAX_DEVICES} devices)`)
+      return
+    }
+    const kindCount = Object.values(this.session.lab.devices).filter((d) => d.kind === kind).length
+    const limit = MAX_PER_KIND[kind]
+    if (kindCount >= limit) {
+      showToast(`Maximum ${limit} of that device type on workbench`)
+      return
+    }
+    const ui = useUi.getState()
+    const needStepBack = ui.consoleOpen || ui.cabinetOpen || ui.zoomedDevice || (ui.rackOpen && kind !== 'switch' && kind !== 'router')
+    if (needStepBack) this.closeConsole()
+    useUi.setState({ placementKind: kind, pduMode: false, pduSource: null, contextMenu: null })
+  }
+
+  private updatePlacementGhost(kind: DeviceKind) {
+    if (kind === 'switch' || kind === 'router') {
+      const slot = this.pickRackSlot() ?? (this.pickRackFrame() ? this.firstOpenRackSlot() : null)
+      if (slot !== null) {
+        this.placementGhost.visible = false
+        this.setRackPreview(slot, kind)
+        this.renderer.domElement.style.cursor = 'copy'
+        this.invalidate()
+        return
+      }
+      this.setRackPreview(null)
+    }
+
+    const hit = this.raycaster.ray.intersectPlane(this.floorPlane, this.v)
+    if (!hit) {
+      this.placementGhost.visible = false
+      this.renderer.domElement.style.cursor = 'crosshair'
+      this.invalidate()
+      return
+    }
+    const fp = DEVICE_FOOTPRINTS[kind]
+    const h = PLACEMENT_HEIGHTS[kind]
+    const maxX = DESK_WIDTH / 2 - 0.35 - fp.hx
+    const maxZ = DESK_DEPTH / 2 - 0.35 - fp.hz
+    const cx = MathUtils.clamp(hit.x + fp.cx, -maxX, maxX)
+    const cz = MathUtils.clamp(hit.z + fp.cz, -maxZ, maxZ)
+    this.placementGhost.position.set(cx, h / 2 + 0.02, cz)
+    this.placementGhost.scale.set(fp.hx * 2, h, fp.hz * 2)
+    this.placementGhost.visible = true
+    this.renderer.domElement.style.cursor = 'copy'
+    this.invalidate()
+  }
+
+  private handlePlacementClick(kind: DeviceKind, e: PointerEvent) {
+    if (kind === 'switch' || kind === 'router') {
+      const slot = this.pickRackSlot() ?? (this.pickRackFrame() ? this.firstOpenRackSlot() : null)
+      if (slot !== null) {
+        this.spawnInRack(kind, slot)
+        useUi.setState({ placementKind: null })
+        return
+      }
+    }
+    this.spawnDevice(kind, { clientX: e.clientX, clientY: e.clientY })
+    useUi.setState({ placementKind: null })
+  }
+
   /** Toggles two-click Simple PDU (Mail icon) ping mode. */
   togglePduMode = () => {
     const ui = useUi.getState()
@@ -912,7 +1013,7 @@ export class LabEngine {
       return
     }
     if (ui.consoleOpen || ui.cabinetOpen || ui.zoomedDevice) this.closeConsole()
-    useUi.setState({ pduMode: true, pduSource: null, contextMenu: null })
+    useUi.setState({ pduMode: true, pduSource: null, placementKind: null, contextMenu: null })
   }
 
   private devicePrimaryIp(id: string, fromId?: string): string | null {
@@ -2316,7 +2417,12 @@ export class LabEngine {
       if (this.touches.size > 2) return
     }
     if (e.button === 2 && e.pointerType === 'mouse') {
-      if (useUi.getState().pduMode) {
+      const ui = useUi.getState()
+      if (ui.placementKind) {
+        useUi.setState({ placementKind: null })
+        return
+      }
+      if (ui.pduMode) {
         useUi.setState({ pduMode: false, pduSource: null })
         return
       }
@@ -2341,7 +2447,12 @@ export class LabEngine {
     if (e.button !== 0 && e.pointerType === 'mouse') return
     this.aim(e)
 
-    if (useUi.getState().pduMode) {
+    const downUi = useUi.getState()
+    if (downUi.placementKind) {
+      this.handlePlacementClick(downUi.placementKind, e)
+      return
+    }
+    if (downUi.pduMode) {
       const dev = this.pickDevice()
       if (dev) this.handlePduClick(dev.id)
       return
@@ -2572,6 +2683,10 @@ export class LabEngine {
     if (e.pointerType === 'touch' || e.buttons || this.glide || useUi.getState().consoleOpen) return
     this.aim(e)
     const ui = useUi.getState()
+    if (ui.placementKind) {
+      this.updatePlacementGhost(ui.placementKind)
+      return
+    }
     if (ui.pduMode) {
       this.renderer.domElement.style.cursor = PDU_CURSOR
       return

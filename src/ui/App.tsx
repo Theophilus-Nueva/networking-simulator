@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { getEngine, session, startEngine } from '../lab'
+import type { DeviceKind } from '../network/types'
 import { useUi } from '../store/ui'
 import { Cabinet } from './Cabinet'
 import { ContextMenu } from './ContextMenu'
@@ -8,6 +9,15 @@ import { RackPanel } from './RackPanel'
 import { Terminal } from './Terminal'
 import { Toast } from './Toast'
 import { Toolbar } from './Toolbar'
+
+const DEVICE_TITLES: Record<DeviceKind, string> = {
+  pc: 'Desktop PC',
+  laptop: 'Wireless Laptop',
+  switch: 'Catalyst Switch',
+  router: 'Cisco Router',
+  wlc: 'WLC 2504',
+  ap: 'AP 2702',
+}
 
 let started = false
 
@@ -18,9 +28,9 @@ export function App() {
   const zoomedDevice = useUi((s) => s.zoomedDevice)
   const cabinetOpen = useUi((s) => s.cabinetOpen)
   const rackOpen = useUi((s) => s.rackOpen)
-  const directCliDevice = useUi((s) => s.directCliDevice)
   const pduMode = useUi((s) => s.pduMode)
   const pduSource = useUi((s) => s.pduSource)
+  const placementKind = useUi((s) => s.placementKind)
   const pduSourceLabel = pduSource ? (session.lab.devices[pduSource]?.label ?? pduSource) : null
 
   useEffect(() => {
@@ -32,6 +42,7 @@ export function App() {
       if (e.key !== 'Escape') return
       const ui = useUi.getState()
       if (ui.contextMenu) useUi.setState({ contextMenu: null })
+      else if (ui.placementKind) useUi.setState({ placementKind: null })
       else if (ui.pduMode) useUi.setState({ pduMode: false, pduSource: null })
       else if (ui.directCliDevice) useUi.setState({ directCliDevice: null })
       else getEngine()?.closeConsole()
@@ -86,18 +97,29 @@ export function App() {
           </button>
         </div>
       )}
-      {status === 'ready' && !consoleOpen && !zoomedDevice && !cabinetOpen && !rackOpen && !directCliDevice && !pduMode && (
+      {status === 'ready' && placementKind && !consoleOpen && (
         <div
-          aria-label="Camera controls"
-          className="fixed top-4 left-4 z-20 px-3 py-1.5 rounded-xl glass-light text-[11px] font-medium text-slate-600 pointer-events-none select-none hidden sm:flex items-center gap-2"
+          role="region"
+          aria-label="Device placement prompt"
+          className="fixed top-4 left-1/2 -translate-x-1/2 z-40 px-3.5 py-2 rounded-2xl glass-light border border-sky-200 shadow-lg flex items-center gap-2.5 text-xs font-medium text-slate-800 select-none"
         >
-          <span className="font-mono text-slate-800">WASD</span>
-          <span>Move</span>
-          <span className="text-slate-300">·</span>
-          <span className="font-mono text-slate-800">Q/E</span>
-          <span>Height</span>
-          <span className="text-slate-300">·</span>
-          <span>Drag to look</span>
+          <span className="w-6 h-6 rounded-lg bg-sky-600 text-white grid place-items-center shrink-0">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5" aria-hidden="true">
+              <path d="M10 4v12M4 10h12" />
+            </svg>
+          </span>
+          <span>
+            {placementKind === 'switch' || placementKind === 'router'
+              ? `Click workbench or 19" Rack to place ${DEVICE_TITLES[placementKind]}`
+              : `Click workbench to place ${DEVICE_TITLES[placementKind]}`}
+          </span>
+          <button
+            type="button"
+            onClick={() => useUi.setState({ placementKind: null })}
+            className="ml-1 px-2 py-0.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-[11px] font-medium cursor-pointer transition"
+          >
+            Cancel
+          </button>
         </div>
       )}
       {(consoleOpen || zoomedDevice || cabinetOpen || rackOpen) && (

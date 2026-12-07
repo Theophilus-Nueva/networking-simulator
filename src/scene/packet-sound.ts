@@ -1,5 +1,4 @@
 import type { TrafficKind } from '../network/traffic'
-import { useUi } from '../store/ui'
 
 let ctx: AudioContext | null = null
 let lastSoundAt = 0
@@ -36,7 +35,6 @@ function playTone(
   durationSec: number,
   peakGain: number,
 ) {
-  if (!useUi.getState().soundEnabled) return
   const nowMs = performance.now()
   if (nowMs - lastSoundAt < 45) return
   lastSoundAt = nowMs
@@ -66,11 +64,11 @@ function playTone(
 }
 
 const SEND_PRESETS: Record<TrafficKind, [OscillatorType, number, number, number, number]> = {
-  'icmp-req': ['sine', 660, 790, 0.095, 0.065],
-  'icmp-rep': ['sine', 880, 1046, 0.11, 0.065],
-  'icmp-fail': ['triangle', 260, 170, 0.14, 0.065],
-  tracert: ['sine', 520, 920, 0.09, 0.06],
-  capwap: ['sine', 740, 830, 0.085, 0.055],
+  'icmp-req': ['sine', 660, 790, 0.12, 0.48],
+  'icmp-rep': ['sine', 880, 1046, 0.135, 0.48],
+  'icmp-fail': ['triangle', 260, 170, 0.17, 0.52],
+  tracert: ['sine', 520, 920, 0.11, 0.42],
+  capwap: ['sine', 740, 830, 0.10, 0.38],
 }
 
 /** Plays a soft synthesized blip when a packet bead launches along a hop. */
@@ -83,12 +81,12 @@ export function playPacketSend(kind: TrafficKind, hopIndex: number): void {
 /** Plays a gentle switch relay tick on intermediate hops or a soft arrival chime/thud on the final hop. */
 export function playPacketArrive(kind: TrafficKind, isFinalHop: boolean): void {
   if (!isFinalHop) {
-    playTone('sine', 480, 540, 0.035, 0.028)
+    playTone('sine', 480, 540, 0.05, 0.26)
     return
   }
   if (kind === 'icmp-fail') {
-    playTone('triangle', 190, 140, 0.11, 0.05)
+    playTone('triangle', 190, 140, 0.14, 0.46)
     return
   }
-  playTone('sine', 1175, 1320, 0.085, 0.05)
+  playTone('sine', 1175, 1320, 0.11, 0.44)
 }

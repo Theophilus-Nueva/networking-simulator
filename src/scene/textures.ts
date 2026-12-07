@@ -64,6 +64,43 @@ export function createOakWoodTexture() {
   return tex
 }
 
+/** Seamless flat-painted warm plaster drift map for workshop walls (zero per-pixel noise). */
+export function createPlasterWallTexture(baseHex = '#f2d6a6', maxAnisotropy = 8) {
+  const S = 512
+  const { canvas, ctx: g } = canvas2d(S, S)
+  g.fillStyle = baseHex
+  g.fillRect(0, 0, S, S)
+
+  let seed = 19
+  const r = () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
+  const U = (a: number, b: number) => a + (b - a) * r()
+  const wrapBlotch = (x: number, y: number, rad: number, rgb: string, a: number) => {
+    for (const ox of [-S, 0, S]) {
+      for (const oy of [-S, 0, S]) {
+        const bx = x + ox
+        const by = y + oy
+        if (bx + rad < 0 || bx - rad > S || by + rad < 0 || by - rad > S) continue
+        const gr = g.createRadialGradient(bx, by, 0, bx, by, rad)
+        gr.addColorStop(0, `rgba(${rgb},${a})`)
+        gr.addColorStop(1, `rgba(${rgb},0)`)
+        g.fillStyle = gr
+        g.fillRect(bx - rad, by - rad, rad * 2, rad * 2)
+      }
+    }
+  }
+
+  for (let i = 0; i < 14; i++) {
+    const light = r() > 0.45
+    wrapBlotch(U(0, S), U(0, S), U(64, 155), light ? '255,250,240' : '188,162,130', U(0.05, 0.08))
+  }
+
+  const tex = new CanvasTexture(canvas)
+  tex.wrapS = tex.wrapT = RepeatWrapping
+  tex.anisotropy = maxAnisotropy
+  tex.colorSpace = NoColorSpace
+  return tex
+}
+
 export const WHITEBOARD_NODES = [
   { x: 24, y: 74, w: 92, h: 48, label: 'PC1', sub: '.10 /24', stroke: '#0284c7' },
   { x: 176, y: 74, w: 100, h: 48, label: 'Switch1', sub: 'VLAN 1', stroke: '#334155' },
@@ -102,26 +139,48 @@ export function createVentGridTexture(alpha = 0.56) {
   return tex
 }
 
-/** Tileable sealed concrete / epoxy workshop floor with faint expansion joints. */
+/** Seamless flat-painted sealed concrete workshop floor with soft drift and crisp expansion joints. */
 export function createWorkshopFloorTexture() {
   const size = 512
   const { canvas, ctx } = canvas2d(size, size)
-  ctx.fillStyle = '#dfe4ea'
+  ctx.fillStyle = '#eef2f6'
   ctx.fillRect(0, 0, size, size)
 
-  // Deterministic subtle concrete aggregate speckles
+  // Deterministic large-scale flat-painted tonal drift (zero per-pixel grain)
   let seed = 42
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
-  for (let i = 0; i < 1800; i++) {
-    const x = rnd() * size
-    const y = rnd() * size
-    const r = 0.6 + rnd() * 1.8
-    ctx.fillStyle = rnd() > 0.45 ? 'rgba(148, 163, 184, 0.14)' : 'rgba(255, 255, 255, 0.18)'
-    ctx.fillRect(x, y, r, r)
+  const U = (a: number, b: number) => a + (b - a) * rnd()
+  for (let i = 0; i < 10; i++) {
+    const x = U(0, size)
+    const y = U(0, size)
+    const rad = U(70, 150)
+    const rgb = rnd() > 0.45 ? '255, 255, 255' : '175, 188, 204'
+    const alpha = U(0.04, 0.07)
+    for (const ox of [-size, 0, size]) {
+      for (const oy of [-size, 0, size]) {
+        const bx = x + ox
+        const by = y + oy
+        if (bx + rad < 0 || bx - rad > size || by + rad < 0 || by - rad > size) continue
+        const grad = ctx.createRadialGradient(bx, by, 0, bx, by, rad)
+        grad.addColorStop(0, `rgba(${rgb}, ${alpha})`)
+        grad.addColorStop(1, `rgba(${rgb}, 0)`)
+        ctx.fillStyle = grad
+        ctx.fillRect(bx - rad, by - rad, rad * 2, rad * 2)
+      }
+    }
   }
 
-  // Faint concrete slab expansion seams
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)'
+  // Clean concrete slab expansion seams with subtle bright bevel lip
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)'
+  ctx.lineWidth = 2
+  ctx.beginPath()
+  ctx.moveTo(size / 2 + 2, 0)
+  ctx.lineTo(size / 2 + 2, size)
+  ctx.moveTo(0, size / 2 + 2)
+  ctx.lineTo(size, size / 2 + 2)
+  ctx.stroke()
+
+  ctx.strokeStyle = 'rgba(140, 154, 174, 0.34)'
   ctx.lineWidth = 2
   ctx.strokeRect(1, 1, size - 2, size - 2)
   ctx.beginPath()

@@ -34,7 +34,7 @@ import {
 } from './devices'
 import { FirstPersonCamera, TOUCH_LOOK_SENS } from './first-person'
 import { PacketPulseSystem, type PulseHop } from './packet-pulse'
-import { unlockPacketAudio } from './packet-sound'
+import { playCablePlug, playCableUnplug, unlockPacketAudio } from './packet-sound'
 import { buildPhysicalRack, RACK_SLOT_COUNT, type PhysicalRack } from './rack-mesh'
 import { setVectorTextInvalidator } from './vector-text'
 import { buildWorkshop } from './workshop'
@@ -169,8 +169,8 @@ export class LabEngine {
     private readonly laptopCmd: CmdSession,
   ) {
     const { scene, camera } = this
-    scene.background = new Color(0xe8ecf0)
-    scene.fog = new Fog(0xe8ecf0, 62, 150)
+    scene.background = new Color(0xf0e5d2)
+    scene.fog = new Fog(0xf0e5d2, 62, 150)
     camera.position.set(1.0, 10.8, 24.0)
 
     const r = (this.renderer = new WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }))
@@ -403,6 +403,7 @@ export class LabEngine {
       wired++
     }
     this.linksChanged()
+    if (wired > 0) playCablePlug()
     if (wired === 0) showToast('Add devices from the Cabinet to auto-wire')
     else if (wired === 5) showToast('Auto-wired LAN, WLC, AP & Console')
     else showToast(`Auto-wired ${wired} link${wired === 1 ? '' : 's'}`)
@@ -735,7 +736,10 @@ export class LabEngine {
         cable.body.wake()
       }
     }
-    if (unplugged) showToast('Cable unplugged (out of reach)')
+    if (unplugged) {
+      playCableUnplug()
+      showToast('Cable unplugged (out of reach)')
+    }
     this.world.wakeAll()
     this.renderer.shadowMap.needsUpdate = true
     this.invalidate()
@@ -2461,7 +2465,9 @@ export class LabEngine {
     const grab = this.pickPlug()
     if (grab) {
       const { cable, end } = grab
+      const wasSeated = cable.ports[end] !== null
       this.unseat(cable, end)
+      if (wasSeated) playCableUnplug()
       cable.body.dragEnd = end
       cable.body.wake()
       this.drag = { kind: 'plug', cable, end, hover: null, pointerId: e.pointerId, touch: e.pointerType === 'touch' }
@@ -2735,6 +2741,7 @@ export class LabEngine {
       if (d.kind === 'plug' && d.hover && !d.hover.occupied && e.type === 'pointerup') {
         d.cable.body.dragEnd = -1
         this.seat(d.cable, d.end, d.hover)
+        playCablePlug()
       }
       this.cancelDrag()
       if (d.kind === 'plug') this.linksChanged()

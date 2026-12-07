@@ -6,7 +6,7 @@ import { CABLE_RADIUS, DESK_DEPTH, DESK_WIDTH } from '../physics/constants'
 import { StaticBatch, std } from './batch'
 import { buildPlug, CABLE_COLORS, type CableColor } from './cable-view'
 import {
-  createVentGridTexture, createWhiteboardTexture, createWorkshopFloorTexture,
+  createPlasterWallTexture, createVentGridTexture, createWhiteboardTexture, createWorkshopFloorTexture,
   WHITEBOARD_NODES,
 } from './textures'
 import { createVectorText } from './vector-text'
@@ -46,10 +46,20 @@ export function buildWorkshop(scene: Scene) {
     return m
   }
 
-  // Shared understated workshop palette
-  const wallUpper = std(0xebeef2, 0.92, 0.01)
-  const wallDado = std(0xd5dce4, 0.88, 0.02)
-  const ceilingMat = std(0xe2e6eb, 0.92, 0.02)
+  // Warm plaster walls separated by hue & level from device tops, paired with a cooler mid-slate dado
+  const wallMats = new Map<number, MeshStandardMaterial>()
+  const wallMatFor = (w: number) => {
+    let m = wallMats.get(w)
+    if (!m) {
+      const tex = createPlasterWallTexture('#f2d6a6')
+      tex.repeat.set(w / 8, WALL_H / 8)
+      m = new MeshStandardMaterial({ map: tex, roughness: 0.92, metalness: 0.01 })
+      wallMats.set(w, m)
+    }
+    return m
+  }
+  const wallDado = std(0x7c92ac, 0.88, 0.02)
+  const ceilingMat = std(0xf2e3c8, 0.92, 0.02)
   const steelDark = std(0x334155, 0.45, 0.35)
   const steelMid = std(0x64748b, 0.42, 0.38)
   const aluminum = std(0xdbe3ec, 0.30, 0.48)
@@ -80,7 +90,7 @@ export function buildWorkshop(scene: Scene) {
     wg.position.set(cx, 0, cz)
     wg.rotation.y = rotY
     root.add(wg)
-    part(wg, box(w, WALL_H, 0.3), wallUpper, [0, cy, 0], 'r')
+    part(wg, box(w, WALL_H, 0.3), wallMatFor(w), [0, cy, 0], 'r')
     part(wg, box(w, dadoH, 0.34), wallDado, [0, dadoCY, 0.04], 'r')
     part(wg, box(w, 0.24, 0.40), oakTrim, [0, dadoTopY, 0.06], 'r')
     part(wg, box(w, 0.56, 0.38), steelDark, [0, WORKSHOP_FLOOR_Y + 0.28, 0.06], 'r')

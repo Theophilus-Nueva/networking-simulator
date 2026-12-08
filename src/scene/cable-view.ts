@@ -149,7 +149,10 @@ const quat = new Quaternion()
 const mat4 = new Matrix4()
 const ORIGIN = new Vector3()
 
+let nextCableId = 1
+
 export class CableView {
+  readonly id = `cable-${nextCableId++}`
   readonly tube: Mesh<BufferGeometry, MeshStandardMaterial>
   readonly plugs: [Group, Group]
   readonly ports: [PortView | null, PortView | null] = [null, null]

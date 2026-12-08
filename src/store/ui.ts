@@ -11,11 +11,9 @@ export type PcApp = 'desktop' | 'terminal' | 'cmd' | 'browser' | 'network'
 export type LaptopApp = 'desktop' | 'wifi' | 'terminal' | 'cmd' | 'browser' | 'network'
 export type FocusDevice = string
 export type PortFocusDevice = string
-export interface ContextMenuState {
-  deviceId: string
-  x: number
-  y: number
-}
+export type ContextMenuState =
+  | { kind: 'device'; deviceId: string; x: number; y: number }
+  | { kind: 'cable'; cableId: string; x: number; y: number }
 
 interface UiState {
   status: 'loading' | 'ready' | 'unsupported'

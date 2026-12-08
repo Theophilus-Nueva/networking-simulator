@@ -541,7 +541,7 @@ export class LabEngine {
     const ui = useUi.getState()
     if (ui.zoomedDevice === id || (ui.consoleOpen && ui.focusDevice === id)) this.closeConsole()
     useUi.setState((s) => ({
-      contextMenu: s.contextMenu?.deviceId === id ? null : s.contextMenu,
+      contextMenu: s.contextMenu?.kind === 'device' && s.contextMenu.deviceId === id ? null : s.contextMenu,
       directCliDevice: s.directCliDevice === id ? null : s.directCliDevice,
     }))
 
@@ -1228,6 +1228,83 @@ export class LabEngine {
     cable.ports[end] = null
     cable.body.release(end)
     this.linksChanged()
+  }
+
+  private releaseCableEnds(cable: CableView): boolean {
+    let wasSeated = false
+    for (const end of [0, 1] as const) {
+      const port = cable.ports[end]
+      if (!port) continue
+      wasSeated = true
+      port.occupied = false
+      cable.ports[end] = null
+      cable.body.release(end)
+    }
+    return wasSeated
+  }
+
+  /** Describes a cable for the right-click wire context menu. */
+  getCableSummary(cableId: string) {
+    const cable = this.cables.find((c) => c.id === cableId)
+    if (!cable) return null
+    const connectedEnds: string[] = []
+    for (const port of cable.ports) {
+      if (!port) continue
+      const devLabel = this.session.lab.devices[port.deviceId]?.label ?? port.deviceId
+      const lp = this.session.lab.ports.find((p) => p.id === port.id)
+      connectedEnds.push(lp ? `${devLabel} ${lp.portName}` : devLabel)
+    }
+    return {
+      id: cable.id,
+      color: cable.color,
+      colorName: CABLE_COLORS[cable.color].name,
+      lengthLabel: CABLE_LENGTHS[cable.lengthKey].label,
+      isConsole: cable.body.isConsole,
+      connectedEnds,
+      hasSeatedEnd: connectedEnds.length > 0,
+    }
+  }
+
+  /** Unplugs both ends of a cable, leaving it loose on the workbench. */
+  unplugCable(cableId: string): boolean {
+    const cable = this.cables.find((c) => c.id === cableId)
+    if (!cable || !this.releaseCableEnds(cable)) return false
+    playCableUnplug()
+    this.linksChanged()
+    this.world.wakeAll()
+    this.renderer.shadowMap.needsUpdate = true
+    useUi.setState((s) => ({
+      contextMenu: s.contextMenu?.kind === 'cable' && s.contextMenu.cableId === cableId ? null : s.contextMenu,
+    }))
+    this.scheduleSave()
+    this.invalidate()
+    showToast('Unplugged cable')
+    return true
+  }
+
+  /** Completely deletes a cable/wire from the workbench, network topology, physics world, and GPU. */
+  removeCable(cableId: string): boolean {
+    const idx = this.cables.findIndex((c) => c.id === cableId)
+    if (idx < 0) return false
+    const cable = this.cables[idx]
+    if (this.drag?.cable === cable) this.cancelDrag()
+    const wasSeated = this.releaseCableEnds(cable)
+    this.cables.splice(idx, 1)
+    const bodyIdx = this.world.cables.indexOf(cable.body)
+    if (bodyIdx >= 0) this.world.cables.splice(bodyIdx, 1)
+    cable.dispose()
+    this.linksChanged()
+    this.world.wakeAll()
+    this.renderer.shadowMap.needsUpdate = true
+    if (wasSeated) playCableUnplug()
+    useUi.setState((s) => ({
+      cableCount: this.cables.length,
+      contextMenu: s.contextMenu?.kind === 'cable' && s.contextMenu.cableId === cableId ? null : s.contextMenu,
+    }))
+    this.scheduleSave()
+    this.invalidate()
+    showToast(`Removed ${cable.body.isConsole ? 'Console' : CABLE_COLORS[cable.color].name} cable`)
+    return true
   }
 
   private linksChanged() {
@@ -2617,12 +2694,18 @@ export class LabEngine {
     const ui = useUi.getState()
     if (ui.consoleOpen || ui.cabinetOpen || this.drag || this.glide || this.devicePress) return
     this.aim(e)
+    const plug = this.pickPlug()
+    const wire = plug ? null : this.pickWire()
+    if (plug || wire) {
+      useUi.setState({ contextMenu: { kind: 'cable', cableId: (plug ?? wire)!.cable.id, x: e.clientX, y: e.clientY } })
+      return
+    }
     const dev = this.pickDevice()
     if (!dev) {
       if (ui.contextMenu) useUi.setState({ contextMenu: null })
       return
     }
-    useUi.setState({ contextMenu: { deviceId: dev.id, x: e.clientX, y: e.clientY } })
+    useUi.setState({ contextMenu: { kind: 'device', deviceId: dev.id, x: e.clientX, y: e.clientY } })
   }
 
   private onMove = (e: PointerEvent) => {

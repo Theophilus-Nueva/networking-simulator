@@ -36,6 +36,74 @@ export function ContextMenu() {
   }, [menu])
 
   if (!menu) return null
+
+  const itemCls =
+    'w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-left text-[12px] font-medium text-slate-800 hover:bg-slate-900/5 active:bg-slate-900/10 transition cursor-pointer'
+
+  if (menu.kind === 'cable') {
+    const info = getEngine()?.getCableSummary(menu.cableId)
+    if (!info) return null
+    const title = info.isConsole ? 'Console Cable' : `${info.colorName} Cat6 Cable`
+    const subtitle = info.connectedEnds.length === 2
+      ? `${info.connectedEnds[0]} ↔ ${info.connectedEnds[1]}`
+      : info.connectedEnds.length === 1
+        ? `${info.connectedEnds[0]} (1 end seated)`
+        : 'Unplugged'
+    const left = Math.max(12, Math.min(menu.x, window.innerWidth - 228))
+    const top = Math.max(12, Math.min(menu.y, window.innerHeight - 180))
+
+    return (
+      <div
+        ref={menuRef}
+        role="menu"
+        aria-label="Cable actions"
+        onContextMenu={(e) => e.preventDefault()}
+        style={{ left, top }}
+        className="fixed z-50 w-54 p-1.5 rounded-2xl glass-light shadow-xl border border-slate-200/80 select-none"
+      >
+        <div className="px-3 py-1.5 mb-1 border-b border-slate-200/70">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[12px] font-semibold text-slate-900">{title}</span>
+            <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-slate-900/5 text-slate-500">
+              {info.lengthLabel}
+            </span>
+          </div>
+          <p className="text-[10px] text-slate-500 truncate mt-0.5">{subtitle}</p>
+        </div>
+
+        {info.hasSeatedEnd && (
+          <>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                useUi.setState({ contextMenu: null })
+                getEngine()?.unplugCable(menu.cableId)
+              }}
+              className={itemCls}
+            >
+              <span>Unplug Cable</span>
+              <span className="text-[10px] text-slate-400 font-normal">Release</span>
+            </button>
+            <div className="my-1 border-t border-slate-200/70" />
+          </>
+        )}
+
+        <button
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            useUi.setState({ contextMenu: null })
+            getEngine()?.removeCable(menu.cableId)
+          }}
+          className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-left text-[12px] font-semibold text-rose-600 hover:bg-rose-500/10 active:bg-rose-500/15 transition cursor-pointer"
+        >
+          <span>Delete Cable</span>
+        </button>
+      </div>
+    )
+  }
+
   const inst = session.lab.devices[menu.deviceId]
   if (!inst) return null
 
@@ -57,9 +125,6 @@ export function ContextMenu() {
 
   const left = Math.max(12, Math.min(menu.x, window.innerWidth - 228))
   const top = Math.max(12, Math.min(menu.y, window.innerHeight - 290))
-
-  const itemCls =
-    'w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-left text-[12px] font-medium text-slate-800 hover:bg-slate-900/5 active:bg-slate-900/10 transition cursor-pointer'
 
   return (
     <div

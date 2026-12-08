@@ -866,3 +866,48 @@ test('places devices from the revised hotbar popovers onto the workbench and can
   const added = await page.evaluate('({ color: lab.cables[2].color, key: lab.cables[2].lengthKey })') as { color: string; key: string }
   expect(added).toEqual({ color: 'blue', key: 'short' })
 })
+
+test('right-clicks a wire or plug to unplug or delete a cable cleanly and persists across reload', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'mouse click')
+  await settled(page)
+
+  // Right-click loose starter wire on the workbench -> Delete Cable removes it
+  const initialCount = await page.evaluate('lab.cables.length')
+  expect(initialCount).toBe(2)
+  const looseHandle = await locate(page, { handle: 0 })
+  await page.mouse.click(looseHandle.x, looseHandle.y, { button: 'right' })
+
+  const menu = page.getByRole('menu', { name: 'Cable actions' })
+  await expect(menu).toBeVisible()
+  await expect(menu.getByRole('menuitem', { name: /Unplug Cable/i })).toHaveCount(0)
+  await menu.getByRole('menuitem', { name: /Delete Cable/i }).click()
+  await expect(menu).toBeHidden()
+  expect(await page.evaluate('lab.cables.length')).toBe(1)
+
+  // Auto-wire, right-click wired Switch1 <-> Router1 cable -> Unplug Cable disconnects link, then Delete Cable removes it
+  await page.evaluate('lab.autoWire()')
+  await settled(page)
+  expect(await page.evaluate('lab.session.lab.network.switchToRouter')).toBe(true)
+  const wiredCount = await page.evaluate('lab.cables.length') as number
+
+  const swRtrHandle = await locate(page, { handle: wiredCount - 4 })
+  await page.mouse.click(swRtrHandle.x, swRtrHandle.y, { button: 'right' })
+  await expect(menu).toBeVisible()
+  await expect(menu.getByRole('menuitem', { name: /Unplug Cable/i })).toBeVisible()
+  await menu.getByRole('menuitem', { name: /Unplug Cable/i }).click()
+  await settled(page)
+  expect(await page.evaluate('lab.session.lab.network.switchToRouter')).toBe(false)
+  expect(await page.evaluate('lab.cables.length')).toBe(wiredCount)
+
+  const unpluggedHandle = await locate(page, { handle: wiredCount - 4 })
+  await page.mouse.click(unpluggedHandle.x, unpluggedHandle.y, { button: 'right' })
+  await expect(menu).toBeVisible()
+  await menu.getByRole('menuitem', { name: /Delete Cable/i }).click()
+  expect(await page.evaluate('lab.cables.length')).toBe(wiredCount - 1)
+
+  await page.waitForTimeout(950)
+  await page.reload()
+  await page.waitForFunction('window.lab')
+  await settled(page)
+  expect(await page.evaluate('lab.cables.length')).toBe(wiredCount - 1)
+})

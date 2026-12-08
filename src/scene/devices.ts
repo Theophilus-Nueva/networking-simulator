@@ -16,11 +16,12 @@ export type MovableDeviceId = string
 export interface DevicePose { x: number; y?: number; z: number; rotY: number; rackSlot?: number }
 export type DeviceLayout = Record<string, DevicePose>
 
-export const DEFAULT_LAYOUT: Record<'laptop' | 'pc' | 'switch' | 'router' | 'wlc' | 'ap', DevicePose> = {
+export const DEFAULT_LAYOUT: Record<DeviceKind, DevicePose> = {
   laptop: { x: -13.8, z: 1.8, rotY: 0.34 },
   pc: { x: -7.1, z: -2.4, rotY: 0.22 },
   switch: { x: 0.4, z: -3.2, rotY: 0 },
   router: { x: 5.9, z: -2.6, rotY: -0.16 },
+  hub: { x: -3.2, z: -0.6, rotY: 0 },
   wlc: { x: 10.6, z: -1.3, rotY: -0.28 },
   ap: { x: 14.0, z: 1.0, rotY: -0.36 },
 }
@@ -32,6 +33,7 @@ export interface DeviceFootprint { cx: number; cz: number; hx: number; hz: numbe
 export const DEVICE_FOOTPRINTS: Record<DeviceKind, DeviceFootprint> = {
   switch: { cx: 0, cz: 0, hx: 2.45, hz: 1.2 },
   router: { cx: 0, cz: 0, hx: 2.40, hz: 1.66 },
+  hub: { cx: 0, cz: 0, hx: 1.95, hz: 1.04 },
   wlc: { cx: 0, cz: 0, hx: 1.22, hz: 1.50 },
   ap: { cx: 0, cz: 0.06, hx: 1.24, hz: 1.28 },
   pc: { cx: -0.06, cz: 0.04, hx: 4.16, hz: 2.12 },
@@ -498,6 +500,42 @@ function assembleDevice(opts: {
       localTarget: new Vector3(0.06, 0.42, 1.48),
       view: { target: new Vector3(), normal: new Vector3(0, 0, 1), width: 2.36, height: 0.76 },
     }
+  } else if (kind === 'hub') {
+    const hubBody = part(bodyGroup, box(3.80, 0.68, 2.00), std(0x475569, 0.44, 0.28), [0, 0.38, 0], 'cr')
+    const hubFace = part(bodyGroup, box(3.74, 0.62, 0.06), silverFace, [0, 0.38, 1.00], 'r')
+    part(bodyGroup, box(3.68, 0.032, 0.24), std(0xd97706, 0.36, 0.18), [0, 0.736, 0.78])
+    for (const x of [-1.62, 1.62]) for (const z of [-0.78, 0.78]) part(bodyGroup, new CylinderGeometry(0.11, 0.11, 0.045, 12), foot, [x, 0.022, z])
+    addVent(bodyGroup, 3.20, 1.05, [0, 0.723, -0.26], [-Math.PI / 2, 0, 0], 8.5, true)
+    addVent(bodyGroup, 1.15, 0.34, [-1.904, 0.38, 0], [0, -Math.PI / 2, 0], 8)
+    addVent(bodyGroup, 1.15, 0.34, [1.904, 0.38, 0], [0, Math.PI / 2, 0], 8)
+    for (const z of [-0.78, 0.78]) {
+      addBolt(bodyGroup, [-1.902, 0.18, z], [0, 0, Math.PI / 2])
+      addBolt(bodyGroup, [1.902, 0.18, z], [0, 0, Math.PI / 2])
+    }
+    part(bodyGroup, new SphereGeometry(0.034, 10, 10), ledPwr, [-1.62, 0.50, 1.035])
+    if (interactive) {
+      statusLed = new MeshStandardMaterial({ color: 0x94a3b8, emissive: 0x000000, emissiveIntensity: 0, roughness: 0.25 })
+      disposables.push(statusLed)
+      const hubLedMesh = new Mesh(new SphereGeometry(0.034, 10, 10), statusLed)
+      ownedGeos.push(hubLedMesh.geometry)
+      hubLedMesh.position.set(-1.62, 0.34, 1.035)
+      root.add(hubLedMesh)
+    } else {
+      part(bodyGroup, new SphereGeometry(0.034, 10, 10), offLedMat, [-1.62, 0.34, 1.035])
+    }
+    addVent(bodyGroup, 1.10, 0.38, [0.95, 0.38, -1.004], [0, Math.PI, 0], 8.5)
+    addAcInlet(bodyGroup, -1.25, 0.38, -1.002)
+    for (const x of [-1.76, 1.76]) for (const y of [0.16, 0.60]) addBolt(bodyGroup, [x, y, -1.002])
+
+    for (let i = 0; i < 6; i++) addPort(`Eth${i + 1}`, bodyGroup, -1.02 + i * 0.44, 0.38, 1.03)
+    addNameplate(-1.42, 0.725, 0.48, -Math.PI / 2, 0.66, 0.20)
+    addCollider(hubBody, 0.04)
+    addHitTarget(hubBody)
+    addHitTarget(hubFace)
+    panelFront = {
+      localTarget: new Vector3(0, 0.38, 1.03),
+      view: { target: new Vector3(), normal: new Vector3(0, 0, 1), width: 3.80, height: 0.68 },
+    }
   } else if (kind === 'ap') {
     const apBase = part(bodyGroup, new CylinderGeometry(1.06, 1.12, 0.20, 32), std(0xe2e8f0, 0.42, 0.2), [0, 0.10, 0], 'cr')
     const apDisc = part(bodyGroup, new CylinderGeometry(1.16, 1.19, 0.22, 32), std(0xf8fafc, 0.3, 0.08), [0, 0.30, 0], 'cr')
@@ -678,6 +716,7 @@ const DISPLAY_LABELS: Record<DeviceKind, string> = {
   laptop: 'LAPTOP',
   switch: 'Switch',
   router: 'Router',
+  hub: 'Hub',
   wlc: 'WLC',
   ap: 'AP',
 }
@@ -890,7 +929,7 @@ export function buildHardware(
 
   for (const inst of initialDevices) {
     const devPorts = labPorts.filter((p) => p.deviceId === inst.id)
-    const pose = DEFAULT_LAYOUT[inst.kind]
+    const pose = DEFAULT_LAYOUT[inst.kind as keyof typeof DEFAULT_LAYOUT] ?? { x: 0, z: 0, rotY: 0 }
     addDevice(inst, devPorts, pose)
   }
 
@@ -912,6 +951,7 @@ export function buildHardware(
         laptop: { y: 1.22, width: 3.6, height: 2.5, halfD: 1.22 },
         switch: { y: 0.43, width: 4.8, height: 0.86, halfD: 1.18 },
         router: { y: 0.43, width: 4.72, height: 0.86, halfD: 1.64 },
+        hub: { y: 0.38, width: 3.80, height: 0.76, halfD: 1.04 },
         wlc: { y: 0.42, width: 2.36, height: 0.80, halfD: 1.47 },
         ap: { y: 0.30, width: 2.42, height: 0.65, halfD: 1.22 },
       }

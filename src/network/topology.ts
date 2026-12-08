@@ -41,7 +41,34 @@ export function vlanAllowedOnSwitchPort(pCfg: PortConfig, vlanId: number): boole
 
 export const deviceKindOf = (lab: Lab, deviceId: string) => lab.devices[deviceId]?.kind
 
-/** Collects every switch reachable from `startSwId` across inter-switch links that permit `vlan`. */
+/** Collects every non-hub peer port reachable across one or more chained Layer-1 Ethernet hubs. */
+export function collectHubEndpoints(lab: Lab, startHubId: string): LabPort[] {
+  if (deviceKindOf(lab, startHubId) !== 'hub') return []
+  const visitedHubs = new Set<string>([startHubId])
+  const queue = [startHubId]
+  const endpoints: LabPort[] = []
+  const seenPorts = new Set<string>()
+  for (let i = 0; i < queue.length; i++) {
+    const hubId = queue[i]
+    for (const port of lab.ports) {
+      if (port.deviceId !== hubId || port.portType !== 'ethernet' || !isPortLinkUp(lab, port)) continue
+      const peer = port.peer!
+      const pk = deviceKindOf(lab, peer.deviceId)
+      if (pk === 'hub') {
+        if (!visitedHubs.has(peer.deviceId)) {
+          visitedHubs.add(peer.deviceId)
+          queue.push(peer.deviceId)
+        }
+      } else if (!seenPorts.has(peer.id)) {
+        seenPorts.add(peer.id)
+        endpoints.push(peer)
+      }
+    }
+  }
+  return endpoints
+}
+
+/** Collects every switch reachable from `startSwId` across inter-switch links (directly or via hubs) that permit `vlan`. */
 export function collectSwitchDomain(lab: Lab, startSwId: string, vlan: number): Set<string> {
   const visited = new Set<string>()
   const startCfg = lab.configs[startSwId]
@@ -54,13 +81,18 @@ export function collectSwitchDomain(lab: Lab, startSwId: string, vlan: number): 
     if (!curCfg) continue
     for (const port of lab.ports) {
       if (port.deviceId !== curId || port.portType !== 'ethernet' || !isPortLinkUp(lab, port)) continue
+      if (!vlanAllowedOnSwitchPort(curCfg.ports[port.portName], vlan)) continue
       const peer = port.peer!
-      if (deviceKindOf(lab, peer.deviceId) !== 'switch' || visited.has(peer.deviceId)) continue
-      const peerCfg = lab.configs[peer.deviceId]
-      if (!peerCfg?.vlans[vlan]) continue
-      if (vlanAllowedOnSwitchPort(curCfg.ports[port.portName], vlan) && vlanAllowedOnSwitchPort(peerCfg.ports[peer.portName], vlan)) {
-        visited.add(peer.deviceId)
-        queue.push(peer.deviceId)
+      const pk = deviceKindOf(lab, peer.deviceId)
+      const candidates = pk === 'hub' ? collectHubEndpoints(lab, peer.deviceId) : [peer]
+      for (const cand of candidates) {
+        if (deviceKindOf(lab, cand.deviceId) !== 'switch' || visited.has(cand.deviceId)) continue
+        const peerCfg = lab.configs[cand.deviceId]
+        if (!peerCfg?.vlans[vlan]) continue
+        if (vlanAllowedOnSwitchPort(peerCfg.ports[cand.portName], vlan)) {
+          visited.add(cand.deviceId)
+          queue.push(cand.deviceId)
+        }
       }
     }
   }
@@ -75,10 +107,14 @@ function l2WlcIdsFromSwitch(lab: Lab, startSwId: string, vlan: number): string[]
     const swCfg = lab.configs[swId]
     for (const port of lab.ports) {
       if (port.deviceId !== swId || port.portType !== 'ethernet' || !isPortLinkUp(lab, port)) continue
+      if (!vlanAllowedOnSwitchPort(swCfg.ports[port.portName], vlan)) continue
       const peer = port.peer!
-      if (deviceKindOf(lab, peer.deviceId) !== 'wlc') continue
-      if (vlanAllowedOnSwitchPort(swCfg.ports[port.portName], vlan) && !out.includes(peer.deviceId)) {
-        out.push(peer.deviceId)
+      const pk = deviceKindOf(lab, peer.deviceId)
+      const candidates = pk === 'hub' ? collectHubEndpoints(lab, peer.deviceId) : [peer]
+      for (const cand of candidates) {
+        if (deviceKindOf(lab, cand.deviceId) === 'wlc' && !out.includes(cand.deviceId)) {
+          out.push(cand.deviceId)
+        }
       }
     }
   }
@@ -165,12 +201,47 @@ export function recomputeTopology(lab: Lab) {
     }
   }
 
+  // Propagate legacy pc/switch/router reachability flags when connected via an L1 hub
+  const pcEth = findPort(lab, 'pc', 'Eth0')
+  if (pcEth?.peer && isPortLinkUp(lab, pcEth) && deviceKindOf(lab, pcEth.peer.deviceId) === 'hub') {
+    for (const ep of collectHubEndpoints(lab, pcEth.peer.deviceId)) {
+      if (ep.deviceId === 'router') net.pcToRouter = true
+      if (ep.deviceId === 'switch') {
+        net.pcToSwitch = true
+        const pCfg = lab.configs.switch?.ports[ep.portName] ?? null
+        if (pCfg) {
+          pcSwitchPort = pCfg
+          net.activeVlan = pCfg.mode === 'access' ? pCfg.vlan : pCfg.nativeVlan
+        }
+      }
+    }
+  }
+  for (const swPort of lab.ports) {
+    if (swPort.deviceId !== 'switch' || !swPort.peer || !isPortLinkUp(lab, swPort)) continue
+    if (deviceKindOf(lab, swPort.peer.deviceId) !== 'hub') continue
+    if (collectHubEndpoints(lab, swPort.peer.deviceId).some((ep) => ep.deviceId === 'router')) {
+      net.switchToRouter = true
+      const pCfg = lab.configs.switch?.ports[swPort.portName]
+      if (pCfg) routerSwitchPorts.push(pCfg)
+    }
+  }
+
   net.consoleConnectedDevice = net.consoleByHost.pc ?? null
   net.laptopConsoleConnectedDevice = net.consoleByHost.laptop ?? null
   net.wlcConnected = !!net.wlcConnectedIds.wlc
   net.apConnected = !!net.apConnectedIds.ap
 
-  // CAPWAP join evaluation for every AP (supports chained switches & multiple WLCs)
+  // CAPWAP join evaluation for every AP (supports hubs, chained switches & multiple WLCs)
+  const wlcViaSwitch = (swId: string, swPortName: string): string | null => {
+    const swCfg = lab.configs[swId]
+    const apSwPort = swCfg.ports[swPortName]
+    for (const vid of Object.keys(swCfg.vlans).map(Number)) {
+      if (!vlanAllowedOnSwitchPort(apSwPort, vid)) continue
+      const wlcs = l2WlcIdsFromSwitch(lab, swId, vid)
+      if (wlcs.length) return wlcs[0]
+    }
+    return null
+  }
   for (const apId of Object.keys(lab.wireless.aps)) {
     const apEth = findPort(lab, apId, 'Eth0')
     if (!apEth?.peer || !isPortLinkUp(lab, apEth)) continue
@@ -179,19 +250,22 @@ export function recomputeTopology(lab: Lab) {
     if (peerKind === 'wlc') {
       net.apJoinedWlcId[apId] = peer.deviceId
     } else if (peerKind === 'switch') {
-      const swCfg = lab.configs[peer.deviceId]
-      const apSwPort = swCfg.ports[peer.portName]
-      const activeVlans = Object.keys(swCfg.vlans).map(Number)
-      let joined: string | null = null
-      for (const vid of activeVlans) {
-        if (!vlanAllowedOnSwitchPort(apSwPort, vid)) continue
-        const wlcs = l2WlcIdsFromSwitch(lab, peer.deviceId, vid)
-        if (wlcs.length) {
-          joined = wlcs[0]
-          break
+      net.apJoinedWlcId[apId] = wlcViaSwitch(peer.deviceId, peer.portName)
+    } else if (peerKind === 'hub') {
+      const eps = collectHubEndpoints(lab, peer.deviceId)
+      const directWlc = eps.find((ep) => deviceKindOf(lab, ep.deviceId) === 'wlc')
+      if (directWlc) {
+        net.apJoinedWlcId[apId] = directWlc.deviceId
+      } else {
+        for (const swEp of eps) {
+          if (deviceKindOf(lab, swEp.deviceId) !== 'switch') continue
+          const joined = wlcViaSwitch(swEp.deviceId, swEp.portName)
+          if (joined) {
+            net.apJoinedWlcId[apId] = joined
+            break
+          }
         }
       }
-      net.apJoinedWlcId[apId] = joined
     }
   }
   net.apJoinedWlc = Boolean(net.apJoinedWlcId.ap)

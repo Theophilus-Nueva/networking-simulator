@@ -7,6 +7,7 @@ const KIND_NAMES: Record<string, string> = {
   laptop: 'Wireless Laptop',
   switch: 'Catalyst 2960 Switch',
   router: 'Catalyst 8200 Edge Router',
+  hub: 'Layer-1 Ethernet Hub',
   wlc: '2504 Wireless Controller',
   ap: 'Aironet Access Point',
 }
@@ -38,9 +39,11 @@ export function ContextMenu() {
   const inst = session.lab.devices[menu.deviceId]
   if (!inst) return null
 
-  const hasCli = inst.kind !== 'ap'
+  const hasCli = inst.kind !== 'ap' && inst.kind !== 'hub'
   const isBase = inst.index === 1
-  const rackSlot = (inst.kind === 'switch' || inst.kind === 'router') ? (getEngine()?.isDeviceInRack(inst.id) ?? null) : null
+  const rackSlot = (inst.kind === 'switch' || inst.kind === 'router' || inst.kind === 'hub')
+    ? (getEngine()?.isDeviceInRack(inst.id) ?? null)
+    : null
   const host = session.lab.hosts[inst.id]
   const ios = session.lab.configs[inst.id]
   const wlc = session.lab.wireless.wlcs[inst.id]
@@ -111,7 +114,7 @@ export function ContextMenu() {
         </button>
       )}
 
-      {(inst.kind === 'switch' || inst.kind === 'router') && (
+      {(inst.kind === 'switch' || inst.kind === 'router' || inst.kind === 'hub') && (
         <button
           type="button"
           role="menuitem"

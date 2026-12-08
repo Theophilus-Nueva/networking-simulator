@@ -1,5 +1,5 @@
 import { saveStartup } from '../network/lab'
-import { hostInfo, sameNet, switchVlanNeighbors } from '../network/reach'
+import { hostInfo, hubNeighbors, sameNet, switchVlanNeighbors } from '../network/reach'
 import { findPort, isPortLinkUp, vlanAllowedOnSwitchPort } from '../network/topology'
 import { emitTraffic } from '../network/traffic'
 import type { DevId, Lab } from '../network/types'
@@ -123,6 +123,8 @@ export function runExecCommand(lab: Lab, devId: DevId, fullCmd: string) {
             if (!vlanAllowedOnSwitchPort(swPort, vid)) continue;
             if (switchVlanNeighbors(lab, swId, vid).some((n) => n.ip === target)) reachable = true;
           }
+        } else if (lab.devices[link.peer.deviceId]?.kind === 'hub') {
+          if (hubNeighbors(lab, link.peer.deviceId, devId).some((n) => n.ip === target)) reachable = true;
         }
       }
       if (target === '203.0.113.1' && cfg.ports['Gig0/0'].adminUp) reachable = true;

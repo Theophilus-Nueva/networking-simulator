@@ -31,12 +31,22 @@ export interface PhysicalCabinet {
 const CABINET_POS: [number, number, number] = [41.2, -0.36, 0.0]
 const CABINET_ROT_Y = -Math.PI / 2
 
-const SHELF_SPECS: { kind: DeviceKind; label: string; x: number; y: number; tall?: boolean; blue?: boolean }[] = [
+const SHELF_SPECS: {
+  kind: DeviceKind
+  label: string
+  x: number
+  y: number
+  tall?: boolean
+  blue?: boolean
+  bayW?: number
+  barW?: number
+}[] = [
   { kind: 'pc', label: 'PC HOST', x: -4.4, y: 6.35, tall: true },
   { kind: 'laptop', label: 'LAPTOP', x: 4.4, y: 6.35, tall: true },
   { kind: 'switch', label: 'SWITCH', x: -4.4, y: 3.35 },
   { kind: 'router', label: 'ROUTER', x: 4.4, y: 3.35 },
-  { kind: 'wlc', label: 'WLC 2504', x: -4.4, y: 0.65, blue: true },
+  { kind: 'wlc', label: 'WLC 2504', x: -6.5, y: 0.65, blue: true, bayW: 3.6, barW: 3.4 },
+  { kind: 'hub', label: 'HUB', x: -2.2, y: 0.65, bayW: 4.2, barW: 4.0 },
   { kind: 'ap', label: 'AP 2702', x: 4.4, y: 0.65 },
 ]
 
@@ -109,11 +119,11 @@ export function buildPhysicalCabinet(scene: Scene): PhysicalCabinet {
     part(frameGroup, new BoxGeometry(16.4, 0.09, 0.22), ledStrip, [0, sy + roofOff, 1.92])
   }
 
-  // Labels: header plaque + 6 bay lip plaques on bright slate backing plates
+  // Labels: header plaque + shelf bay lip plaques on bright slate backing plates
   part(frameGroup, new BoxGeometry(4.4, 0.52, 0.03), std(0xe2e8f0, 0.45, 0.1), [0, 11.78, 2.495])
   root.add(createVectorText({ text: 'CABINET', fontSize: 0.30, position: [0, 11.78, 2.52] }))
   for (const spec of SHELF_SPECS) {
-    part(frameGroup, new BoxGeometry(2.8, 0.24, 0.03), std(0xe2e8f0, 0.45, 0.1), [spec.x, spec.y - 0.10, 2.455])
+    part(frameGroup, new BoxGeometry(spec.bayW ? 2.4 : 2.8, 0.24, 0.03), std(0xe2e8f0, 0.45, 0.1), [spec.x, spec.y - 0.10, 2.455])
     root.add(createVectorText({ text: spec.label, fontSize: 0.155, blue: !!spec.blue, position: [spec.x, spec.y - 0.10, 2.48] }))
   }
 
@@ -130,7 +140,7 @@ export function buildPhysicalCabinet(scene: Scene): PhysicalCabinet {
     frameTargets.push(hit)
   }
 
-  // ---- Build the 6 full 1:1 scale 3D hardware bays using the exact workbench models ----
+  // ---- Build full 1:1 scale 3D hardware bays using the exact workbench models ----
   const bayGeoShort = new BoxGeometry(8.2, 2.45, 4.4)
   const bayGeoTall = new BoxGeometry(8.4, 5.10, 4.4)
   const barGeo = new BoxGeometry(8.0, 0.10, 0.12)
@@ -148,13 +158,14 @@ export function buildPhysicalCabinet(scene: Scene): PhysicalCabinet {
     bayGroup.add(model)
     deviceLabelRedraws.push(redrawLabel)
 
-    const hit = new Mesh(spec.tall ? bayGeoTall : bayGeoShort)
+    const hitGeo = spec.bayW ? new BoxGeometry(spec.bayW, 2.45, 4.4) : spec.tall ? bayGeoTall : bayGeoShort
+    const hit = new Mesh(hitGeo)
     hit.visible = false
     hit.position.set(spec.x, spec.y + (spec.tall ? 2.5 : 1.18), 0.16)
     root.add(hit)
 
     const hlMat = new MeshBasicMaterial({ color: 0x0284c7, transparent: true, opacity: 0 })
-    const highlightBar = new Mesh(barGeo, hlMat)
+    const highlightBar = new Mesh(spec.barW ? new BoxGeometry(spec.barW, 0.10, 0.12) : barGeo, hlMat)
     highlightBar.position.set(spec.x, spec.y + 0.05, 2.42)
     highlightBar.visible = false
     root.add(highlightBar)

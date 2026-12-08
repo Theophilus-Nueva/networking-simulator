@@ -35,6 +35,7 @@ const CATEGORY_GROUPS: Record<'end-devices' | 'network' | 'wireless', { heading:
     items: [
       { kind: 'switch', title: 'Catalyst Switch', spec: '8× Fa0/1-8 · CON', accent: 'bg-emerald-600 text-white' },
       { kind: 'router', title: 'Cisco Router', spec: '4× Gig0/0-3 · CON', accent: 'bg-indigo-600 text-white' },
+      { kind: 'hub', title: 'Ethernet Hub', spec: '6× Eth1-6 · L1 Repeater', accent: 'bg-amber-600 text-white' },
     ],
   },
   wireless: {
@@ -81,6 +82,13 @@ function DeviceIcon({ kind, className = 'w-4 h-4' }: { kind: DeviceKind; classNa
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
           <circle cx="10" cy="10" r="7" />
           <path d="M10 5.5v9M5.5 10h9M8.3 7 10 5.5 11.7 7M8.3 13 10 14.5 11.7 13" />
+        </svg>
+      )
+    case 'hub':
+      return (
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+          <rect x="2.5" y="6.5" width="15" height="7" rx="1.5" />
+          <path d="M5.5 10h.01M8.5 10h.01M11.5 10h.01M14.5 10h.01" strokeWidth="2.1" />
         </svg>
       )
     case 'wlc':

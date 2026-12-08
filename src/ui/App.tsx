@@ -15,6 +15,7 @@ const DEVICE_TITLES: Record<DeviceKind, string> = {
   laptop: 'Wireless Laptop',
   switch: 'Catalyst Switch',
   router: 'Cisco Router',
+  hub: 'Ethernet Hub',
   wlc: 'WLC 2504',
   ap: 'AP 2702',
 }
@@ -109,7 +110,7 @@ export function App() {
             </svg>
           </span>
           <span>
-            {placementKind === 'switch' || placementKind === 'router'
+            {placementKind === 'switch' || placementKind === 'router' || placementKind === 'hub'
               ? `Click workbench or 19" Rack to place ${DEVICE_TITLES[placementKind]}`
               : `Click workbench to place ${DEVICE_TITLES[placementKind]}`}
           </span>

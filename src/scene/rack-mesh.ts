@@ -20,14 +20,16 @@ export interface RackSlot {
   worldCenter: Vector3
 }
 
+export type RackMountKind = 'switch' | 'router' | 'hub'
+
 export interface PhysicalRack {
   root: Group
   slots: RackSlot[]
   frameTargets: Object3D[]
   frontView: PanelView
-  getSlotPose: (slot: number, kind: 'switch' | 'router') => DevicePose
-  setHoverSlot: (slot: number | null, kind?: 'switch' | 'router', allowOccupied?: boolean) => void
-  setSelectedSlot: (slot: number | null, kind?: 'switch' | 'router') => void
+  getSlotPose: (slot: number, kind: RackMountKind) => DevicePose
+  setHoverSlot: (slot: number | null, kind?: RackMountKind, allowOccupied?: boolean) => void
+  setSelectedSlot: (slot: number | null, kind?: RackMountKind) => void
   updateOccupancy: (occupiedSlots: Set<number>) => void
   redrawLabels: () => void
 }
@@ -151,7 +153,7 @@ export function buildPhysicalRack(scene: Scene): PhysicalRack {
     slots.push({ slot: s, y: sy, hitTargets: [hit], worldCenter })
   }
 
-  // Translucent 3D ghost previews showing where a dragged/selected Switch or Router will mount
+  // Translucent 3D ghost previews showing where a dragged/selected Switch, Router, or Hub will mount
   const GHOST_OPACITY = 0.44
   const ghostMatCache = new Map<Material, Material>()
   const isDecalMat = (mat: Material) =>
@@ -170,7 +172,7 @@ export function buildPhysicalRack(scene: Scene): PhysicalRack {
     return clone
   }
 
-  const makeGhost = (kind: 'switch' | 'router') => {
+  const makeGhost = (kind: RackMountKind) => {
     const { group } = buildDeviceDisplayModel(kind)
     group.traverse((o) => {
       if (o instanceof Text) {
@@ -194,9 +196,10 @@ export function buildPhysicalRack(scene: Scene): PhysicalRack {
     return group
   }
 
-  const ghosts: Record<'switch' | 'router', Group> = {
+  const ghosts: Record<RackMountKind, Group> = {
     switch: makeGhost('switch'),
     router: makeGhost('router'),
+    hub: makeGhost('hub'),
   }
 
   const frontTarget = new Vector3(0, 3.55, 1.95).applyMatrix4(root.matrixWorld)
@@ -209,11 +212,13 @@ export function buildPhysicalRack(scene: Scene): PhysicalRack {
   }
 
   let hoveredSlot: number | null = null
-  let hoverKind: 'switch' | 'router' = 'switch'
+  let hoverKind: RackMountKind = 'switch'
   let hoverAllowOccupied = false
   let selectedSlot: number | null = null
-  let selectedKind: 'switch' | 'router' = 'switch'
+  let selectedKind: RackMountKind = 'switch'
   const occupiedSet = new Set<number>()
+
+  const localZFor = (k: RackMountKind) => (k === 'switch' ? 0.74 : k === 'hub' ? 0.90 : 0.30)
 
   const refreshGhost = () => {
     const showHover = hoveredSlot !== null && (hoverAllowOccupied || !occupiedSet.has(hoveredSlot))
@@ -221,20 +226,21 @@ export function buildPhysicalRack(scene: Scene): PhysicalRack {
     if (!showHover && !showSelect) {
       ghosts.switch.visible = false
       ghosts.router.visible = false
+      ghosts.hub.visible = false
       return
     }
     const activeSlot = showHover ? hoveredSlot! : selectedSlot!
     const activeKind = showHover ? hoverKind : selectedKind
-    for (const k of ['switch', 'router'] as const) {
+    for (const k of ['switch', 'router', 'hub'] as const) {
       const g = ghosts[k]
       g.visible = k === activeKind
       if (g.visible) {
-        g.position.set(0, RACK_SLOT_YS[activeSlot], k === 'switch' ? 0.74 : 0.30)
+        g.position.set(0, RACK_SLOT_YS[activeSlot], localZFor(k))
       }
     }
   }
 
-  const setHoverSlot = (slot: number | null, kind: 'switch' | 'router' = 'switch', allowOccupied = false) => {
+  const setHoverSlot = (slot: number | null, kind: RackMountKind = 'switch', allowOccupied = false) => {
     if (hoveredSlot === slot && hoverKind === kind && hoverAllowOccupied === allowOccupied) return
     hoveredSlot = slot
     hoverKind = kind
@@ -242,7 +248,7 @@ export function buildPhysicalRack(scene: Scene): PhysicalRack {
     refreshGhost()
   }
 
-  const setSelectedSlot = (slot: number | null, kind: 'switch' | 'router' = 'switch') => {
+  const setSelectedSlot = (slot: number | null, kind: RackMountKind = 'switch') => {
     if (selectedSlot === slot && selectedKind === kind) return
     selectedSlot = slot
     selectedKind = kind
@@ -255,11 +261,10 @@ export function buildPhysicalRack(scene: Scene): PhysicalRack {
     refreshGhost()
   }
 
-  const getSlotPose = (slot: number, kind: 'switch' | 'router'): DevicePose => {
+  const getSlotPose = (slot: number, kind: RackMountKind): DevicePose => {
     const clamped = Math.max(0, Math.min(RACK_SLOT_COUNT - 1, slot))
     // Keep front panel flush near localZ = +1.92 so ports align cleanly inside the front rails
-    const localZ = kind === 'switch' ? 0.74 : 0.30
-    const world = new Vector3(0, RACK_SLOT_YS[clamped], localZ).applyMatrix4(root.matrixWorld)
+    const world = new Vector3(0, RACK_SLOT_YS[clamped], localZFor(kind)).applyMatrix4(root.matrixWorld)
     return {
       x: world.x,
       y: RACK_SLOT_YS[clamped],

@@ -53,6 +53,8 @@ interface PortBlink {
 const MAX_BEADS = 28
 const BLINK_DURATION = 0.32
 
+export const pulseHopDuration = (kind: TrafficKind): number => PULSE_STYLE[kind].hopDuration
+
 const PULSE_STYLE: Record<TrafficKind, PulseStyle> = {
   'icmp-req': {
     core: 0x38bdf8,

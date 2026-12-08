@@ -1,4 +1,4 @@
-import { deviceKindOf, findPort, getPhysicalPeer, isPortLinkUp } from '../network/topology'
+import { collectHubEndpoints, deviceKindOf, findPort, getPhysicalPeer, isPortLinkUp } from '../network/topology'
 import type { DevId, Lab } from '../network/types'
 import { buildRunningConfig } from './running-config'
 import { computeNetworkAddr, formatUptime, maskToCidr, matchAbbrev, resolveInterfaceName } from './utils'
@@ -268,20 +268,25 @@ export function executeShowCommand(lab: Lab, devId: DevId, args: string[]) {
       if (!isPortLinkUp(lab, pObj)) continue;
       const peer = getPhysicalPeer(lab, devId, pCfg.name);
       if (!peer) continue;
-      const pk = deviceKindOf(lab, peer.deviceId);
-      let peerMac = '0050.56C0.0008';
-      if (pk === 'router' || pk === 'switch') {
-        peerMac = lab.configs[peer.deviceId].ports[peer.portName].mac;
-      } else if (pk === 'wlc') {
-        peerMac = lab.wireless.wlcs[peer.deviceId]?.ciscoMac ?? peerMac;
-      } else if (pk === 'ap') {
-        peerMac = lab.wireless.aps[peer.deviceId]?.ciscoMac ?? peerMac;
-      } else if (pk === 'pc' || pk === 'laptop') {
-        peerMac = lab.hosts[peer.deviceId]?.ciscoMac ?? peerMac;
-      }
       const vid = pCfg.mode === 'access' ? pCfg.vlan : pCfg.nativeVlan;
       const type = pCfg.portSecurity.sticky ? 'STATIC' : 'DYNAMIC';
-      rows.push(`${String(vid).padStart(4)}    ${peerMac.padEnd(18)}${type.padEnd(12)}${pCfg.name}`);
+      const endpoints = deviceKindOf(lab, peer.deviceId) === 'hub'
+        ? collectHubEndpoints(lab, peer.deviceId).filter((ep) => ep.deviceId !== devId)
+        : [peer];
+      for (const ep of endpoints) {
+        const pk = deviceKindOf(lab, ep.deviceId);
+        let peerMac = '0050.56C0.0008';
+        if (pk === 'router' || pk === 'switch') {
+          peerMac = lab.configs[ep.deviceId].ports[ep.portName].mac;
+        } else if (pk === 'wlc') {
+          peerMac = lab.wireless.wlcs[ep.deviceId]?.ciscoMac ?? peerMac;
+        } else if (pk === 'ap') {
+          peerMac = lab.wireless.aps[ep.deviceId]?.ciscoMac ?? peerMac;
+        } else if (pk === 'pc' || pk === 'laptop') {
+          peerMac = lab.hosts[ep.deviceId]?.ciscoMac ?? peerMac;
+        }
+        rows.push(`${String(vid).padStart(4)}    ${peerMac.padEnd(18)}${type.padEnd(12)}${pCfg.name}`);
+      }
     }
     return rows.join('\n');
   }
@@ -340,48 +345,53 @@ export function executeShowCommand(lab: Lab, devId: DevId, args: string[]) {
       if (!isPortLinkUp(lab, pObj)) continue;
       const peer = getPhysicalPeer(lab, devId, pCfg.name);
       if (!peer) continue;
-      const pk = deviceKindOf(lab, peer.deviceId);
-      if (!pk || pk === 'pc' || pk === 'laptop') continue;
-      if (pk === 'wlc') {
-        const wlc = lab.wireless.wlcs[peer.deviceId];
-        if (!wlc) continue;
+      const endpoints = deviceKindOf(lab, peer.deviceId) === 'hub'
+        ? collectHubEndpoints(lab, peer.deviceId).filter((ep) => ep.deviceId !== devId)
+        : [peer];
+      for (const ep of endpoints) {
+        const pk = deviceKindOf(lab, ep.deviceId);
+        if (!pk || pk === 'pc' || pk === 'laptop' || pk === 'hub') continue;
+        if (pk === 'wlc') {
+          const wlc = lab.wireless.wlcs[ep.deviceId];
+          if (!wlc) continue;
+          neighbors.push({
+            localIf: pCfg.name,
+            peerHost: wlc.hostname,
+            peerModel: wlc.model,
+            peerCap: 'H',
+            peerPort: ep.portName,
+            peerIp: wlc.mgmtIp,
+            peerIos: wlc.version,
+          });
+          continue;
+        }
+        if (pk === 'ap') {
+          const ap = lab.wireless.aps[ep.deviceId];
+          if (!ap) continue;
+          neighbors.push({
+            localIf: pCfg.name,
+            peerHost: ap.name,
+            peerModel: ap.model,
+            peerCap: 'T I',
+            peerPort: ep.portName,
+            peerIp: ap.ip,
+            peerIos: '15.3(3)JF',
+          });
+          continue;
+        }
+        const peerCfg = lab.configs[ep.deviceId];
         neighbors.push({
           localIf: pCfg.name,
-          peerHost: wlc.hostname,
-          peerModel: wlc.model,
-          peerCap: 'H',
-          peerPort: peer.portName,
-          peerIp: wlc.mgmtIp,
-          peerIos: wlc.version,
+          peerHost: peerCfg.hostname,
+          peerModel: peerCfg.model,
+          peerCap: peerCfg.type === 'router' ? 'R S I' : 'S I',
+          peerPort: ep.portName,
+          peerIp: peerCfg.type === 'router'
+            ? peerCfg.ports[ep.portName].ip
+            : (peerCfg.svis[1] ? peerCfg.svis[1].ip : 'unassigned'),
+          peerIos: peerCfg.iosVersion,
         });
-        continue;
       }
-      if (pk === 'ap') {
-        const ap = lab.wireless.aps[peer.deviceId];
-        if (!ap) continue;
-        neighbors.push({
-          localIf: pCfg.name,
-          peerHost: ap.name,
-          peerModel: ap.model,
-          peerCap: 'T I',
-          peerPort: peer.portName,
-          peerIp: ap.ip,
-          peerIos: '15.3(3)JF',
-        });
-        continue;
-      }
-      const peerCfg = lab.configs[peer.deviceId];
-      neighbors.push({
-        localIf: pCfg.name,
-        peerHost: peerCfg.hostname,
-        peerModel: peerCfg.model,
-        peerCap: peerCfg.type === 'router' ? 'R S I' : 'S I',
-        peerPort: peer.portName,
-        peerIp: peerCfg.type === 'router'
-          ? peerCfg.ports[peer.portName].ip
-          : (peerCfg.svis[1] ? peerCfg.svis[1].ip : 'unassigned'),
-        peerIos: peerCfg.iosVersion,
-      });
     }
     if (detail) {
       if (!neighbors.length) return 'No CDP neighbors found.';

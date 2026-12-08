@@ -1,6 +1,6 @@
 import { computeNetworkAddr, isValidIPv4, maskToCidr } from '../cli/utils'
 import { createHostIdentity } from './lab'
-import { collectSwitchDomain, deviceKindOf, findPort, isPortLinkUp, vlanAllowedOnSwitchPort } from './topology'
+import { collectHubEndpoints, collectSwitchDomain, deviceKindOf, findPort, isPortLinkUp, vlanAllowedOnSwitchPort } from './topology'
 import type { HostIdentity, Lab, PortConfig } from './types'
 import { activeLaptopAssociation } from './wireless'
 
@@ -51,9 +51,17 @@ export interface LanNeighbor {
 
 function apSwitchContext(lab: Lab, apId: string): { switchId: string; swPort: PortConfig } | null {
   const apEth = findPort(lab, apId, 'Eth0')
-  if (!apEth?.peer || deviceKindOf(lab, apEth.peer.deviceId) !== 'switch' || !isPortLinkUp(lab, apEth)) return null
-  const switchId = apEth.peer.deviceId
-  return { switchId, swPort: lab.configs[switchId].ports[apEth.peer.portName] }
+  if (!apEth?.peer || !isPortLinkUp(lab, apEth)) return null
+  const pk = deviceKindOf(lab, apEth.peer.deviceId)
+  if (pk === 'switch') {
+    const switchId = apEth.peer.deviceId
+    return { switchId, swPort: lab.configs[switchId].ports[apEth.peer.portName] }
+  }
+  if (pk === 'hub') {
+    const swEp = collectHubEndpoints(lab, apEth.peer.deviceId).find((ep) => deviceKindOf(lab, ep.deviceId) === 'switch')
+    if (swEp) return { switchId: swEp.deviceId, swPort: lab.configs[swEp.deviceId].ports[swEp.portName] }
+  }
+  return null
 }
 
 /** VLAN that a wireless laptop's traffic enters on its AP's switch, or null if not switch-backed. */
@@ -116,6 +124,27 @@ export function switchVlanNeighbors(
           const ap = lab.wireless.aps[peer.deviceId]
           if (ap) add({ ip: ap.ip, mask: ap.mask, dev: 'host' })
         }
+      } else if (peerKind === 'hub') {
+        for (const ep of collectHubEndpoints(lab, peer.deviceId)) {
+          if (ep.deviceId === excludeDeviceId) continue
+          const ek = deviceKindOf(lab, ep.deviceId)
+          if (ek === 'router' && vlanAllowedOnSwitchPort(swPortCfg, vlan)) {
+            const rCfg = lab.configs[ep.deviceId].ports[ep.portName]
+            if (isValidIPv4(rCfg.ip)) add({ ip: rCfg.ip, mask: rCfg.mask, dev: 'router', routerId: ep.deviceId })
+          } else if (ek === 'pc') {
+            const pcVlan = swPortCfg.mode === 'access' ? swPortCfg.vlan : swPortCfg.nativeVlan
+            if (pcVlan === vlan) {
+              const h = hostInfo(lab, ep.deviceId)
+              add({ ip: h.ip, mask: h.mask, dev: 'host' })
+            }
+          } else if (ek === 'wlc' && vlanAllowedOnSwitchPort(swPortCfg, vlan)) {
+            const wlc = lab.wireless.wlcs[ep.deviceId]
+            if (wlc) add({ ip: wlc.mgmtIp, mask: wlc.mgmtMask, dev: 'host' })
+          } else if (ek === 'ap' && vlanAllowedOnSwitchPort(swPortCfg, vlan)) {
+            const ap = lab.wireless.aps[ep.deviceId]
+            if (ap) add({ ip: ap.ip, mask: ap.mask, dev: 'host' })
+          }
+        }
       }
     }
   }
@@ -132,13 +161,50 @@ export function switchVlanNeighbors(
   return out
 }
 
-/** Every address sharing a PC's LAN segment (same cable, or same VLAN across chained switches). */
+/** Every address reachable across a Layer-1 Ethernet hub segment (directly or into connected switch VLANs). */
+export function hubNeighbors(lab: Lab, hubId: string, excludeDeviceId?: string): LanNeighbor[] {
+  const out: LanNeighbor[] = []
+  const add = (n: LanNeighbor) => {
+    if (!out.some((e) => e.ip === n.ip && e.dev === n.dev)) out.push(n)
+  }
+  for (const ep of collectHubEndpoints(lab, hubId)) {
+    if (ep.deviceId === excludeDeviceId) continue
+    const ek = deviceKindOf(lab, ep.deviceId)
+    if (ek === 'pc') {
+      const h = hostInfo(lab, ep.deviceId)
+      add({ ip: h.ip, mask: h.mask, dev: 'host' })
+    } else if (ek === 'router') {
+      const rCfg = lab.configs[ep.deviceId].ports[ep.portName]
+      if (isValidIPv4(rCfg.ip)) add({ ip: rCfg.ip, mask: rCfg.mask, dev: 'router', routerId: ep.deviceId })
+    } else if (ek === 'wlc') {
+      const wlc = lab.wireless.wlcs[ep.deviceId]
+      if (wlc) add({ ip: wlc.mgmtIp, mask: wlc.mgmtMask, dev: 'host' })
+    } else if (ek === 'ap') {
+      const ap = lab.wireless.aps[ep.deviceId]
+      if (ap) add({ ip: ap.ip, mask: ap.mask, dev: 'host' })
+      for (const lapId of Object.keys(lab.wireless.laptops)) {
+        if (lapId !== excludeDeviceId && activeLaptopAssociation(lab, lapId)?.apId === ep.deviceId) {
+          const h = hostInfo(lab, lapId)
+          add({ ip: h.ip, mask: h.mask, dev: 'host' })
+        }
+      }
+    } else if (ek === 'switch') {
+      const swPort = lab.configs[ep.deviceId].ports[ep.portName]
+      const vlan = swPort.mode === 'access' ? swPort.vlan : swPort.nativeVlan
+      for (const n of switchVlanNeighbors(lab, ep.deviceId, vlan, excludeDeviceId)) add(n)
+    }
+  }
+  return out
+}
+
+/** Every address sharing a PC's LAN segment (same cable, hub segment, or VLAN across chained switches). */
 function pcNeighbors(lab: Lab, hostId = 'pc'): LanNeighbor[] {
   const eth = findPort(lab, hostId, 'Eth0')
   if (!eth?.peer || !isPortLinkUp(lab, eth)) return []
   const peer = eth.peer
   const peerKind = deviceKindOf(lab, peer.deviceId)
 
+  if (peerKind === 'hub') return hubNeighbors(lab, peer.deviceId, hostId)
   if (peerKind === 'router') {
     const rCfg = lab.configs[peer.deviceId].ports[peer.portName]
     return isValidIPv4(rCfg.ip) ? [{ ip: rCfg.ip, mask: rCfg.mask, dev: 'router', routerId: peer.deviceId }] : []
@@ -209,6 +275,8 @@ function laptopNeighbors(lab: Lab, hostId = 'laptop'): LanNeighbor[] {
     const loc = laptopSwitchVlan(lab, hostId)
     if (!loc) return out
     for (const n of switchVlanNeighbors(lab, loc.switchId, loc.vlan, hostId)) add(n)
+  } else if (peerKind === 'hub') {
+    for (const n of hubNeighbors(lab, peer.deviceId, hostId)) add(n)
   }
   return out
 }
@@ -243,6 +311,8 @@ function wlcNeighbors(lab: Lab, wlcId = 'wlc'): LanNeighbor[] {
       const swPort = swCfg.ports[peer.portName]
       const vlan = swPort.mode === 'access' ? swPort.vlan : swPort.nativeVlan
       for (const n of switchVlanNeighbors(lab, peer.deviceId, vlan, wlcId)) add(n)
+    } else if (pk === 'hub') {
+      for (const n of hubNeighbors(lab, peer.deviceId, wlcId)) add(n)
     }
   }
   return out

@@ -109,4 +109,38 @@ describe('equipment cabinet multi-device networking', () => {
     const pcAgain = addLabDevice(cli.lab, 'pc')
     expect(pcAgain.instance).toEqual({ id: 'pc', kind: 'pc', index: 1, label: 'PC1' })
   })
+
+  it('connects hosts, switches, routers, and APs across a Layer-1 Ethernet Hub', () => {
+    const cli = new CliSession()
+    const hub = addLabDevice(cli.lab, 'hub')
+    addLabDevice(cli.lab, 'pc')
+
+    expect(hub.instance).toEqual({ id: 'hub', kind: 'hub', index: 1, label: 'Hub1' })
+    expect(hub.ports.map((p) => p.portName)).toEqual(['Eth1', 'Eth2', 'Eth3', 'Eth4', 'Eth5', 'Eth6'])
+    expect(cli.lab.configs.hub).toBeUndefined()
+
+    // PC1 -> Hub1 <- PC2, Hub1 -> Router1, Hub1 -> Switch1 <- WLC1, Hub1 -> AP1
+    cli.setLinks([
+      { console: false, ends: ['pc-eth0', 'hub-eth1'] },
+      { console: false, ends: ['pc-2-eth0', 'hub-eth2'] },
+      { console: false, ends: ['hub-eth3', 'rtr-gig0-1'] },
+      { console: false, ends: ['hub-eth4', 'sw-fa0-1'] },
+      { console: false, ends: ['hub-eth5', 'ap-eth0'] },
+      { console: false, ends: ['wlc-g1', 'sw-fa0-6'] },
+      { console: true, ends: ['pc-usb', 'sw-con'] },
+    ])
+
+    const pc1Cmd = new CmdSession(cli.lab, 'pc')
+    expect(runCmd(pc1Cmd, 'ping pc2')).toContain('Reply from 192.168.1.11')
+    expect(runCmd(pc1Cmd, 'ping 192.168.1.1')).toContain('Reply from 192.168.1.1')
+    expect(runCmd(pc1Cmd, 'ping 8.8.8.8')).toContain('Reply from 8.8.8.8')
+    expect(cli.lab.network.apJoinedWlcId.ap).toBe('wlc')
+
+    cli.lines.length = 0
+    cli.execute('show mac address-table')
+    expect(cli.lines.join('\n')).toContain('0050.56C0.0008')
+    cli.lines.length = 0
+    cli.execute('show cdp neighbors')
+    expect(cli.lines.join('\n')).toContain('Router')
+  })
 })

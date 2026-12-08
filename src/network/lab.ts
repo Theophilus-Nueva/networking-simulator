@@ -10,6 +10,7 @@ export const MAX_PER_KIND: Record<DeviceKind, number> = {
   laptop: 3,
   switch: 3,
   router: 3,
+  hub: 3,
   wlc: 2,
   ap: 3,
 }
@@ -28,6 +29,7 @@ export function deviceLabel(kind: DeviceKind, index: number): string {
     case 'laptop': return `LAPTOP${index}`
     case 'switch': return `Switch${index}`
     case 'router': return `Router${index}`
+    case 'hub': return `Hub${index}`
     case 'wlc': return `WLC${index}`
     case 'ap': return `AP${index}`
   }
@@ -55,6 +57,8 @@ export function createPortsForDevice(deviceId: string, kind: DeviceKind, index: 
         ...Array.from({ length: 4 }, (_, i) => port(`${pre}-gig0-${i}`, deviceId, `Gig0/${i}`, 'ethernet')),
         port(`${pre}-con`, deviceId, 'CON', 'console'),
       ]
+    case 'hub':
+      return Array.from({ length: 6 }, (_, i) => port(`${pre}-eth${i + 1}`, deviceId, `Eth${i + 1}`, 'ethernet'))
     case 'wlc':
       return [
         ...Array.from({ length: 4 }, (_, i) => port(`${pre}-g${i + 1}`, deviceId, `G${i + 1}`, 'ethernet')),

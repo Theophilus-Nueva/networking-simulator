@@ -132,9 +132,9 @@
     "semantic_hash": ""
   },
   "src/scene/engine.ts": {
-    "mtime": 1796608948.94401,
-    "seen": 1796608975.887088,
-    "ast_hash": "4c1f0c7867b0c5d298eb7e04d765f61c",
+    "mtime": 1796609264.3959548,
+    "seen": 1796609575.386166,
+    "ast_hash": "01fb4ac2fed88fa7c5a7e10bc4acf758",
     "semantic_hash": ""
   },
   "src/scene/textures.ts": {
@@ -396,9 +396,9 @@
     "semantic_hash": ""
   },
   "src/scene/packet-sound.ts": {
-    "mtime": 1796605180.528834,
-    "seen": 1796605216.305415,
-    "ast_hash": "b93f085432831b38cb387e3885b9c16c",
+    "mtime": 1796609264.282485,
+    "seen": 1796609575.386168,
+    "ast_hash": "ab1fcc0f7154ff3cc0ec0f626fb265cb",
     "semantic_hash": ""
   },
   "package-lock.json": {

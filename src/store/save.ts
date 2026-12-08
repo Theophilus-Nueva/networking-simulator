@@ -16,7 +16,7 @@ export interface SavedLab {
   extraDevices?: SavedExtraDevice[]
 }
 
-const VALID_KINDS: DeviceKind[] = ['pc', 'laptop', 'switch', 'router', 'wlc', 'ap']
+const VALID_KINDS: DeviceKind[] = ['pc', 'laptop', 'switch', 'router', 'hub', 'wlc', 'ap']
 
 export function saveLab(lab: SavedLab) {
   try {

@@ -1,4 +1,4 @@
-export type DeviceKind = 'pc' | 'laptop' | 'switch' | 'router' | 'wlc' | 'ap'
+export type DeviceKind = 'pc' | 'laptop' | 'switch' | 'router' | 'hub' | 'wlc' | 'ap'
 export type CliDeviceKind = 'switch' | 'router'
 export type DevId = string
 export type ConsoleDevId = string

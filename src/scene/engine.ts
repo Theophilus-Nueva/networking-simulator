@@ -12,10 +12,11 @@ import {
   addLabDevice, createPorts, MAX_DEVICES, MAX_PER_KIND, removeLabDevice,
 } from '../network/lab'
 import {
-  canReachWlc, hostInfo, pcLinkUp, pingFromLaptop, pingFromPc, pingFromWlc, sameNet, switchVlanNeighbors,
+  canReachWlc, hostInfo, hubNeighbors, pcLinkUp, pingFromLaptop, pingFromPc, pingFromWlc, sameNet,
+  switchVlanNeighbors,
 } from '../network/reach'
 import { findPort, isPortLinkUp, ledState, type LedState, vlanAllowedOnSwitchPort } from '../network/topology'
-import { emitTraffic, onTraffic, type TrafficEvent } from '../network/traffic'
+import { emitTraffic, onTraffic, type TrafficEvent, type TrafficKind } from '../network/traffic'
 import type { DeviceKind } from '../network/types'
 import { activeLaptopAssociation, rssiToPercent, scanWifiNetworks } from '../network/wireless'
 import { CableBody, type Vec3 } from '../physics/cable'
@@ -33,9 +34,9 @@ import {
   type MovableDeviceId, type PortView,
 } from './devices'
 import { FirstPersonCamera, TOUCH_LOOK_SENS } from './first-person'
-import { PacketPulseSystem, type PulseHop } from './packet-pulse'
+import { PacketPulseSystem, type PulseHop, pulseHopDuration } from './packet-pulse'
 import { playCablePlug, playCableUnplug, unlockPacketAudio } from './packet-sound'
-import { buildPhysicalRack, RACK_SLOT_COUNT, type PhysicalRack } from './rack-mesh'
+import { buildPhysicalRack, RACK_SLOT_COUNT, type PhysicalRack, type RackMountKind } from './rack-mesh'
 import { setVectorTextInvalidator } from './vector-text'
 import { buildWorkshop } from './workshop'
 
@@ -77,9 +78,13 @@ const PLACEMENT_HEIGHTS: Record<DeviceKind, number> = {
   laptop: 1.9,
   switch: 0.78,
   router: 0.92,
+  hub: 0.72,
   wlc: 0.78,
   ap: 0.56,
 }
+
+const isRackMountable = (kind: DeviceKind): kind is RackMountKind =>
+  kind === 'switch' || kind === 'router' || kind === 'hub'
 
 type Drag =
   | { kind: 'plug'; cable: CableView; end: 0 | 1; hover: PortView | null; pointerId: number; touch: boolean }
@@ -610,7 +615,7 @@ export class LabEngine {
     this.invalidate()
   }
 
-  private setRackPreview(slot: number | null, kind?: 'switch' | 'router', hideDeviceId: string | null = null) {
+  private setRackPreview(slot: number | null, kind?: RackMountKind, hideDeviceId: string | null = null) {
     this.rack.setHoverSlot(slot, kind, hideDeviceId !== null)
     const nextHidden = slot !== null ? hideDeviceId : null
     if (this.ghostHiddenDevice !== nextHidden) {
@@ -622,8 +627,8 @@ export class LabEngine {
     }
   }
 
-  /** Shows or clears a translucent ghost preview of a Switch or Router in the target rack U-slot. */
-  previewRackMount(kind: 'switch' | 'router' | null, deviceId?: string | null) {
+  /** Shows or clears a translucent ghost preview of a Switch, Router, or Hub in the target rack U-slot. */
+  previewRackMount(kind: RackMountKind | null, deviceId?: string | null) {
     if (!kind) {
       this.setRackPreview(null)
     } else {
@@ -633,10 +638,10 @@ export class LabEngine {
     this.invalidate()
   }
 
-  /** Mounts an existing workbench switch or router into an open 19" Server Rack U-slot. */
+  /** Mounts an existing workbench switch, router, or hub into an open 19" Server Rack U-slot. */
   mountInRack(id: string, preferredSlot?: number | null): boolean {
     const inst = this.session.lab.devices[id]
-    if (!inst || (inst.kind !== 'switch' && inst.kind !== 'router')) return false
+    if (!inst || !isRackMountable(inst.kind)) return false
     const curSlot = this.isDeviceInRack(id)
     if (curSlot !== null && (preferredSlot === undefined || preferredSlot === null || preferredSlot === curSlot)) return true
     const slot = this.firstOpenRackSlot(preferredSlot ?? useUi.getState().selectedRackSlot)
@@ -668,8 +673,8 @@ export class LabEngine {
     return true
   }
 
-  /** Spawns a new switch or router from stock and loads it directly into the 19" Server Rack. */
-  spawnInRack(kind: 'switch' | 'router', preferredSlot?: number | null): string | null {
+  /** Spawns a new switch, router, or hub from stock and loads it directly into the 19" Server Rack. */
+  spawnInRack(kind: RackMountKind, preferredSlot?: number | null): string | null {
     const slot = this.firstOpenRackSlot(preferredSlot ?? useUi.getState().selectedRackSlot)
     if (slot === null) {
       showToast(`Server rack is full (${RACK_SLOT_COUNT} / ${RACK_SLOT_COUNT} U)`)
@@ -958,13 +963,13 @@ export class LabEngine {
       return
     }
     const ui = useUi.getState()
-    const needStepBack = ui.consoleOpen || ui.cabinetOpen || ui.zoomedDevice || (ui.rackOpen && kind !== 'switch' && kind !== 'router')
+    const needStepBack = ui.consoleOpen || ui.cabinetOpen || ui.zoomedDevice || (ui.rackOpen && !isRackMountable(kind))
     if (needStepBack) this.closeConsole()
     useUi.setState({ placementKind: kind, pduMode: false, pduSource: null, contextMenu: null })
   }
 
   private updatePlacementGhost(kind: DeviceKind) {
-    if (kind === 'switch' || kind === 'router') {
+    if (isRackMountable(kind)) {
       const slot = this.pickRackSlot() ?? (this.pickRackFrame() ? this.firstOpenRackSlot() : null)
       if (slot !== null) {
         this.placementGhost.visible = false
@@ -997,7 +1002,7 @@ export class LabEngine {
   }
 
   private handlePlacementClick(kind: DeviceKind, e: PointerEvent) {
-    if (kind === 'switch' || kind === 'router') {
+    if (isRackMountable(kind)) {
       const slot = this.pickRackSlot() ?? (this.pickRackFrame() ? this.firstOpenRackSlot() : null)
       if (slot !== null) {
         this.spawnInRack(kind, slot)
@@ -1076,6 +1081,7 @@ export class LabEngine {
       if (peerKind === 'wlc' && lab.wireless.wlcs[peerId]?.mgmtIp === target) return true
       if (peerKind === 'ap' && lab.wireless.aps[peerId]?.ip === target) return true
       if (peerKind === 'router' && lab.configs[peerId]?.ports[link.peer.portName]?.ip === target) return true
+      if (peerKind === 'hub' && hubNeighbors(lab, peerId, devId).some((n) => n.ip === target)) return true
       if (peerKind === 'switch') {
         const swCfg = lab.configs[peerId]
         const swPort = swCfg.ports[link.peer.portName]
@@ -1096,7 +1102,7 @@ export class LabEngine {
     const inst = this.session.lab.devices[devId]
     if (!inst) return
     if (!ui.pduSource) {
-      if (inst.kind === 'ap') {
+      if (inst.kind === 'ap' || inst.kind === 'hub') {
         showToast('Select a PC, Laptop, Switch, Router, or WLC as ping source')
         return
       }
@@ -1327,6 +1333,35 @@ export class LabEngine {
     return first ? [first.hop] : []
   }
 
+  private spawnHubFloods(hops: PulseHop[], kind: TrafficKind, baseDelay: number) {
+    const { lab } = this.session
+    const portById = new Map(lab.ports.map((p) => [p.id, p]))
+    const stepDur = pulseHopDuration(kind)
+    for (let i = 0; i < hops.length; i++) {
+      const hop = hops[i]
+      if (hop.kind !== 'cable') continue
+      const hubId = hop.toPort.deviceId
+      if (lab.devices[hubId]?.kind !== 'hub') continue
+      const nextHop = hops[i + 1]
+      const nextCable = nextHop?.kind === 'cable' ? nextHop.cable : null
+      const arriveDelay = baseDelay + (i + 1) * stepDur
+      for (const cable of this.cables) {
+        if (cable.body.isConsole || cable === hop.cable || cable === nextCable) continue
+        const [p0, p1] = cable.ports
+        if (!p0 || !p1) continue
+        const endIdx: 0 | 1 | null = p0.deviceId === hubId ? 0 : p1.deviceId === hubId ? 1 : null
+        if (endIdx === null) continue
+        const lp0 = portById.get(p0.id)
+        const lp1 = portById.get(p1.id)
+        if (!lp0 || !lp1 || !isPortLinkUp(lab, lp0) || !isPortLinkUp(lab, lp1)) continue
+        const floodHop: PulseHop = endIdx === 0
+          ? { kind: 'cable', cable, reverse: false, fromPort: p0, toPort: p1 }
+          : { kind: 'cable', cable, reverse: true, fromPort: p1, toPort: p0 }
+        this.pulses.spawn([floodHop], kind, { delay: arriveDelay })
+      }
+    }
+  }
+
   private handleTraffic(e: TrafficEvent) {
     const { lab } = this.session
     let toDeviceId = e.toDeviceId ?? (e.targetIp ? this.findDeviceByIp(e.targetIp) : null)
@@ -1338,11 +1373,23 @@ export class LabEngine {
     const hops = this.tracePulseHops(e.fromDeviceId, toDeviceId)
     if (hops.length === 0) return
     const returnKind = 'icmp-rep'
+    const baseDelay = e.delay ?? 0
+    const roundTrip = Boolean(e.roundTrip && toDeviceId !== null)
     this.pulses.spawn(hops, e.kind, {
-      delay: e.delay,
-      roundTrip: Boolean(e.roundTrip && toDeviceId !== null),
+      delay: baseDelay,
+      roundTrip,
       returnKind,
     })
+    this.spawnHubFloods(hops, e.kind, baseDelay)
+    if (roundTrip) {
+      const returnHops: PulseHop[] = [...hops].reverse().map((h) =>
+        h.kind === 'cable'
+          ? { kind: 'cable', cable: h.cable, reverse: !h.reverse, fromPort: h.toPort, toPort: h.fromPort }
+          : { kind: 'air', fromPos: h.toPos.clone(), toPos: h.fromPos.clone() },
+      )
+      const returnDelay = baseDelay + hops.length * pulseHopDuration(e.kind) + 0.04
+      this.spawnHubFloods(returnHops, returnKind, returnDelay)
+    }
     this.invalidate()
   }
 
@@ -1358,6 +1405,12 @@ export class LabEngine {
     }
 
     const net = lab.network
+    for (const dev of Object.values(lab.devices)) {
+      if (dev.kind !== 'hub') continue
+      const activeLinks = lab.ports.filter((p) => p.deviceId === dev.id && p.portType === 'ethernet' && isPortLinkUp(lab, p)).length
+      const [hc, he, hi] = activeLinks >= 2 ? LEDS.up : activeLinks === 1 ? LEDS.pending : LEDS.off
+      this.hw.setStatusLed(dev.id, hc, he, hi)
+    }
     for (const wlcId of Object.keys(lab.wireless.wlcs)) {
       const hasAp = Object.values(net.apJoinedWlcId).includes(wlcId)
       const [wc, we, wi] = hasAp ? LEDS.up : net.wlcConnectedIds[wlcId] ? LEDS.console : LEDS.pending
@@ -1515,7 +1568,7 @@ export class LabEngine {
         const pose = saved.layout[dev]
         if (!pose) continue
         const kind = this.hw.getDeviceKind(dev)
-        if (pose.rackSlot !== undefined && (kind === 'switch' || kind === 'router') && pose.rackSlot >= 0 && pose.rackSlot < RACK_SLOT_COUNT) {
+        if (pose.rackSlot !== undefined && kind && isRackMountable(kind) && pose.rackSlot >= 0 && pose.rackSlot < RACK_SLOT_COUNT) {
           this.hw.setDevicePose(dev, this.rack.getSlotPose(pose.rackSlot, kind))
         } else {
           this.hw.setDevicePose(dev, this.resolveDevicePose(dev, pose.x, pose.z, pose.rotY))
@@ -2108,10 +2161,10 @@ export class LabEngine {
     const halfV = Math.tan(MathUtils.degToRad(this.camera.fov) / 2)
     const halfH = halfV * Math.max(0.45, this.width / this.height)
     const fill = this.width >= 1024 ? 0.68 : 0.84
-    const minDist = kind === 'switch' || kind === 'router' ? 3.8 : kind === 'ap' ? 3.2 : 3.0
+    const minDist = kind === 'switch' || kind === 'router' || kind === 'hub' ? 3.8 : kind === 'ap' ? 3.2 : 3.0
     const dist = Math.max(panel.width / fill / (2 * halfH), panel.height / 0.42 / (2 * halfV), minDist)
     const pos = target.clone().addScaledVector(panel.normal, dist)
-    pos.y += kind === 'switch' || kind === 'router' ? 0.65 : kind === 'ap' ? 1.05 : 0.6
+    pos.y += kind === 'switch' || kind === 'router' || kind === 'hub' ? 0.65 : kind === 'ap' ? 1.05 : 0.6
     return { target, pos }
   }
 
@@ -2652,7 +2705,7 @@ export class LabEngine {
       }
       if (press.dragging) {
         this.aim(e)
-        if (press.kind === 'switch' || press.kind === 'router') {
+        if (isRackMountable(press.kind)) {
           const hoverSlot = this.pickRackSlot(press.dev)
           if (hoverSlot !== null) {
             press.stickyRackSlot = hoverSlot
@@ -2808,7 +2861,7 @@ export class LabEngine {
         this.removeDevice(press.dev)
         return
       }
-      if (inst && (inst.kind === 'switch' || inst.kind === 'router')) {
+      if (inst && isRackMountable(inst.kind)) {
         const dropSlot = this.pickRackSlot(press.dev) ?? press.stickyRackSlot
         if (dropSlot !== null || this.pickRackFrame()) {
           this.mountInRack(press.dev, dropSlot)

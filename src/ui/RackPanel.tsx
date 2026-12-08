@@ -18,12 +18,14 @@ export function RackPanel() {
   const allDevices = Object.values(session.lab.devices)
   const swCount = allDevices.filter((d) => d.kind === 'switch').length
   const rtrCount = allDevices.filter((d) => d.kind === 'router').length
+  const hubCount = allDevices.filter((d) => d.kind === 'hub').length
   const canSpawnSw = !rackFull && allDevices.length < MAX_DEVICES && swCount < MAX_PER_KIND.switch
   const canSpawnRtr = !rackFull && allDevices.length < MAX_DEVICES && rtrCount < MAX_PER_KIND.router
+  const canSpawnHub = !rackFull && allDevices.length < MAX_DEVICES && hubCount < MAX_PER_KIND.hub
 
   const benchMountable = allDevices.filter(
-    (d): d is typeof d & { kind: 'switch' | 'router' } =>
-      (d.kind === 'switch' || d.kind === 'router')
+    (d): d is typeof d & { kind: 'switch' | 'router' | 'hub' } =>
+      (d.kind === 'switch' || d.kind === 'router' || d.kind === 'hub')
       && !(d.id in Object.fromEntries(Object.values(slotMap).map((id) => [id, true]))),
   )
 
@@ -69,13 +71,15 @@ export function RackPanel() {
                     >
                       {inst.label}
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => engine?.openDeviceCli(inst.id)}
-                      className="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-mono text-[10px] cursor-pointer"
-                    >
-                      CLI
-                    </button>
+                    {inst.kind !== 'hub' && (
+                      <button
+                        type="button"
+                        onClick={() => engine?.openDeviceCli(inst.id)}
+                        className="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-mono text-[10px] cursor-pointer"
+                      >
+                        CLI
+                      </button>
+                    )}
                     <button
                       type="button"
                       aria-label={`Unmount ${inst.label}`}
@@ -154,6 +158,16 @@ export function RackPanel() {
             className="flex-1 py-1.5 px-2 rounded-lg bg-sky-600 hover:bg-sky-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-[11px] font-medium transition cursor-pointer disabled:cursor-not-allowed"
           >
             + Router
+          </button>
+          <button
+            type="button"
+            disabled={!canSpawnHub}
+            onPointerEnter={() => engine?.previewRackMount('hub')}
+            onPointerLeave={() => engine?.previewRackMount(null)}
+            onClick={() => engine?.spawnInRack('hub', selectedRackSlot)}
+            className="flex-1 py-1.5 px-2 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-[11px] font-medium transition cursor-pointer disabled:cursor-not-allowed"
+          >
+            + Hub
           </button>
         </div>
         <button

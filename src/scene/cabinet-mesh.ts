@@ -28,7 +28,7 @@ export interface PhysicalCabinet {
   redrawLabels: () => void
 }
 
-const CABINET_POS: [number, number, number] = [41.2, -0.36, 0.0]
+const CABINET_POS: [number, number, number] = [37.2, -0.36, 0.0]
 const CABINET_ROT_Y = -Math.PI / 2
 
 const SHELF_SPECS: {

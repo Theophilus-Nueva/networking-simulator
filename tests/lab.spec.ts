@@ -492,110 +492,170 @@ test('right-clicks a device for View Front, View Rear, Open CLI, and red Remove 
   expect(await page.evaluate('Boolean(lab.session.lab.devices["router"])')).toBe(true)
 })
 
-test('moves in first person with WASD and mouse look without moving while typing', async ({ page, isMobile }) => {
-  test.skip(isMobile, 'keyboard WASD')
+test('navigates solely with right-drag/trackpad orbit, left/middle-drag pivot pan, and scroll/pinch zoom', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'desktop mouse and trackpad controls')
   await settled(page)
 
   const cam = () =>
-    page.evaluate('({ x: lab.camera.position.x, y: lab.camera.position.y, z: lab.camera.position.z, ry: lab.camera.rotation.y })') as Promise<{
-      x: number; y: number; z: number; ry: number
+    page.evaluate('({ x: lab.camera.position.x, y: lab.camera.position.y, z: lab.camera.position.z, tx: lab.controls.target.x, ty: lab.controls.target.y, tz: lab.controls.target.z })') as Promise<{
+      x: number; y: number; z: number; tx: number; ty: number; tz: number
     }>
 
   const before = await cam()
 
-  // Walk forward with W at steady eye height
+  // WASD keys no longer move the camera
   await page.keyboard.down('KeyW')
-  await page.waitForTimeout(380)
+  await page.waitForTimeout(250)
   await page.keyboard.up('KeyW')
-  await page.waitForTimeout(350)
-  const afterW = await cam()
-  expect(afterW.z).toBeLessThan(before.z - 1.5)
-  expect(Math.abs(afterW.y - before.y)).toBeLessThan(0.05)
+  const afterKey = await cam()
+  expect(Math.hypot(afterKey.x - before.x, afterKey.z - before.z)).toBeLessThan(0.01)
 
-  // Strafe right with D
-  await page.keyboard.down('KeyD')
-  await page.waitForTimeout(320)
-  await page.keyboard.up('KeyD')
-  await page.waitForTimeout(350)
-  const afterD = await cam()
-  expect(afterD.x).toBeGreaterThan(afterW.x + 1.0)
-
-  // Lower eye height with Q
-  await page.keyboard.down('KeyQ')
-  await page.waitForTimeout(280)
-  await page.keyboard.up('KeyQ')
-  await page.waitForTimeout(350)
-  const afterQ = await cam()
-  expect(afterQ.y).toBeLessThan(afterD.y - 0.5)
-
-  // Drag across empty upper space to look around in place
-  await page.mouse.move(640, 90)
-  await page.mouse.down()
-  await page.mouse.move(780, 120, { steps: 10 })
-  await page.mouse.up()
-  const afterLook = await cam()
-  expect(Math.abs(afterLook.ry - afterQ.ry)).toBeGreaterThan(0.15)
-  expect(Math.hypot(afterLook.x - afterQ.x, afterLook.z - afterQ.z)).toBeLessThan(0.05)
-
-  // Trackpad two-finger drag (wheel deltaX/deltaY) rotates camera smoothly in place
-  await page.mouse.move(640, 260)
-  await page.mouse.wheel(-220, -40)
-  await page.waitForTimeout(220)
-  const afterTrackpad = await cam()
-  expect(Math.abs(afterTrackpad.ry - afterLook.ry)).toBeGreaterThan(0.15)
-  expect(Math.hypot(afterTrackpad.x - afterLook.x, afterTrackpad.z - afterLook.z)).toBeLessThan(0.05)
-
-  // Touchscreen two-finger drag rotates camera in place
+  // Standard 3D Touch Scheme: 1-finger empty drag orbits around the pivot
   await page.evaluate(() => {
     const canvas = document.querySelector('canvas')!
     const emit = (type: string, pointerId: number, clientX: number, clientY: number) =>
       canvas.dispatchEvent(new PointerEvent(type, { pointerId, pointerType: 'touch', clientX, clientY, bubbles: true }))
-    emit('pointerdown', 11, 500, 260)
-    emit('pointerdown', 12, 560, 260)
-    for (let i = 1; i <= 5; i++) {
-      emit('pointermove', 11, 500 + i * 28, 260 + i * 4)
-      emit('pointermove', 12, 560 + i * 28, 260 + i * 4)
-    }
-    emit('pointerup', 11, 640, 280)
-    emit('pointerup', 12, 700, 280)
+    emit('pointerdown', 10, 640, 90)
+    for (let i = 1; i <= 5; i++) emit('pointermove', 10, 640 + i * 26, 90 + i * 4)
+    emit('pointerup', 10, 770, 110)
   })
-  const afterTouch = await cam()
-  expect(Math.abs(afterTouch.ry - afterTrackpad.ry)).toBeGreaterThan(0.15)
-  expect(Math.hypot(afterTouch.x - afterTrackpad.x, afterTouch.z - afterTrackpad.z)).toBeLessThan(0.05)
+  await page.waitForTimeout(350)
+  const afterTouchOrbit = await cam()
+  expect(Math.hypot(afterTouchOrbit.x - before.x, afterTouchOrbit.z - before.z)).toBeGreaterThan(1.5)
+  expect(Math.hypot(afterTouchOrbit.tx - before.tx, afterTouchOrbit.tz - before.tz)).toBeLessThan(0.02)
 
-  // Trackpad inertial tail brakes cleanly after sustained straight-line decay
-  await page.waitForTimeout(120)
-  const inertia = await page.evaluate(() => {
+  // 2-finger drag -> pan X/Z (Y fixed) + simultaneous pinch zoom
+  await page.evaluate(() => {
     const canvas = document.querySelector('canvas')!
-    const send = (deltas: number[]) => {
-      for (const deltaX of deltas) {
-        canvas.dispatchEvent(new WheelEvent('wheel', { deltaX, deltaY: 0, bubbles: true, cancelable: true }))
-      }
+    const emit = (type: string, pointerId: number, clientX: number, clientY: number) =>
+      canvas.dispatchEvent(new PointerEvent(type, { pointerId, pointerType: 'touch', clientX, clientY, bubbles: true }))
+    emit('pointerdown', 11, 480, 260)
+    emit('pointerdown', 12, 600, 260)
+    for (let i = 1; i <= 5; i++) {
+      emit('pointermove', 11, 480 + i * 20 - i * 4, 260 + i * 8)
+      emit('pointermove', 12, 600 + i * 20 + i * 4, 260 + i * 8)
     }
-    send([30, 26, 22, 19, 16, 13, 11, 9, 7, 5, 4, 3, 2, 1])
-    const ctrl = (window as unknown as { lab: { controls: { targetYaw: number } } }).lab.controls
-    const midTarget = ctrl.targetYaw
-    send([1, 1, 1])
-    const endTarget = ctrl.targetYaw
-    return { midTarget, endTarget }
+    emit('pointerup', 11, 560, 300)
+    emit('pointerup', 12, 720, 300)
   })
-  expect(Math.abs(inertia.endTarget - inertia.midTarget)).toBeLessThan(1e-6)
-  await page.waitForTimeout(250)
+  await page.waitForTimeout(350)
+  const afterTwoFingerPanPinch = await cam()
+  expect(Math.hypot(afterTwoFingerPanPinch.tx - afterTouchOrbit.tx, afterTwoFingerPanPinch.tz - afterTouchOrbit.tz)).toBeGreaterThan(0.5)
+  expect(Math.abs(afterTwoFingerPanPinch.ty - afterTouchOrbit.ty)).toBeLessThan(1e-6)
+  const distBeforeTouchPinch = Math.hypot(afterTouchOrbit.x - afterTouchOrbit.tx, afterTouchOrbit.y - afterTouchOrbit.ty, afterTouchOrbit.z - afterTouchOrbit.tz)
+  const distAfterTouchPinch = Math.hypot(afterTwoFingerPanPinch.x - afterTwoFingerPanPinch.tx, afterTwoFingerPanPinch.y - afterTwoFingerPanPinch.ty, afterTwoFingerPanPinch.z - afterTwoFingerPanPinch.tz)
+  expect(distAfterTouchPinch).toBeLessThan(distBeforeTouchPinch - 1.5)
 
-  // Bench stops drawing once first-person momentum settles
+  // Double-tap on open empty upper workbench -> snap pivot toward tapped spot
+  await page.evaluate(() => {
+    const canvas = document.querySelector('canvas')!
+    const tap = (id: number, x: number, y: number) => {
+      canvas.dispatchEvent(new PointerEvent('pointerdown', { pointerId: id, pointerType: 'touch', clientX: x, clientY: y, bubbles: true }))
+      canvas.dispatchEvent(new PointerEvent('pointerup', { pointerId: id, pointerType: 'touch', clientX: x, clientY: y, bubbles: true }))
+    }
+    tap(14, 960, 500)
+    tap(15, 960, 500)
+  })
+  await page.waitForTimeout(650)
+  const afterDoubleTap = await cam()
+  expect(Math.hypot(afterDoubleTap.tx - afterTwoFingerPanPinch.tx, afterDoubleTap.tz - afterTwoFingerPanPinch.tz)).toBeGreaterThan(0.5)
+
+  // Long-press on Router1 -> opens Device actions context menu
+  const rtrTouch = await locate(page, { device: 'router' })
+  await page.evaluate(({ x, y }) => {
+    const canvas = document.querySelector('canvas')!
+    canvas.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 16, pointerType: 'touch', clientX: x, clientY: y, bubbles: true }))
+  }, rtrTouch)
+  await expect(page.getByRole('menu', { name: 'Device actions' })).toBeVisible({ timeout: 2_000 })
+  await page.evaluate(({ x, y }) => {
+    const canvas = document.querySelector('canvas')!
+    canvas.dispatchEvent(new PointerEvent('pointerup', { pointerId: 16, pointerType: 'touch', clientX: x, clientY: y, bubbles: true }))
+  }, rtrTouch)
+  await page.keyboard.press('Escape')
+
+  // Right-click + drag orbits around the fixed pivot point and does not open the context menu
+  await page.mouse.move(640, 90)
+  await page.mouse.down({ button: 'right' })
+  await page.mouse.move(790, 125, { steps: 10 })
+  await page.mouse.up({ button: 'right' })
+  await page.waitForTimeout(350)
+  await expect(page.getByRole('menu', { name: 'Device actions' })).toBeHidden()
+  const afterRightOrbit = await cam()
+  expect(Math.hypot(afterRightOrbit.x - afterDoubleTap.x, afterRightOrbit.z - afterDoubleTap.z)).toBeGreaterThan(2.0)
+  expect(Math.hypot(afterRightOrbit.tx - afterDoubleTap.tx, afterRightOrbit.ty - afterDoubleTap.ty, afterRightOrbit.tz - afterDoubleTap.tz)).toBeLessThan(0.02)
+
+  // Trackpad two-finger swipe (small wheel deltaX/deltaY) also orbits around the fixed pivot
+  await page.mouse.move(640, 260)
+  await page.mouse.wheel(-180, -35)
+  await page.waitForTimeout(350)
+  const afterTrackpadOrbit = await cam()
+  expect(Math.hypot(afterTrackpadOrbit.x - afterRightOrbit.x, afterTrackpadOrbit.z - afterRightOrbit.z)).toBeGreaterThan(1.5)
+  expect(Math.hypot(afterTrackpadOrbit.tx - afterRightOrbit.tx, afterTrackpadOrbit.tz - afterRightOrbit.tz)).toBeLessThan(0.02)
+
+  // Left-dragging empty space pans the pivot point strictly along X and Z (Y fixed)
+  await page.mouse.move(640, 90)
+  await page.mouse.down()
+  await page.mouse.move(750, 125, { steps: 8 })
+  await page.mouse.up()
+  await page.waitForTimeout(350)
+  const afterLeftPan = await cam()
+  expect(Math.hypot(afterLeftPan.tx - afterTrackpadOrbit.tx, afterLeftPan.tz - afterTrackpadOrbit.tz)).toBeGreaterThan(0.5)
+  expect(Math.abs(afterLeftPan.ty - afterTrackpadOrbit.ty)).toBeLessThan(1e-6)
+
+  // Middle-dragging also pans the pivot point strictly along X and Z (Y fixed)
+  await page.mouse.move(640, 110)
+  await page.mouse.down({ button: 'middle' })
+  await page.mouse.move(540, 90, { steps: 8 })
+  await page.mouse.up({ button: 'middle' })
+  await page.waitForTimeout(350)
+  const afterMidPan = await cam()
+  expect(Math.hypot(afterMidPan.tx - afterLeftPan.tx, afterMidPan.tz - afterLeftPan.tz)).toBeGreaterThan(0.4)
+  expect(Math.abs(afterMidPan.ty - afterLeftPan.ty)).toBeLessThan(1e-6)
+
+  // Pinch-to-zoom (ctrlKey wheel) zooms toward the pivot
+  const distBeforePinch = Math.hypot(afterMidPan.x - afterMidPan.tx, afterMidPan.y - afterMidPan.ty, afterMidPan.z - afterMidPan.tz)
+  await page.evaluate(() => {
+    const canvas = document.querySelector('canvas')!
+    for (let i = 0; i < 4; i++) {
+      canvas.dispatchEvent(new WheelEvent('wheel', { deltaY: -45, ctrlKey: true, bubbles: true, cancelable: true }))
+    }
+  })
+  await page.waitForTimeout(350)
+  const afterPinch = await cam()
+  const distAfterPinch = Math.hypot(afterPinch.x - afterPinch.tx, afterPinch.y - afterPinch.ty, afterPinch.z - afterPinch.tz)
+  expect(distAfterPinch).toBeLessThan(distBeforePinch - 2.0)
+
+  // Panning cannot push the pivot outside the workbench footprint (|x| <= 19, |z| <= 7.5)
+  for (let i = 0; i < 6; i++) {
+    await page.mouse.move(950, 80)
+    await page.mouse.down()
+    await page.mouse.move(150, 220, { steps: 6 })
+    await page.mouse.up()
+  }
+  await page.waitForTimeout(350)
+  const clampedPan = await cam()
+  expect(Math.abs(clampedPan.tx)).toBeLessThanOrEqual(19 + 1e-4)
+  expect(Math.abs(clampedPan.tz)).toBeLessThanOrEqual(7.5 + 1e-4)
+
+  // Mouse scroll wheel zooms out and clamps cleanly at MIN_RADIUS / MAX_RADIUS
+  for (let i = 0; i < 8; i++) await page.mouse.wheel(0, -600)
+  await page.waitForTimeout(350)
+  const minZoom = await cam()
+  const minDist = Math.hypot(minZoom.x - minZoom.tx, minZoom.y - minZoom.ty, minZoom.z - minZoom.tz)
+  expect(minDist).toBeGreaterThanOrEqual(2.2)
+
+  for (let i = 0; i < 8; i++) await page.mouse.wheel(0, 600)
+  await page.waitForTimeout(350)
+  const maxZoom = await cam()
+  const maxDist = Math.hypot(maxZoom.x - maxZoom.tx, maxZoom.y - maxZoom.ty, maxZoom.z - maxZoom.tz)
+  expect(maxDist).toBeLessThanOrEqual(38.5)
+  expect(maxDist).toBeGreaterThan(minDist + 10)
+
+  // Bench stops drawing once orbit/pan/zoom momentum settles
   await page.waitForTimeout(500)
   const framesBefore = (await stats(page)).frames
   await page.waitForTimeout(1000)
   expect((await stats(page)).frames - framesBefore).toBeLessThanOrEqual(1)
-
-  // Typing WASD inside Command Prompt must NOT move the camera
-  await page.evaluate('lab.openConsole("cmd")')
-  await expect(page.getByLabel('Command Prompt input')).toBeFocused({ timeout: 15_000 })
-  const cmdCamBefore = await cam()
-  await page.keyboard.type('wasd')
-  await page.waitForTimeout(250)
-  const cmdCamAfter = await cam()
-  expect(Math.hypot(cmdCamAfter.x - cmdCamBefore.x, cmdCamAfter.z - cmdCamBefore.z)).toBeLessThan(0.05)
 })
 
 test('opens the 19-inch server rack, mounts switches/routers, patches wires, opens CLI, and persists', async ({ page, isMobile }) => {

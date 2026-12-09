@@ -132,9 +132,9 @@
     "semantic_hash": ""
   },
   "src/scene/engine.ts": {
-    "mtime": 1796701346.8077257,
-    "seen": 1796702064.2564611,
-    "ast_hash": "fb09ef5c276ad905ac4aed7cdac6382f",
+    "mtime": 1796781493.768584,
+    "seen": 1796781769.961099,
+    "ast_hash": "5d1652eaee2f5aff8a29bf1fb4c2e591",
     "semantic_hash": ""
   },
   "src/scene/textures.ts": {
@@ -192,9 +192,9 @@
     "semantic_hash": ""
   },
   "tests/lab.spec.ts": {
-    "mtime": 1796701685.0679412,
-    "seen": 1796702064.2564821,
-    "ast_hash": "28a140fad5cd6192021b79ec977ab5f4",
+    "mtime": 1796781721.0633774,
+    "seen": 1796781769.961123,
+    "ast_hash": "1ef77d45e288eaa61e8d240f704084e8",
     "semantic_hash": ""
   },
   "tsconfig.app.json": {
@@ -318,9 +318,9 @@
     "semantic_hash": ""
   },
   "src/scene/cabinet-mesh.ts": {
-    "mtime": 1796609890.0665576,
-    "seen": 1796610302.739736,
-    "ast_hash": "0185c2dea9bcae161fa0dd66b8631556",
+    "mtime": 1796703811.681995,
+    "seen": 1796704159.0215628,
+    "ast_hash": "15f8037524f0f12e86cc6ca33131b27d",
     "semantic_hash": ""
   },
   "src/ui/ContextMenu.tsx": {
@@ -336,9 +336,9 @@
     "semantic_hash": ""
   },
   "src/scene/workshop.ts": {
-    "mtime": 1796608948.8091376,
-    "seen": 1796608975.887095,
-    "ast_hash": "179cd2cd9fa13a29b56dd9c773248182",
+    "mtime": 1796703811.4787009,
+    "seen": 1796704159.021572,
+    "ast_hash": "2acb3e0eb4b057123a3da4ecf6f01120",
     "semantic_hash": ""
   },
   "src/scene/first-person.ts": {
@@ -399,6 +399,12 @@
     "mtime": 1796609264.282485,
     "seen": 1796609575.386168,
     "ast_hash": "ab1fcc0f7154ff3cc0ec0f626fb265cb",
+    "semantic_hash": ""
+  },
+  "src/scene/orbit-camera.ts": {
+    "mtime": 1796781460.5834134,
+    "seen": 1796781769.961101,
+    "ast_hash": "234bafe9f6a5156626e4961b542746e1",
     "semantic_hash": ""
   },
   "package-lock.json": {

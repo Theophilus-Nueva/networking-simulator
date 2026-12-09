@@ -33,7 +33,7 @@ import {
   buildHardware, DEFAULT_LAYOUT, DEVICE_FOOTPRINTS, type DeviceLayout, type DevicePose, type Hardware,
   type MovableDeviceId, type PortView,
 } from './devices'
-import { FirstPersonCamera, TOUCH_LOOK_SENS } from './first-person'
+import { OrbitCamera } from './orbit-camera'
 import { PacketPulseSystem, type PulseHop, pulseHopDuration } from './packet-pulse'
 import { playCablePlug, playCableUnplug, unlockPacketAudio } from './packet-sound'
 import { buildPhysicalRack, RACK_SLOT_COUNT, type PhysicalRack, type RackMountKind } from './rack-mesh'
@@ -117,7 +117,7 @@ export class LabEngine {
   private readonly scene = new Scene()
   private readonly camera = new PerspectiveCamera(42, 1, 0.1, 110)
   private readonly renderer: WebGLRenderer
-  private readonly controls: FirstPersonCamera
+  private readonly controls: OrbitCamera
   private readonly world = new CableWorld()
   private readonly cables: CableView[] = []
   private readonly hw: Hardware
@@ -141,7 +141,10 @@ export class LabEngine {
   private bgPress: { x: number; y: number; time: number; pointerId: number } | null = null
   private rightPress: { x: number; y: number } | null = null
   private readonly touches = new Map<number, { x: number; y: number }>()
-  private twoFingerMid: { x: number; y: number } | null = null
+  private twoFingerTouch: { midX: number; midY: number; span: number } | null = null
+  private touchEmptyPress: { x: number; y: number; time: number; pointerId: number } | null = null
+  private lastEmptyTouchTap: { x: number; y: number; time: number } | null = null
+  private longPress: { timer: number; pointerId: number; x: number; y: number } | null = null
   private showedMoveTip = false
   private saveTimer = 0
   private ghostHiddenDevice: string | null = null
@@ -187,18 +190,15 @@ export class LabEngine {
     r.toneMappingExposure = 1.06
     container.appendChild(r.domElement)
 
-    const c = (this.controls = new FirstPersonCamera(camera, {
+    const c = (this.controls = new OrbitCamera(camera, {
       domElement: r.domElement,
+      scene,
       onChange: this.invalidate,
       isBlocked: () => {
         const ui = useUi.getState()
         return ui.consoleOpen || ui.directCliDevice !== null || this.drag !== null || this.glide !== null || this.devicePress !== null
       },
-      isWalkBlocked: () => {
-        const ui = useUi.getState()
-        return ui.zoomedDevice !== null || ui.cabinetOpen || ui.rackOpen
-      },
-      onWalkStart: () => {
+      onInteraction: () => {
         if (useUi.getState().contextMenu) useUi.setState({ contextMenu: null })
       },
     }))
@@ -209,7 +209,7 @@ export class LabEngine {
     key.position.set(6, 14, 9)
     key.castShadow = true
     key.shadow.mapSize.set(2048, 2048)
-    Object.assign(key.shadow.camera, { near: 2, far: 92, left: -32, right: 44, top: 24, bottom: -18 })
+    Object.assign(key.shadow.camera, { near: 2, far: 96, left: -40, right: 40, top: 30, bottom: -30 })
     key.shadow.bias = -0.0005
     const fill = new DirectionalLight(0xeef6ff, 0.36 * Math.PI)
     fill.position.set(-10, 8, -4)
@@ -2510,17 +2510,35 @@ export class LabEngine {
     }
   }
 
-  private touchMidpoint(): { x: number; y: number } | null {
+  private touchGesture(): { midX: number; midY: number; span: number } | null {
     if (this.touches.size < 2) return null
     const it = this.touches.values()
     const a = it.next().value!
     const b = it.next().value!
-    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+    return { midX: (a.x + b.x) / 2, midY: (a.y + b.y) / 2, span: Math.hypot(a.x - b.x, a.y - b.y) }
+  }
+
+  private clearLongPress() {
+    if (!this.longPress) return
+    window.clearTimeout(this.longPress.timer)
+    this.longPress = null
+  }
+
+  private startLongPress(pointerId: number, x: number, y: number, onTrigger: () => void) {
+    this.clearLongPress()
+    const timer = window.setTimeout(() => {
+      if (this.longPress?.pointerId !== pointerId || this.touches.size !== 1) return
+      this.longPress = null
+      onTrigger()
+    }, 450)
+    this.longPress = { timer, pointerId, x, y }
   }
 
   private cancelSingleTouchForTwoFingerLook() {
     const dom = this.renderer.domElement
-    this.controls.cancelLook()
+    this.clearLongPress()
+    this.touchEmptyPress = null
+    this.controls.cancelDrag()
     if (this.drag?.touch) this.cancelDrag()
     if (this.devicePress) {
       try { dom.releasePointerCapture(this.devicePress.pointerId) } catch { /* already released */ }
@@ -2544,7 +2562,7 @@ export class LabEngine {
       if (this.touches.size === 2) {
         if (!this.glide && !useUi.getState().consoleOpen) {
           this.cancelSingleTouchForTwoFingerLook()
-          this.twoFingerMid = this.touchMidpoint()
+          this.twoFingerTouch = this.touchGesture()
         }
         return
       }
@@ -2562,13 +2580,14 @@ export class LabEngine {
       }
       this.rightPress = { x: e.clientX, y: e.clientY }
       if (this.controls.enabled && !this.drag && !this.glide && !this.devicePress) {
-        this.controls.beginLook(e, 6)
+        if (e.shiftKey) this.controls.beginPan(e, 6)
+        else this.controls.beginOrbit(e, 6)
       }
       return
     }
     if (e.button === 1 && e.pointerType === 'mouse') {
       if (this.controls.enabled && !this.drag && !this.glide && !this.devicePress) {
-        this.controls.beginLook(e, 2)
+        this.controls.beginPan(e, 2)
       }
       return
     }
@@ -2610,6 +2629,14 @@ export class LabEngine {
       try {
         this.renderer.domElement.setPointerCapture(e.pointerId)
       } catch { /* pointer already gone */ }
+      if (e.pointerType === 'touch') {
+        this.startLongPress(e.pointerId, e.clientX, e.clientY, () => {
+          if (this.drag?.kind === 'wire' && this.drag.pointerId === e.pointerId) {
+            this.cancelDrag()
+            useUi.setState({ contextMenu: { kind: 'cable', cableId: cable.id, x: e.clientX, y: e.clientY } })
+          }
+        })
+      }
       return
     }
     const wire = this.pickWire()
@@ -2628,6 +2655,14 @@ export class LabEngine {
       try {
         this.renderer.domElement.setPointerCapture(e.pointerId)
       } catch { /* pointer already gone */ }
+      if (e.pointerType === 'touch') {
+        this.startLongPress(e.pointerId, e.clientX, e.clientY, () => {
+          if (this.drag?.kind === 'wire' && this.drag.pointerId === e.pointerId) {
+            this.cancelDrag()
+            useUi.setState({ contextMenu: { kind: 'cable', cableId: cable.id, x: e.clientX, y: e.clientY } })
+          }
+        })
+      }
       return
     }
     const dev = this.pickDevice()
@@ -2658,6 +2693,18 @@ export class LabEngine {
           this.renderer.domElement.setPointerCapture(e.pointerId)
         } catch { /* pointer already gone */ }
       }
+      if (e.pointerType === 'touch' && !inCab) {
+        this.startLongPress(e.pointerId, e.clientX, e.clientY, () => {
+          if (this.devicePress && this.devicePress.pointerId === e.pointerId && !this.devicePress.dragging) {
+            const dom = this.renderer.domElement
+            this.devicePress = null
+            this.controls.enabled = true
+            dom.style.cursor = 'default'
+            try { dom.releasePointerCapture(e.pointerId) } catch { /* already released */ }
+            useUi.setState({ contextMenu: { kind: 'device', deviceId: dev.id, x: e.clientX, y: e.clientY } })
+          }
+        })
+      }
       return
     }
     const cabBay = this.pickCabinetBay()
@@ -2680,8 +2727,14 @@ export class LabEngine {
       } else {
         if (zoomed || inCab || inRack) {
           this.bgPress = { x: e.clientX, y: e.clientY, time: performance.now(), pointerId: e.pointerId }
+        } else if (e.pointerType === 'touch') {
+          this.touchEmptyPress = { x: e.clientX, y: e.clientY, time: performance.now(), pointerId: e.pointerId }
         }
-        if (this.controls.enabled) this.controls.beginLook(e, zoomed || inCab || inRack ? 8 : 2)
+        if (this.controls.enabled) {
+          const dz = zoomed || inCab || inRack ? 8 : 2
+          if (e.pointerType === 'touch') this.controls.beginOrbit(e, dz)
+          else this.controls.beginPan(e, dz)
+        }
       }
     }
   }
@@ -2711,23 +2764,32 @@ export class LabEngine {
   private onMove = (e: PointerEvent) => {
     if (e.pointerType === 'touch' && this.touches.has(e.pointerId)) {
       this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY })
-      if (this.twoFingerMid && this.touches.size >= 2) {
-        const mid = this.touchMidpoint()
-        if (mid) {
-          const dx = mid.x - this.twoFingerMid.x
-          const dy = mid.y - this.twoFingerMid.y
-          this.twoFingerMid = mid
+      if (this.twoFingerTouch && this.touches.size >= 2) {
+        const g = this.touchGesture()
+        if (g) {
+          const dx = g.midX - this.twoFingerTouch.midX
+          const dy = g.midY - this.twoFingerTouch.midY
+          const dSpan = g.span - this.twoFingerTouch.span
+          this.twoFingerTouch = g
           if (!this.glide && !useUi.getState().consoleOpen) {
-            this.controls.lookBy(dx, dy, TOUCH_LOOK_SENS)
+            this.controls.panBy(dx, dy)
+            if (Math.abs(dSpan) > 0.5) this.controls.zoomBy(-dSpan * 1.4)
           }
         }
         return
+      }
+      if (this.longPress?.pointerId === e.pointerId && Math.hypot(e.clientX - this.longPress.x, e.clientY - this.longPress.y) >= 8) {
+        this.clearLongPress()
+      }
+      if (this.touchEmptyPress?.pointerId === e.pointerId && Math.hypot(e.clientX - this.touchEmptyPress.x, e.clientY - this.touchEmptyPress.y) >= 8) {
+        this.touchEmptyPress = null
       }
     }
     const d = this.drag
     if (d) {
       if (e.pointerId !== d.pointerId) return
       if (d.kind === 'wire') {
+        if (d.touch && this.longPress?.pointerId === e.pointerId) return
         this.freeDrag(e)
         d.cable.body.wake()
         this.invalidate()
@@ -2821,7 +2883,7 @@ export class LabEngine {
       }
       return
     }
-    if (this.controls.moveLook(e)) return
+    if (this.controls.moveDrag(e)) return
     if (e.pointerType === 'touch' || e.buttons || this.glide || useUi.getState().consoleOpen) return
     this.aim(e)
     const ui = useUi.getState()
@@ -2864,13 +2926,32 @@ export class LabEngine {
 
   private onUp = (e: PointerEvent) => {
     if (e.pointerType === 'touch') {
+      if (this.longPress?.pointerId === e.pointerId) this.clearLongPress()
       this.touches.delete(e.pointerId)
-      if (this.twoFingerMid) {
-        if (this.touches.size < 2) this.twoFingerMid = null
+      if (this.twoFingerTouch) {
+        if (this.touches.size < 2) this.twoFingerTouch = null
         return
       }
+      if (this.touchEmptyPress && e.pointerId === this.touchEmptyPress.pointerId) {
+        const tp = this.touchEmptyPress
+        this.touchEmptyPress = null
+        const now = performance.now()
+        if (e.type === 'pointerup' && Math.hypot(e.clientX - tp.x, e.clientY - tp.y) < 12 && now - tp.time < 320) {
+          const prev = this.lastEmptyTouchTap
+          if (prev && now - prev.time < 340 && Math.hypot(e.clientX - prev.x, e.clientY - prev.y) < 40) {
+            this.lastEmptyTouchTap = null
+            this.aim(e)
+            const hit = this.raycaster.ray.intersectPlane(this.floorPlane, this.v)
+            if (hit && Math.abs(hit.x) <= DESK_WIDTH / 2 + 2 && Math.abs(hit.z) <= DESK_DEPTH / 2 + 2) {
+              this.controls.panTo(hit.x, hit.z)
+            }
+          } else {
+            this.lastEmptyTouchTap = { x: e.clientX, y: e.clientY, time: now }
+          }
+        }
+      }
     }
-    this.controls.endLook(e)
+    this.controls.endDrag(e)
     const d = this.drag
     if (d) {
       if (e.pointerId !== d.pointerId) return

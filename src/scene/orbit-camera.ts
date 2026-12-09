@@ -1,7 +1,4 @@
-import {
-  Group, MathUtils, Mesh, MeshBasicMaterial, type PerspectiveCamera, RingGeometry, type Scene, SphereGeometry,
-  Vector3,
-} from 'three'
+import { MathUtils, type PerspectiveCamera, Vector3 } from 'three'
 import { DESK_DEPTH, DESK_WIDTH } from '../physics/constants'
 
 const DAMPING = 14
@@ -9,6 +6,28 @@ const ORBIT_SENS = 0.0052
 const WHEEL_ORBIT_SENS = 0.0034
 const PAN_FACTOR = 0.00145
 const ZOOM_SPEED = 0.0016
+const KEY_PAN_MIN_SPEED = 5.5
+const KEY_PAN_MAX_SPEED = 16
+const KEY_PAN_RADIUS_FACTOR = 0.55
+const SPRINT_MULT = 1.75
+
+const MOVE_KEYS = new Set([
+  'KeyW',
+  'KeyA',
+  'KeyS',
+  'KeyD',
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+])
+
+function isEditableElement(el: Element | null): boolean {
+  if (!el) return false
+  const tag = el.tagName
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true
+  return (el as HTMLElement).isContentEditable === true
+}
 
 interface SafariGestureEvent extends UIEvent {
   scale: number
@@ -19,11 +38,9 @@ const MAX_POLAR = Math.PI * 0.495
 export const MIN_RADIUS = 2.4
 export const MAX_RADIUS = 38.0
 
-// Workbench pivot footprint bounds and camera room bounds (X [-40, 40], Z [-32, 32], Y [-7.8, 24])
+// Workbench X-axis pivot bounds and camera room bounds (X [-40, 40], Z [-32, 32], Y [-7.8, 24])
 const MAX_PIVOT_X = DESK_WIDTH / 2
 const MIN_PIVOT_X = -MAX_PIVOT_X
-const MAX_PIVOT_Z = DESK_DEPTH / 2
-const MIN_PIVOT_Z = -MAX_PIVOT_Z
 
 const MIN_CAM_X = -37.6
 const MAX_CAM_X = 37.6
@@ -33,14 +50,11 @@ const MIN_CAM_Y_BENCH = 0.95
 const MIN_CAM_Y_FLOOR = -1.2
 const MAX_CAM_Y = 19.2
 
-const PIVOT_IDLE_SEC = 0.35
-const PIVOT_MAX_OPACITY = 0.55
-
 export interface OrbitCameraOptions {
   domElement: HTMLElement
-  scene?: Scene
   onChange: () => void
   isBlocked: () => boolean
+  isKeyPanBlocked?: () => boolean
   onInteraction?: () => void
 }
 
@@ -49,6 +63,8 @@ type DragMode = 'orbit' | 'pan'
 interface DragState {
   mode: DragMode
   pointerId: number
+  pointerType: string
+  buttonMask: number
   startX: number
   startY: number
   lastX: number
@@ -71,11 +87,7 @@ export class OrbitCamera {
   private targetRadius = 24
 
   private drag: DragState | null = null
-  private pivotFadeTimer = 0
-  private pivotOpacity = 0
-  private pivotGroup: Group | null = null
-  private pivotRingMat: MeshBasicMaterial | null = null
-  private pivotDotMat: MeshBasicMaterial | null = null
+  private readonly keys = new Set<string>()
   private lastWheelAt = 0
   private lastWheelMag = 0
   private lastWheelDirX = 0
@@ -88,56 +100,23 @@ export class OrbitCamera {
   private lastGestureScale = 1
 
   private readonly offset = new Vector3()
-  private readonly right = new Vector3()
-  private readonly camUp = new Vector3()
 
   constructor(
     private readonly camera: PerspectiveCamera,
     private readonly opts: OrbitCameraOptions,
   ) {
     this.camera.rotation.order = 'YXZ'
-    if (opts.scene) this.createPivotIndicator(opts.scene)
     opts.domElement.addEventListener('wheel', this.onWheel, { passive: false })
     opts.domElement.addEventListener('gesturestart', this.onGestureStart as EventListener, { passive: false })
     opts.domElement.addEventListener('gesturechange', this.onGestureChange as EventListener, { passive: false })
     opts.domElement.addEventListener('gestureend', this.onGestureEnd as EventListener, { passive: false })
-  }
-
-  private createPivotIndicator(scene: Scene) {
-    const g = new Group()
-    g.visible = false
-    g.renderOrder = 20
-
-    const ringGeo = new RingGeometry(0.16, 0.22, 32)
-    ringGeo.rotateX(-Math.PI / 2)
-    const ringMat = new MeshBasicMaterial({
-      color: 0x0ea5e9,
-      transparent: true,
-      opacity: 0,
-      depthTest: false,
-      depthWrite: false,
-    })
-    const ring = new Mesh(ringGeo, ringMat)
-
-    const dotGeo = new SphereGeometry(0.055, 12, 10)
-    const dotMat = new MeshBasicMaterial({
-      color: 0xffffff,
-      transparent: true,
-      opacity: 0,
-      depthTest: false,
-      depthWrite: false,
-    })
-    const dot = new Mesh(dotGeo, dotMat)
-
-    g.add(ring, dot)
-    scene.add(g)
-    this.pivotGroup = g
-    this.pivotRingMat = ringMat
-    this.pivotDotMat = dotMat
-  }
-
-  private touchPivotIndicator() {
-    this.pivotFadeTimer = PIVOT_IDLE_SEC
+    opts.domElement.addEventListener('lostpointercapture', this.onLostPointerCapture)
+    window.addEventListener('pointerup', this.onWindowPointerUp)
+    window.addEventListener('pointercancel', this.onWindowPointerUp)
+    window.addEventListener('keydown', this.onKeyDown)
+    window.addEventListener('keyup', this.onKeyUp)
+    window.addEventListener('blur', this.onWindowBlur)
+    document.addEventListener('visibilitychange', this.onVisibilityChange)
   }
 
   /** Aligns pivot and spherical coordinates to match a camera lookAt target (after glides or init). */
@@ -174,9 +153,15 @@ export class OrbitCamera {
 
   private beginDrag(mode: DragMode, e: PointerEvent, deadzone: number) {
     if (!this.enabled || this.opts.isBlocked()) return
+    if (this.drag) this.cancelDrag()
+    const buttonMask = e.pointerType === 'mouse'
+      ? (e.button === 0 ? 1 : e.button === 2 ? 2 : e.button === 1 ? 4 : 0)
+      : 0
     this.drag = {
       mode,
       pointerId: e.pointerId,
+      pointerType: e.pointerType,
+      buttonMask,
       startX: e.clientX,
       startY: e.clientY,
       lastX: e.clientX,
@@ -184,9 +169,11 @@ export class OrbitCamera {
       deadzone,
       active: deadzone === 0,
     }
+    try {
+      this.opts.domElement.setPointerCapture(e.pointerId)
+    } catch { /* synthetic or already gone */ }
     if (this.drag.active) {
       this.opts.domElement.style.cursor = mode === 'pan' ? 'move' : 'grabbing'
-      this.touchPivotIndicator()
     }
   }
 
@@ -194,7 +181,11 @@ export class OrbitCamera {
     const d = this.drag
     if (!d || e.pointerId !== d.pointerId) return false
     if (!this.enabled || this.opts.isBlocked()) {
-      this.drag = null
+      this.cancelDrag()
+      return false
+    }
+    if (d.pointerType === 'mouse' && (e.buttons === 0 || (d.buttonMask !== 0 && (e.buttons & d.buttonMask) === 0))) {
+      this.cancelDrag()
       return false
     }
     if (!d.active) {
@@ -204,7 +195,6 @@ export class OrbitCamera {
       d.lastY = e.clientY
       this.opts.domElement.style.cursor = d.mode === 'pan' ? 'move' : 'grabbing'
       this.opts.onInteraction?.()
-      this.touchPivotIndicator()
       this.opts.onChange()
       return true
     }
@@ -223,34 +213,26 @@ export class OrbitCamera {
     this.targetAzimuth -= dx * sens
     this.targetPolar = MathUtils.clamp(this.targetPolar - dy * sens, MIN_POLAR, MAX_POLAR)
     this.opts.onInteraction?.()
-    this.touchPivotIndicator()
     this.opts.onChange()
   }
 
-  /** Pans the pivot point along the horizontal X/Z axes by pixel deltas (leaving Y unchanged). */
+  /** Pans the pivot point strictly along the lengthwise X axis (leaving Y and Z unchanged). */
   panBy(dx: number, dy: number) {
     if (!this.enabled || this.opts.isBlocked()) return
     const scale = this.targetRadius * PAN_FACTOR
-    const sin = Math.sin(this.azimuth)
-    const cos = Math.cos(this.azimuth)
-    this.right.set(cos, 0, -sin)
-    this.camUp.set(-sin, 0, -cos)
-    this.desiredTarget.addScaledVector(this.right, -dx * scale)
-    this.desiredTarget.addScaledVector(this.camUp, dy * scale)
+    const dxWorld = (-dx * Math.cos(this.azimuth) - dy * Math.sin(this.azimuth)) * scale
+    this.desiredTarget.x += dxWorld
     this.clampPivot(this.desiredTarget)
     this.opts.onInteraction?.()
-    this.touchPivotIndicator()
     this.opts.onChange()
   }
 
-  /** Moves the pivot smoothly to a specific X/Z position clamped to the workbench footprint. */
-  panTo(x: number, z: number) {
+  /** Moves the pivot smoothly along the X axis, clamped to the workbench length. */
+  panTo(x: number) {
     if (!this.enabled || this.opts.isBlocked()) return
     this.desiredTarget.x = x
-    this.desiredTarget.z = z
     this.clampPivot(this.desiredTarget)
     this.opts.onInteraction?.()
-    this.touchPivotIndicator()
     this.opts.onChange()
   }
 
@@ -259,39 +241,95 @@ export class OrbitCamera {
     if (!this.enabled || this.opts.isBlocked()) return
     this.targetRadius = MathUtils.clamp(this.targetRadius * Math.exp(deltaY * ZOOM_SPEED), MIN_RADIUS, MAX_RADIUS)
     this.opts.onInteraction?.()
-    this.touchPivotIndicator()
     this.opts.onChange()
   }
 
   cancelDrag() {
-    if (!this.drag) return
-    const wasActive = this.drag.active
+    const d = this.drag
+    if (!d) return
     this.drag = null
-    if (wasActive) this.opts.domElement.style.cursor = 'default'
+    try {
+      this.opts.domElement.releasePointerCapture(d.pointerId)
+    } catch { /* already released */ }
+    if (d.active) this.opts.domElement.style.cursor = 'default'
   }
 
   endDrag(e: PointerEvent) {
     if (!this.drag || e.pointerId !== this.drag.pointerId) return
-    const wasActive = this.drag.active
-    this.drag = null
-    if (wasActive) this.opts.domElement.style.cursor = 'default'
+    this.cancelDrag()
   }
 
-  /** Steps damped orbit, pan, zoom, and pivot reticle; returns false once completely at rest. */
+  private onWindowPointerUp = (e: PointerEvent) => {
+    this.endDrag(e)
+  }
+
+  private onLostPointerCapture = (e: PointerEvent) => {
+    this.endDrag(e)
+  }
+
+  private onWindowBlur = () => {
+    this.keys.clear()
+    this.cancelDrag()
+  }
+
+  private onVisibilityChange = () => {
+    if (!document.hidden) return
+    this.keys.clear()
+    this.cancelDrag()
+  }
+
+  private onKeyDown = (e: KeyboardEvent) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return
+    const isMove = MOVE_KEYS.has(e.code)
+    if (!isMove && e.code !== 'ShiftLeft' && e.code !== 'ShiftRight') return
+    if (!this.enabled || this.opts.isBlocked() || this.opts.isKeyPanBlocked?.() || isEditableElement(document.activeElement)) return
+    if (isMove) {
+      e.preventDefault()
+      this.opts.onInteraction?.()
+      this.keys.add(e.code)
+      this.opts.onChange()
+    } else {
+      this.keys.add(e.code)
+    }
+  }
+
+  private onKeyUp = (e: KeyboardEvent) => {
+    this.keys.delete(e.code)
+  }
+
+  /** Steps damped orbit, pan, keyboard pivot pan, and zoom; returns false once completely at rest. */
   update(dt: number): boolean {
     if (!this.enabled || this.opts.isBlocked()) {
+      this.keys.clear()
       this.desiredTarget.copy(this.target)
       this.targetAzimuth = this.azimuth
       this.targetPolar = this.polar
       this.targetRadius = this.radius
-      this.pivotFadeTimer = 0
-      this.pivotOpacity = 0
-      if (this.pivotGroup) this.pivotGroup.visible = false
       return false
     }
 
     const blend = 1 - Math.exp(-DAMPING * dt)
     let active = false
+
+    if (this.opts.isKeyPanBlocked?.()) {
+      this.keys.clear()
+    } else {
+      const fIn = (this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0)
+        - (this.keys.has('KeyS') || this.keys.has('ArrowDown') ? 1 : 0)
+      const rIn = (this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0)
+        - (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0)
+      if (fIn !== 0 || rIn !== 0) {
+        const moveX = MathUtils.clamp(-Math.sin(this.azimuth) * fIn + Math.cos(this.azimuth) * rIn, -1, 1)
+        if (Math.abs(moveX) > 1e-4) {
+          const sprint = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')
+          const speed = MathUtils.clamp(this.radius * KEY_PAN_RADIUS_FACTOR, KEY_PAN_MIN_SPEED, KEY_PAN_MAX_SPEED) * (sprint ? SPRINT_MULT : 1)
+          const prevX = this.desiredTarget.x
+          this.desiredTarget.x += moveX * speed * dt
+          this.clampPivot(this.desiredTarget)
+          if (Math.abs(this.desiredTarget.x - prevX) > 1e-7) active = true
+        }
+      }
+    }
 
     const dAz = this.targetAzimuth - this.azimuth
     const dPol = this.targetPolar - this.polar
@@ -326,34 +364,11 @@ export class OrbitCamera {
       active = true
     }
 
-    if (this.drag?.active) this.pivotFadeTimer = PIVOT_IDLE_SEC
-    else if (this.pivotFadeTimer > 0) this.pivotFadeTimer = Math.max(0, this.pivotFadeTimer - dt)
-
-    const wantOpacity = this.pivotFadeTimer > 0 ? PIVOT_MAX_OPACITY : 0
-    if (Math.abs(wantOpacity - this.pivotOpacity) > 0.01) {
-      this.pivotOpacity += (wantOpacity - this.pivotOpacity) * blend
-      if (Math.abs(wantOpacity - this.pivotOpacity) <= 0.01) this.pivotOpacity = wantOpacity
-      active = true
-    }
-
-    if (this.pivotGroup && this.pivotRingMat && this.pivotDotMat) {
-      this.pivotGroup.position.copy(this.target)
-      const scale = Math.max(0.45, this.radius * 0.045)
-      this.pivotGroup.scale.setScalar(scale)
-      const show = this.pivotOpacity > 0.01
-      this.pivotGroup.visible = show
-      if (show) {
-        this.pivotRingMat.opacity = this.pivotOpacity
-        this.pivotDotMat.opacity = Math.min(1, this.pivotOpacity * 1.45)
-      }
-    }
-
     return active
   }
 
   private clampPivot(p: Vector3) {
     p.x = MathUtils.clamp(p.x, MIN_PIVOT_X, MAX_PIVOT_X)
-    p.z = MathUtils.clamp(p.z, MIN_PIVOT_Z, MAX_PIVOT_Z)
   }
 
   private clampCameraPosition() {
@@ -442,7 +457,6 @@ export class OrbitCamera {
     this.lastGestureScale = nextScale
     this.targetRadius = MathUtils.clamp(this.targetRadius / Math.pow(ratio, 1.35), MIN_RADIUS, MAX_RADIUS)
     this.opts.onInteraction?.()
-    this.touchPivotIndicator()
     this.opts.onChange()
   }
 

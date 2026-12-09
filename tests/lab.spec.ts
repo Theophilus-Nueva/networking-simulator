@@ -503,12 +503,21 @@ test('navigates solely with right-drag/trackpad orbit, left/middle-drag pivot pa
 
   const before = await cam()
 
-  // WASD keys no longer move the camera
-  await page.keyboard.down('KeyW')
-  await page.waitForTimeout(250)
-  await page.keyboard.up('KeyW')
+  // WASD keys pan the pivot strictly along the lengthwise X axis (Y and Z fixed), keeping camera-to-pivot offset intact
+  await page.keyboard.down('KeyD')
+  await page.waitForTimeout(280)
+  await page.keyboard.up('KeyD')
+  await page.waitForTimeout(350)
   const afterKey = await cam()
-  expect(Math.hypot(afterKey.x - before.x, afterKey.z - before.z)).toBeLessThan(0.01)
+  expect(Math.abs(afterKey.tx - before.tx)).toBeGreaterThan(1.0)
+  expect(Math.abs(afterKey.ty - before.ty)).toBeLessThan(1e-6)
+  expect(Math.abs(afterKey.tz - before.tz)).toBeLessThan(1e-6)
+  expect(Math.hypot(
+    (afterKey.x - afterKey.tx) - (before.x - before.tx),
+    (afterKey.y - afterKey.ty) - (before.y - before.ty),
+    (afterKey.z - afterKey.tz) - (before.z - before.tz),
+  )).toBeLessThan(0.08)
+  expect(Math.abs(afterKey.tx)).toBeLessThanOrEqual(19 + 1e-4)
 
   // Standard 3D Touch Scheme: 1-finger empty drag orbits around the pivot
   await page.evaluate(() => {
@@ -521,10 +530,10 @@ test('navigates solely with right-drag/trackpad orbit, left/middle-drag pivot pa
   })
   await page.waitForTimeout(350)
   const afterTouchOrbit = await cam()
-  expect(Math.hypot(afterTouchOrbit.x - before.x, afterTouchOrbit.z - before.z)).toBeGreaterThan(1.5)
-  expect(Math.hypot(afterTouchOrbit.tx - before.tx, afterTouchOrbit.tz - before.tz)).toBeLessThan(0.02)
+  expect(Math.hypot(afterTouchOrbit.x - afterKey.x, afterTouchOrbit.z - afterKey.z)).toBeGreaterThan(1.5)
+  expect(Math.hypot(afterTouchOrbit.tx - afterKey.tx, afterTouchOrbit.tz - afterKey.tz)).toBeLessThan(0.02)
 
-  // 2-finger drag -> pan X/Z (Y fixed) + simultaneous pinch zoom
+  // 2-finger drag -> pan X only (Y and Z fixed) + simultaneous pinch zoom
   await page.evaluate(() => {
     const canvas = document.querySelector('canvas')!
     const emit = (type: string, pointerId: number, clientX: number, clientY: number) =>
@@ -540,25 +549,43 @@ test('navigates solely with right-drag/trackpad orbit, left/middle-drag pivot pa
   })
   await page.waitForTimeout(350)
   const afterTwoFingerPanPinch = await cam()
-  expect(Math.hypot(afterTwoFingerPanPinch.tx - afterTouchOrbit.tx, afterTwoFingerPanPinch.tz - afterTouchOrbit.tz)).toBeGreaterThan(0.5)
+  expect(Math.abs(afterTwoFingerPanPinch.tx - afterTouchOrbit.tx)).toBeGreaterThan(0.5)
   expect(Math.abs(afterTwoFingerPanPinch.ty - afterTouchOrbit.ty)).toBeLessThan(1e-6)
+  expect(Math.abs(afterTwoFingerPanPinch.tz - afterTouchOrbit.tz)).toBeLessThan(1e-6)
   const distBeforeTouchPinch = Math.hypot(afterTouchOrbit.x - afterTouchOrbit.tx, afterTouchOrbit.y - afterTouchOrbit.ty, afterTouchOrbit.z - afterTouchOrbit.tz)
   const distAfterTouchPinch = Math.hypot(afterTwoFingerPanPinch.x - afterTwoFingerPanPinch.tx, afterTwoFingerPanPinch.y - afterTwoFingerPanPinch.ty, afterTwoFingerPanPinch.z - afterTwoFingerPanPinch.tz)
   expect(distAfterTouchPinch).toBeLessThan(distBeforeTouchPinch - 1.5)
 
-  // Double-tap on open empty upper workbench -> snap pivot toward tapped spot
+  // Double-tap on open empty workbench front -> snap pivot X toward tapped spot (Y and Z fixed)
   await page.evaluate(() => {
     const canvas = document.querySelector('canvas')!
+    const rect = canvas.getBoundingClientRect()
+    const g = window as unknown as {
+      lab: {
+        camera: unknown
+        controls: {
+          target: {
+            x: number
+            clone: () => { set: (x: number, y: number, z: number) => { project: (c: unknown) => { x: number; y: number } } }
+          }
+        }
+      }
+    }
+    const p = g.lab.controls.target.clone().set(g.lab.controls.target.x > 0 ? -6 : 8, 0, 4.5).project(g.lab.camera)
+    const tx = rect.left + (p.x * 0.5 + 0.5) * rect.width
+    const ty = rect.top + (-p.y * 0.5 + 0.5) * rect.height
     const tap = (id: number, x: number, y: number) => {
       canvas.dispatchEvent(new PointerEvent('pointerdown', { pointerId: id, pointerType: 'touch', clientX: x, clientY: y, bubbles: true }))
       canvas.dispatchEvent(new PointerEvent('pointerup', { pointerId: id, pointerType: 'touch', clientX: x, clientY: y, bubbles: true }))
     }
-    tap(14, 960, 500)
-    tap(15, 960, 500)
+    tap(14, tx, ty)
+    tap(15, tx, ty)
   })
   await page.waitForTimeout(650)
   const afterDoubleTap = await cam()
-  expect(Math.hypot(afterDoubleTap.tx - afterTwoFingerPanPinch.tx, afterDoubleTap.tz - afterTwoFingerPanPinch.tz)).toBeGreaterThan(0.5)
+  expect(Math.abs(afterDoubleTap.tx - afterTwoFingerPanPinch.tx)).toBeGreaterThan(0.5)
+  expect(Math.abs(afterDoubleTap.ty - afterTwoFingerPanPinch.ty)).toBeLessThan(1e-6)
+  expect(Math.abs(afterDoubleTap.tz - afterTwoFingerPanPinch.tz)).toBeLessThan(1e-6)
 
   // Long-press on Router1 -> opens Device actions context menu
   const rtrTouch = await locate(page, { device: 'router' })
@@ -592,25 +619,27 @@ test('navigates solely with right-drag/trackpad orbit, left/middle-drag pivot pa
   expect(Math.hypot(afterTrackpadOrbit.x - afterRightOrbit.x, afterTrackpadOrbit.z - afterRightOrbit.z)).toBeGreaterThan(1.5)
   expect(Math.hypot(afterTrackpadOrbit.tx - afterRightOrbit.tx, afterTrackpadOrbit.tz - afterRightOrbit.tz)).toBeLessThan(0.02)
 
-  // Left-dragging empty space pans the pivot point strictly along X and Z (Y fixed)
+  // Left-dragging empty space pans the pivot point strictly along X (Y and Z fixed)
   await page.mouse.move(640, 90)
   await page.mouse.down()
   await page.mouse.move(750, 125, { steps: 8 })
   await page.mouse.up()
   await page.waitForTimeout(350)
   const afterLeftPan = await cam()
-  expect(Math.hypot(afterLeftPan.tx - afterTrackpadOrbit.tx, afterLeftPan.tz - afterTrackpadOrbit.tz)).toBeGreaterThan(0.5)
+  expect(Math.abs(afterLeftPan.tx - afterTrackpadOrbit.tx)).toBeGreaterThan(0.5)
   expect(Math.abs(afterLeftPan.ty - afterTrackpadOrbit.ty)).toBeLessThan(1e-6)
+  expect(Math.abs(afterLeftPan.tz - afterTrackpadOrbit.tz)).toBeLessThan(1e-6)
 
-  // Middle-dragging also pans the pivot point strictly along X and Z (Y fixed)
+  // Middle-dragging also pans the pivot point strictly along X (Y and Z fixed)
   await page.mouse.move(640, 110)
   await page.mouse.down({ button: 'middle' })
   await page.mouse.move(540, 90, { steps: 8 })
   await page.mouse.up({ button: 'middle' })
   await page.waitForTimeout(350)
   const afterMidPan = await cam()
-  expect(Math.hypot(afterMidPan.tx - afterLeftPan.tx, afterMidPan.tz - afterLeftPan.tz)).toBeGreaterThan(0.4)
+  expect(Math.abs(afterMidPan.tx - afterLeftPan.tx)).toBeGreaterThan(0.4)
   expect(Math.abs(afterMidPan.ty - afterLeftPan.ty)).toBeLessThan(1e-6)
+  expect(Math.abs(afterMidPan.tz - afterLeftPan.tz)).toBeLessThan(1e-6)
 
   // Pinch-to-zoom (ctrlKey wheel) zooms toward the pivot
   const distBeforePinch = Math.hypot(afterMidPan.x - afterMidPan.tx, afterMidPan.y - afterMidPan.ty, afterMidPan.z - afterMidPan.tz)
@@ -650,6 +679,25 @@ test('navigates solely with right-drag/trackpad orbit, left/middle-drag pivot pa
   const maxDist = Math.hypot(maxZoom.x - maxZoom.tx, maxZoom.y - maxZoom.ty, maxZoom.z - maxZoom.tz)
   expect(maxDist).toBeLessThanOrEqual(38.5)
   expect(maxDist).toBeGreaterThan(minDist + 10)
+
+  // Missing pointerup (e.g. released outside viewport): moving back with buttons === 0 cancels drag cleanly
+  await page.evaluate(() => {
+    const canvas = document.querySelector('canvas')!
+    canvas.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 21, pointerType: 'mouse', button: 0, buttons: 1, clientX: 640, clientY: 90, bubbles: true }))
+    canvas.dispatchEvent(new PointerEvent('pointermove', { pointerId: 21, pointerType: 'mouse', button: 0, buttons: 1, clientX: 700, clientY: 110, bubbles: true }))
+  })
+  await page.waitForTimeout(350)
+  const beforeOutsideRelease = await cam()
+  const stillDragging = await page.evaluate(() => {
+    const canvas = document.querySelector('canvas')!
+    canvas.dispatchEvent(new PointerEvent('pointermove', { pointerId: 21, pointerType: 'mouse', button: 0, buttons: 0, clientX: 840, clientY: 160, bubbles: true }))
+    canvas.dispatchEvent(new PointerEvent('pointermove', { pointerId: 21, pointerType: 'mouse', button: 0, buttons: 0, clientX: 940, clientY: 200, bubbles: true }))
+    return (window as unknown as { lab: { controls: { isDragging: () => boolean } } }).lab.controls.isDragging()
+  })
+  expect(stillDragging).toBe(false)
+  await page.waitForTimeout(300)
+  const afterOutsideRelease = await cam()
+  expect(Math.hypot(afterOutsideRelease.tx - beforeOutsideRelease.tx, afterOutsideRelease.tz - beforeOutsideRelease.tz)).toBeLessThan(0.02)
 
   // Bench stops drawing once orbit/pan/zoom momentum settles
   await page.waitForTimeout(500)

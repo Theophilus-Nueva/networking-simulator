@@ -1,11 +1,11 @@
 import {
-  BoxGeometry, BufferAttribute, BufferGeometry, CylinderGeometry, Group, Matrix4, Mesh, MeshStandardMaterial,
-  Quaternion, type Scene, Vector3,
+  BoxGeometry, BufferAttribute, BufferGeometry, CylinderGeometry, EdgesGeometry, Group, LineSegments, Matrix4, Mesh,
+  type MeshBasicMaterial, MeshStandardMaterial, Quaternion, type Scene, Vector3,
 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { CableBody } from '../physics/cable'
 import { CABLE_RADIUS, type CableLengthKey, NODES, PLUG_RADIUS } from '../physics/constants'
-import { std, tint } from './batch'
+import { getCableOutlineMaterial, getOutlineMaterial, std, tint } from './batch'
 import type { PortView } from './devices'
 
 export type CableColor = 'gray' | 'blue' | 'yellow' | 'red' | 'console'
@@ -40,29 +40,39 @@ const once = <T>(fn: () => T) => {
   return () => (v ??= fn())
 }
 
-const usbParts = once(() => ({
-  body: mergeGeometries([box(0.155, 0.068, 0.13, 0, 0, -0.055), box(0.245, 0.12, 0.28, 0, 0, 0.13)]),
-  slots: mergeGeometries([0, 1, 2].map((s) => box(0.16, 0.072, 0.014, 0, 0, -0.09 + s * 0.028))),
-  dimple: place(new CylinderGeometry(0.052, 0.052, 0.008, 16), { at: [0, 0.061, 0.09], scale: [0.85, 1, 1.35] }),
-  tip: box(0.195, 0.078, 0.175, 0, 0, 0.345),
-  cutouts: mergeGeometries([-0.048, 0.048].map((x) => box(0.032, 0.012, 0.032, x, 0.038, 0.365))),
-  wafer: box(0.165, 0.024, 0.04, 0, -0.012, 0.405),
-  tipMat: new MeshStandardMaterial({ color: 0xf4f7fb, roughness: 0.25, metalness: 0.28, emissive: 0x333c48, emissiveIntensity: 0.24 }),
-}))
+const usbParts = once(() => {
+  const body = mergeGeometries([box(0.155, 0.068, 0.13, 0, 0, -0.055), box(0.245, 0.12, 0.28, 0, 0, 0.13)])
+  const tip = box(0.195, 0.078, 0.175, 0, 0, 0.345)
+  return {
+    body,
+    bodyEdges: new EdgesGeometry(body, 28),
+    slots: mergeGeometries([0, 1, 2].map((s) => box(0.16, 0.072, 0.014, 0, 0, -0.09 + s * 0.028))),
+    dimple: place(new CylinderGeometry(0.052, 0.052, 0.008, 16), { at: [0, 0.061, 0.09], scale: [0.85, 1, 1.35] }),
+    tip,
+    tipEdges: new EdgesGeometry(tip, 28),
+    cutouts: mergeGeometries([-0.048, 0.048].map((x) => box(0.032, 0.012, 0.032, x, 0.038, 0.365))),
+    wafer: box(0.165, 0.024, 0.04, 0, -0.012, 0.405),
+    tipMat: new MeshStandardMaterial({ color: 0xf4f7fb, roughness: 0.25, metalness: 0.28, emissive: 0x333c48, emissiveIntensity: 0.24 }),
+  }
+})
 
 const STRANDS = [0xf8fafc, 0x38bdf8, 0xf59e0b, 0x22c55e, 0xef4444, 0x1e293b, 0xeab308, 0x92400e]
-const rj45Parts = once(() => ({
-  boot: place(new CylinderGeometry(0.072, 0.048, 0.2, 12), { at: [0, 0, -0.04], rx: Math.PI / 2 }),
-  jacket: place(new CylinderGeometry(0.044, 0.044, 0.1, 10), { at: [0, 0, 0.09], rx: Math.PI / 2 }),
-  flatEntry: box(0.136, 0.044, 0.09, 0, 0, 0.025),
-  strands: mergeGeometries(STRANDS.map((c, w) => tint(box(0.011, 0.018, 0.16, (w - 3.5) * 0.0155, -0.01, 0.145), c))),
-  strandMat: new MeshStandardMaterial({ vertexColors: true, roughness: 0.45 }),
-  contacts: mergeGeometries(Array.from({ length: 8 }, (_, i) => box(0.011, 0.036, 0.065, (i - 3.5) * 0.017, -0.052, 0.248))),
-  head: box(0.165, 0.135, 0.24, 0, 0, 0.17),
-  clip: mergeGeometries([box(0.062, 0.026, 0.18, 0, 0.092, 0.155, 0.24), box(0.072, 0.032, 0.035, 0, 0.118, 0.075)]),
-  headMat: new MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.18, metalness: 0.08, transparent: true, opacity: 0.8 }),
-  consoleHeadMat: new MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.18, metalness: 0.08, transparent: true, opacity: 0.62 }),
-}))
+const rj45Parts = once(() => {
+  const head = box(0.165, 0.135, 0.24, 0, 0, 0.17)
+  return {
+    boot: place(new CylinderGeometry(0.072, 0.048, 0.2, 12), { at: [0, 0, -0.04], rx: Math.PI / 2 }),
+    jacket: place(new CylinderGeometry(0.044, 0.044, 0.1, 10), { at: [0, 0, 0.09], rx: Math.PI / 2 }),
+    flatEntry: box(0.136, 0.044, 0.09, 0, 0, 0.025),
+    strands: mergeGeometries(STRANDS.map((c, w) => tint(box(0.011, 0.018, 0.16, (w - 3.5) * 0.0155, -0.01, 0.145), c))),
+    strandMat: new MeshStandardMaterial({ vertexColors: true, roughness: 0.45 }),
+    contacts: mergeGeometries(Array.from({ length: 8 }, (_, i) => box(0.011, 0.036, 0.065, (i - 3.5) * 0.017, -0.052, 0.248))),
+    head,
+    headEdges: new EdgesGeometry(head, 28),
+    clip: mergeGeometries([box(0.062, 0.026, 0.18, 0, 0.092, 0.155, 0.24), box(0.072, 0.032, 0.035, 0, 0.118, 0.075)]),
+    headMat: new MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.18, metalness: 0.08, transparent: true, opacity: 0.8 }),
+    consoleHeadMat: new MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.18, metalness: 0.08, transparent: true, opacity: 0.62 }),
+  }
+})
 
 export function buildPlug(color: CableColor, end: 0 | 1): Group {
   const spec = CABLE_COLORS[color]
@@ -74,13 +84,22 @@ export function buildPlug(color: CableColor, end: 0 | 1): Group {
     m.matrixAutoUpdate = false
     g.add(m)
   }
+  const addOutline = (edgesGeo: BufferGeometry) => {
+    const l = new LineSegments(edgesGeo, getOutlineMaterial())
+    l.matrixAutoUpdate = false
+    l.renderOrder = 1
+    l.raycast = () => {}
+    g.add(l)
+  }
   const boot = std(spec.boot, con ? 0.4 : 0.46, 0.05)
   if (con && end === 0) {
     const p = usbParts()
     add(p.body, boot, true)
+    addOutline(p.bodyEdges)
     add(p.slots, std(0x2f75b5, 0.62))
     add(p.dimple, std(0x3b86c8, 0.45))
     add(p.tip, p.tipMat, true)
+    addOutline(p.tipEdges)
     add(p.cutouts, std(0x475569, 0.75))
     add(p.wafer, std(0xf1f5f9, 0.35))
     return g
@@ -96,6 +115,7 @@ export function buildPlug(color: CableColor, end: 0 | 1): Group {
   add(p.contacts, std(0xf59e0b, 0.28, 0.88))
   const head = con ? p.consoleHeadMat : p.headMat
   add(p.head, head, true)
+  addOutline(p.headEdges)
   add(p.clip, head)
   return g
 }
@@ -156,6 +176,7 @@ export class CableView {
   readonly tube: Mesh<BufferGeometry, MeshStandardMaterial>
   readonly plugs: [Group, Group]
   readonly ports: [PortView | null, PortView | null] = [null, null]
+  private readonly outline: Mesh<BufferGeometry, MeshBasicMaterial>
   private readonly positions = new Float32Array(NODES * RING * 3)
   private readonly normals = new Float32Array(NODES * RING * 3)
 
@@ -172,8 +193,13 @@ export class CableView {
     this.tube = new Mesh(geo, std(CABLE_COLORS[color].hex, body.isConsole ? 0.44 : 0.58, 0.04))
     this.tube.castShadow = this.tube.receiveShadow = true
     this.tube.frustumCulled = false
+    this.outline = new Mesh(geo, getCableOutlineMaterial())
+    this.outline.frustumCulled = false
+    this.outline.castShadow = false
+    this.outline.receiveShadow = false
+    this.outline.raycast = () => {}
     this.plugs = [buildPlug(color, 0), buildPlug(color, 1)]
-    scene.add(this.tube, ...this.plugs)
+    scene.add(this.tube, this.outline, ...this.plugs)
   }
 
   portType(end: 0 | 1) {
@@ -256,7 +282,7 @@ export class CableView {
   }
 
   dispose() {
-    this.scene.remove(this.tube, ...this.plugs)
+    this.scene.remove(this.tube, this.outline, ...this.plugs)
     this.tube.geometry.dispose()
   }
 }

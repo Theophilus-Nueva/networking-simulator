@@ -132,9 +132,9 @@
     "semantic_hash": ""
   },
   "src/scene/engine.ts": {
-    "mtime": 1796703812.007174,
-    "seen": 1796704159.021565,
-    "ast_hash": "b0d52c18db8e0f2999065f8d8a809f3b",
+    "mtime": 1796781493.768584,
+    "seen": 1796781769.961099,
+    "ast_hash": "5d1652eaee2f5aff8a29bf1fb4c2e591",
     "semantic_hash": ""
   },
   "src/scene/textures.ts": {
@@ -192,9 +192,9 @@
     "semantic_hash": ""
   },
   "tests/lab.spec.ts": {
-    "mtime": 1796781256.3665488,
-    "seen": 1796781281.802447,
-    "ast_hash": "3a2455c99bb9238af9853323b80cba71",
+    "mtime": 1796781721.0633774,
+    "seen": 1796781769.961123,
+    "ast_hash": "1ef77d45e288eaa61e8d240f704084e8",
     "semantic_hash": ""
   },
   "tsconfig.app.json": {
@@ -402,9 +402,9 @@
     "semantic_hash": ""
   },
   "src/scene/orbit-camera.ts": {
-    "mtime": 1796781256.2297113,
-    "seen": 1796781281.8024268,
-    "ast_hash": "5faf18308a63a8a7e5aa0cb3802dad52",
+    "mtime": 1796781460.5834134,
+    "seen": 1796781769.961101,
+    "ast_hash": "234bafe9f6a5156626e4961b542746e1",
     "semantic_hash": ""
   },
   "package-lock.json": {

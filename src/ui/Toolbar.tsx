@@ -35,7 +35,7 @@ const CATEGORY_GROUPS: Record<'end-devices' | 'network' | 'wireless', { heading:
     items: [
       { kind: 'switch', title: 'Catalyst Switch', spec: '8× Fa0/1-8 · CON', accent: 'bg-emerald-600 text-white' },
       { kind: 'router', title: 'Cisco Router', spec: '4× Gig0/0-3 · CON', accent: 'bg-indigo-600 text-white' },
-      { kind: 'hub', title: 'Ethernet Hub', spec: '6× Eth1-6 · L1 Repeater', accent: 'bg-amber-600 text-white' },
+      { kind: 'hub', title: 'Ethernet Hub', spec: '8× Eth1-8 · L1 Repeater', accent: 'bg-slate-600 text-white' },
     ],
   },
   wireless: {

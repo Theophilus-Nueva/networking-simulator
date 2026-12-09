@@ -2,8 +2,9 @@ import {
   BoxGeometry, type BufferGeometry, CatmullRomCurve3, CylinderGeometry, Group, type Material, Mesh, MeshBasicMaterial,
   MeshStandardMaterial, type Object3D, PlaneGeometry, type Scene, TubeGeometry, Vector3,
 } from 'three'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { CABLE_RADIUS, DESK_DEPTH, DESK_WIDTH } from '../physics/constants'
-import { StaticBatch, std } from './batch'
+import { getCableOutlineMaterial, StaticBatch, std } from './batch'
 import { buildPlug, CABLE_COLORS, type CableColor } from './cable-view'
 import {
   createPlasterWallTexture, createVentGridTexture, createWhiteboardTexture, createWorkshopFloorTexture,
@@ -174,6 +175,7 @@ export function buildWorkshop(scene: Scene) {
   // Hanging coiled spare patch cords at exact 1:1 workbench cable & plug scale
   const pegPlugs = new Group()
   scene.add(pegPlugs)
+  const pegTubeGeos: TubeGeometry[] = []
   const pegColors: CableColor[] = ['gray', 'blue', 'yellow', 'red', 'console']
   const pegY = 11.45
   const archTopY = pegY + 0.36
@@ -220,7 +222,9 @@ export function buildWorkshop(scene: Scene) {
 
     const curve = new CatmullRomCurve3(pts, false, 'centripetal', 0.5)
     const cableMat = std(CABLE_COLORS[color].hex, isCon ? 0.44 : 0.54, 0.05)
-    part(root, new TubeGeometry(curve, 128, isCon ? 0.036 : CABLE_RADIUS, 8, false), cableMat, [0, 0, 0], 'c')
+    const tubeGeo = new TubeGeometry(curve, 128, isCon ? 0.036 : CABLE_RADIUS, 8, false)
+    pegTubeGeos.push(tubeGeo)
+    part(root, tubeGeo, cableMat, [0, 0, 0], 'c')
 
     const attachTip = (end: 0 | 1, x: number, tailY: number, z: number) => {
       const plug = buildPlug(color, end)
@@ -297,4 +301,10 @@ export function buildWorkshop(scene: Scene) {
 
   batch.addTree(root)
   scene.add(batch.build())
+
+  const pegOutline = new Mesh(mergeGeometries(pegTubeGeos), getCableOutlineMaterial())
+  pegOutline.matrixAutoUpdate = false
+  pegOutline.raycast = () => {}
+  scene.add(pegOutline)
+  for (const g of pegTubeGeos) g.dispose()
 }

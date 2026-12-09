@@ -37,6 +37,7 @@ import { OrbitCamera } from './orbit-camera'
 import { PacketPulseSystem, type PulseHop, pulseHopDuration } from './packet-pulse'
 import { playCablePlug, playCableUnplug, unlockPacketAudio } from './packet-sound'
 import { buildPhysicalRack, RACK_SLOT_COUNT, type PhysicalRack, type RackMountKind } from './rack-mesh'
+import { createSoftStudioEnvironment, installStudioShaders } from './studio-shaders'
 import { setVectorTextInvalidator } from './vector-text'
 import { buildWorkshop } from './workshop'
 
@@ -112,6 +113,7 @@ interface ScreenSurface {
 
 // The design was tuned without color management; keep it off so colors match exactly.
 ColorManagement.enabled = false
+installStudioShaders()
 
 export class LabEngine {
   private readonly scene = new Scene()
@@ -179,7 +181,7 @@ export class LabEngine {
     const { scene, camera } = this
     scene.background = new Color(0xf0e5d2)
     scene.fog = new Fog(0xf0e5d2, 62, 150)
-    camera.position.set(1.0, 10.8, 24.0)
+    camera.position.set(1.0, 11.4, 26.8)
 
     const r = (this.renderer = new WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }))
     r.outputColorSpace = LinearSRGBColorSpace
@@ -187,33 +189,43 @@ export class LabEngine {
     r.shadowMap.type = PCFShadowMap
     r.shadowMap.autoUpdate = false // refreshed only when a shadow caster moves
     r.toneMapping = ACESFilmicToneMapping
-    r.toneMappingExposure = 1.06
+    r.toneMappingExposure = 1.02
     container.appendChild(r.domElement)
+    scene.environment = createSoftStudioEnvironment(r)
+    scene.environmentIntensity = 0.30
 
     const c = (this.controls = new OrbitCamera(camera, {
       domElement: r.domElement,
-      scene,
       onChange: this.invalidate,
       isBlocked: () => {
         const ui = useUi.getState()
         return ui.consoleOpen || ui.directCliDevice !== null || this.drag !== null || this.glide !== null || this.devicePress !== null
       },
+      isKeyPanBlocked: () => {
+        const ui = useUi.getState()
+        return ui.zoomedDevice !== null || ui.cabinetOpen || ui.rackOpen
+      },
       onInteraction: () => {
         if (useUi.getState().contextMenu) useUi.setState({ contextMenu: null })
       },
     }))
-    c.syncFromLookAt(new Vector3(0.8, 1.4, -0.6))
+    c.syncFromLookAt(new Vector3(0.8, 1.4, 3.9))
 
-    const hemi = new HemisphereLight(0xffffff, 0xe8d9c5, 0.88 * Math.PI)
-    const key = new DirectionalLight(0xfffdf8, 0.92 * Math.PI)
-    key.position.set(6, 14, 9)
+    const hemi = new HemisphereLight(0xf8fbff, 0xebe2d5, 0.56 * Math.PI)
+    const key = new DirectionalLight(0xfffcf5, 1.04 * Math.PI)
+    key.position.set(7, 17, 10)
     key.castShadow = true
     key.shadow.mapSize.set(2048, 2048)
     Object.assign(key.shadow.camera, { near: 2, far: 96, left: -40, right: 40, top: 30, bottom: -30 })
-    key.shadow.bias = -0.0005
-    const fill = new DirectionalLight(0xeef6ff, 0.36 * Math.PI)
-    fill.position.set(-10, 8, -4)
-    scene.add(hemi, key, fill)
+    key.shadow.radius = 3.2
+    key.shadow.intensity = 1.0
+    key.shadow.bias = -0.0003
+    key.shadow.normalBias = 0.032
+    const fill = new DirectionalLight(0xe6f0ff, 0.26 * Math.PI)
+    fill.position.set(-11, 10, -5)
+    const rim = new DirectionalLight(0xf0f6ff, 0.14 * Math.PI)
+    rim.position.set(-2, 9, -15)
+    scene.add(hemi, key, fill, rim)
 
     setVectorTextInvalidator(this.invalidate)
     this.hw = buildHardware(
@@ -292,6 +304,8 @@ export class LabEngine {
     window.addEventListener('pagehide', this.flushSave)
     window.addEventListener('keydown', this.onKeyDown)
     r.domElement.addEventListener('webglcontextrestored', () => {
+      this.scene.environment?.dispose()
+      this.scene.environment = createSoftStudioEnvironment(this.renderer)
       this.renderer.shadowMap.needsUpdate = true
       this.invalidate()
     })
@@ -2482,9 +2496,34 @@ export class LabEngine {
     dom.style.touchAction = 'none'
     dom.addEventListener('pointerdown', this.onDown, { capture: true })
     dom.addEventListener('pointermove', this.onMove)
-    dom.addEventListener('pointerup', this.onUp)
-    dom.addEventListener('pointercancel', this.onUp)
+    window.addEventListener('pointerup', this.onUp)
+    window.addEventListener('pointercancel', this.onUp)
+    window.addEventListener('blur', this.onWindowBlur)
     dom.addEventListener('contextmenu', this.onContextMenu)
+  }
+
+  private onWindowBlur = () => {
+    const dom = this.renderer.domElement
+    this.controls.cancelDrag()
+    if (this.drag) this.cancelDrag()
+    this.clearLongPress()
+    this.rightPress = null
+    this.bgPress = null
+    this.rackPress = null
+    this.touchEmptyPress = null
+    this.twoFingerTouch = null
+    this.touches.clear()
+    if (this.devicePress) {
+      try { dom.releasePointerCapture(this.devicePress.pointerId) } catch { /* already released */ }
+      this.devicePress = null
+      this.setRackPreview(null)
+    }
+    if (this.cabinetPress) {
+      try { dom.releasePointerCapture(this.cabinetPress.pointerId) } catch { /* already released */ }
+      this.cabinetPress = null
+    }
+    this.controls.enabled = true
+    dom.style.cursor = 'default'
   }
 
   private onKeyDown = (e: KeyboardEvent) => {
@@ -2943,7 +2982,7 @@ export class LabEngine {
             this.aim(e)
             const hit = this.raycaster.ray.intersectPlane(this.floorPlane, this.v)
             if (hit && Math.abs(hit.x) <= DESK_WIDTH / 2 + 2 && Math.abs(hit.z) <= DESK_DEPTH / 2 + 2) {
-              this.controls.panTo(hit.x, hit.z)
+              this.controls.panTo(hit.x)
             }
           } else {
             this.lastEmptyTouchTap = { x: e.clientX, y: e.clientY, time: now }

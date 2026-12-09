@@ -218,7 +218,7 @@ export function buildPhysicalRack(scene: Scene): PhysicalRack {
   let selectedKind: RackMountKind = 'switch'
   const occupiedSet = new Set<number>()
 
-  const localZFor = (k: RackMountKind) => (k === 'switch' ? 0.74 : k === 'hub' ? 0.90 : 0.30)
+  const localZFor = (k: RackMountKind) => (k === 'switch' ? 0.74 : k === 'hub' ? 0.77 : 0.30)
 
   const refreshGhost = () => {
     const showHover = hoveredSlot !== null && (hoverAllowOccupied || !occupiedSet.has(hoveredSlot))

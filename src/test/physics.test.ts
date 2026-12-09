@@ -134,3 +134,67 @@ it('always comes to rest after random drags and drops', () => {
   console.error('settle seconds', times.join(' '))
   expect(times.at(-1)).toBeLessThan(13)
 }, 60_000)
+
+function minSegCrossSep(A: CableBody, B: CableBody, same: boolean) {
+  let crossings = 0
+  let minSep = Infinity
+  const p = A.pos
+  const q = B.pos
+  for (let i = 0; i < NODES - 1; i++) {
+    const o0 = i * 3
+    const ax0 = p[o0], ay0 = p[o0 + 1], az0 = p[o0 + 2]
+    const ax1 = p[o0 + 3], ay1 = p[o0 + 4], az1 = p[o0 + 5]
+    for (let j = same ? i + 3 : 0; j < NODES - 1; j++) {
+      const u0 = j * 3
+      const bx0 = q[u0], by0 = q[u0 + 1], bz0 = q[u0 + 2]
+      const bx1 = q[u0 + 3], by1 = q[u0 + 4], bz1 = q[u0 + 5]
+      // 2D XZ intersection test between segments
+      const dax = ax1 - ax0, daz = az1 - az0
+      const dbx = bx1 - bx0, dbz = bz1 - bz0
+      const den = dax * dbz - daz * dbx
+      if (Math.abs(den) < 1e-8) continue
+      const rx = bx0 - ax0, rz = bz0 - az0
+      const s = (rx * dbz - rz * dbx) / den
+      const t = (rx * daz - rz * dax) / den
+      if (s < 0 || s > 1 || t < 0 || t > 1) continue
+      crossings++
+      const py = ay0 + (ay1 - ay0) * s
+      const qy = by0 + (by1 - by0) * t
+      minSep = Math.min(minSep, Math.abs(qy - py))
+    }
+  }
+  return { crossings, minSep }
+}
+
+it('crossing and self-looping console cables separate vertically without overlapping', () => {
+  const w = new CableWorld()
+  // Two crossing flat console cables on the desk
+  const a = new CableBody(true, { x: -3.5, y: 0.021, z: 1.5 }, { x: 3.5, y: 0.021, z: 4.5 }, 10)
+  const b = new CableBody(true, { x: -3.5, y: 0.021, z: 4.5 }, { x: 3.5, y: 0.021, z: 1.5 }, 10)
+  // Self-looping plugged console cable (alpha-curve crossing at (0, 2.39) stays crossed like a plugged cord)
+  const loop = new CableBody(true, { x: -1.0, y: 0.021, z: 1.4 }, { x: 1.0, y: 0.021, z: 1.4 }, CABLE_LENGTHS.short.length)
+  for (let i = 0; i < NODES; i++) {
+    const s = (i / (NODES - 1)) * 2 - 1
+    loop.pos[i * 3] = 1.8 * (s * s * s - 0.45 * s)
+    loop.pos[i * 3 + 1] = 0.021
+    loop.pos[i * 3 + 2] = 3.2 - 1.8 * s * s
+  }
+  loop.prev.set(loop.pos)
+  loop.snapshot.set(loop.pos)
+  loop.updateBounds()
+  loop.attach(0, { pos: { x: -0.99, y: 0.021, z: 1.08 }, normal: { x: 0, y: 0, z: 1 } })
+  loop.attach(1, { pos: { x: 0.99, y: 0.021, z: 1.17 }, normal: { x: 0, y: 0, z: 1 } })
+
+  w.cables.push(a, b, loop)
+  const steps = settleSteps(w, 3600)
+  expect(w.awake).toBe(false)
+  expect(steps).toBeLessThan(3600)
+
+  const crossAB = minSegCrossSep(a, b, false)
+  expect(crossAB.crossings).toBeGreaterThanOrEqual(1)
+  expect(crossAB.minSep).toBeGreaterThanOrEqual(2 * 0.021)
+
+  const crossLoop = minSegCrossSep(loop, loop, true)
+  expect(crossLoop.crossings).toBeGreaterThanOrEqual(1)
+  expect(crossLoop.minSep).toBeGreaterThanOrEqual(2 * 0.021)
+})

@@ -58,7 +58,7 @@ export function createPortsForDevice(deviceId: string, kind: DeviceKind, index: 
         port(`${pre}-con`, deviceId, 'CON', 'console'),
       ]
     case 'hub':
-      return Array.from({ length: 6 }, (_, i) => port(`${pre}-eth${i + 1}`, deviceId, `Eth${i + 1}`, 'ethernet'))
+      return Array.from({ length: 8 }, (_, i) => port(`${pre}-eth${i + 1}`, deviceId, `Eth${i + 1}`, 'ethernet'))
     case 'wlc':
       return [
         ...Array.from({ length: 4 }, (_, i) => port(`${pre}-g${i + 1}`, deviceId, `G${i + 1}`, 'ethernet')),

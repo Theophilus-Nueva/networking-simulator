@@ -116,7 +116,7 @@ describe('equipment cabinet multi-device networking', () => {
     addLabDevice(cli.lab, 'pc')
 
     expect(hub.instance).toEqual({ id: 'hub', kind: 'hub', index: 1, label: 'Hub1' })
-    expect(hub.ports.map((p) => p.portName)).toEqual(['Eth1', 'Eth2', 'Eth3', 'Eth4', 'Eth5', 'Eth6'])
+    expect(hub.ports.map((p) => p.portName)).toEqual(['Eth1', 'Eth2', 'Eth3', 'Eth4', 'Eth5', 'Eth6', 'Eth7', 'Eth8'])
     expect(cli.lab.configs.hub).toBeUndefined()
 
     // PC1 -> Hub1 <- PC2, Hub1 -> Router1, Hub1 -> Switch1 <- WLC1, Hub1 -> AP1

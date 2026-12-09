@@ -139,6 +139,32 @@ export function createVentGridTexture(alpha = 0.56) {
   return tex
 }
 
+/** Crisp rounded-rectangle slot vent tile (1 slot per repeat, for orthogonal grid vents). */
+export function createSlotVentTexture(alpha = 0.72) {
+  const size = 64
+  const { canvas, ctx } = canvas2d(size, size)
+  ctx.clearRect(0, 0, size, size)
+  const drawSlot = (x: number, y: number, w: number, h: number, r: number) => {
+    ctx.beginPath()
+    ctx.moveTo(x + r, y)
+    ctx.arcTo(x + w, y, x + w, y + h, r)
+    ctx.arcTo(x + w, y + h, x, y + h, r)
+    ctx.arcTo(x, y + h, x, y, r)
+    ctx.arcTo(x, y, x + w, y, r)
+    ctx.closePath()
+    ctx.fill()
+  }
+  ctx.fillStyle = `rgba(255, 255, 255, ${alpha * 0.42})`
+  drawSlot(13.5, 11.5, 39, 43, 8)
+  ctx.fillStyle = `rgba(30, 41, 59, ${alpha})`
+  drawSlot(12, 10, 38, 42, 8)
+  const tex = new CanvasTexture(canvas)
+  tex.wrapS = tex.wrapT = RepeatWrapping
+  tex.anisotropy = 8
+  tex.colorSpace = NoColorSpace
+  return tex
+}
+
 /** Seamless flat-painted sealed concrete workshop floor with soft drift and crisp expansion joints. */
 export function createWorkshopFloorTexture() {
   const size = 512

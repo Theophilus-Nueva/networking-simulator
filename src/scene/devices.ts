@@ -3,12 +3,13 @@ import {
   Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, type Object3D, PlaneGeometry, QuadraticBezierCurve3,
   Quaternion, RingGeometry, type Scene, SphereGeometry, TorusGeometry, Vector3,
 } from 'three'
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { createPortsForDevice } from '../network/lab'
 import type { DeviceInstance, DeviceKind, LabPort } from '../network/types'
 import type { Collider } from '../physics/cable'
 import { DESK_DEPTH, DESK_WIDTH, PLUG_RADIUS } from '../physics/constants'
-import { getOutlineMaterial, StaticBatch, std } from './batch'
-import { createOakWoodTexture, createSlotVentTexture, createVentGridTexture } from './textures'
+import { getOutlineMaterial, metal, StaticBatch, std } from './batch'
+import { createLedGlowTexture, createOakWoodTexture, createSlotVentTexture, createVentGridTexture } from './textures'
 import { createVectorText } from './vector-text'
 
 export type MovableDeviceId = string
@@ -47,6 +48,8 @@ export interface PortView {
   worldPos: Vector3
   worldNormal: Vector3
   led: MeshStandardMaterial
+  ledGlowMat: MeshBasicMaterial
+  ledGlowMesh: Mesh
   ring: Mesh<RingGeometry, MeshBasicMaterial>
   occupied: boolean
 }
@@ -84,6 +87,7 @@ interface DeviceRecord {
   panelFront?: { view: PanelView; localTarget: Vector3 }
   screenMesh?: Mesh<PlaneGeometry, MeshBasicMaterial>
   statusLed?: MeshStandardMaterial
+  statusGlow?: { mat: MeshBasicMaterial; mesh: Mesh }
   wifiTopLocal?: Vector3
   pose: DevicePose
   redrawLabel: () => void
@@ -115,6 +119,7 @@ export interface Hardware {
 }
 
 const box = (w: number, h: number, d: number) => new BoxGeometry(w, h, d)
+const rbox = (w: number, h: number, d: number, r = 0.045, segs = 3) => new RoundedBoxGeometry(w, h, d, segs, r)
 const ledGeo = box(0.065, 0.032, 0.03)
 const sideLedGeo = box(0.036, 0.02, 0.008)
 const bankedLedGeo = box(0.042, 0.022, 0.014)
@@ -123,23 +128,107 @@ const sideRingGeo = new RingGeometry(0.11, 0.155, 24)
 const dotGeo = new SphereGeometry(0.045, 10, 10)
 const waveArcGeos = [0, 1, 2].map((i) => new TorusGeometry(0.2 + i * 0.14, 0.017, 8, 24, Math.PI * 0.72))
 
-const usbShell = new MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.26, metalness: 0.3, emissive: 0x2b3340, emissiveIntensity: 0.2 })
-const recess = std(0x0f172a, 0.9, 0.1)
-const silverFace = std(0xe2e8f0, 0.32, 0.38)
-const silver = std(0xdbe3ec, 0.28, 0.45)
-const white = std(0xf4f6f9, 0.36, 0.08)
-const accent = std(0xcbd5e1, 0.4, 0.3)
-const darkSlate = std(0x334155, 0.55, 0.25)
-const seamMat = std(0xb8c3cf, 0.55, 0.25)
-const boltMat = std(0xc2ccd8, 0.30, 0.72)
-const edgeCapMat = std(0x2d3748, 0.58, 0.2)
-const brassPin = std(0xf59e0b, 0.3, 0.85)
-const ciscoTeal = std(0x0284c7, 0.3, 0.25)
+const usbShell = metal(0xeef2f6, 0.26)
+const recess = std(0x0f172a, 0.9, 0)
+const silverFace = metal(0xe2e8f0, 0.32)
+const silver = metal(0xdce3ec, 0.28)
+// Device shells: same tone, with a half-metal (50%) matte-satin finish, rough enough not to mirror the overhead softbox (colour lifted ~12% to offset the darker diffuse)
+const white = std(0xf0f3f7, 0.52, 0.5)
+/** The 50% metal device shells. They read their reflections at their own level, so the room can stay dim (dark shadows) while the shells stay white. */
+const SHELL_MATERIALS = [
+  white,
+  std(0xf0f3f7, 0.52, 0.5),
+  std(0xeceff4, 0.50, 0.5),
+  std(0xe6e9ef, 0.56, 0.5),
+  std(0xf2f5f8, 0.48, 0.5),
+]
+export const SHELL_ENV_INTENSITY = 0.48
+export function applyShellEnvironment(env: import('three').Texture | null): void {
+  for (const m of SHELL_MATERIALS) {
+    m.envMap = env
+    m.envMapIntensity = SHELL_ENV_INTENSITY
+    m.needsUpdate = true
+  }
+}
+const accent = std(0xcbd5e1, 0.4, 0)
+const darkSlate = std(0x334155, 0.55, 0)
+const seamMat = std(0xb8c3cf, 0.55, 0)
+const boltMat = metal(0xd0d8e2, 0.30)
+const edgeCapMat = std(0x2d3748, 0.58, 0)
+const brassPin = metal(0xf59e0b, 0.3)
+const ciscoTeal = std(0x0284c7, 0.3, 0)
 const foot = std(0x64748b, 0.9)
 const pwrLed = new MeshStandardMaterial({ color: 0x10b981, emissive: 0x10b981, emissiveIntensity: 1.6 })
 const skyLed = new MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 1.2 })
 const offLedMat = std(0x94a3b8, 0.25)
-const offScreenMat = std(0x0b1220, 0.35, 0.12)
+const offScreenMat = std(0x0b1220, 0.35, 0)
+
+const glowPlaneGeo = new PlaneGeometry(1, 1)
+let glowAssets: {
+  tex: ReturnType<typeof createLedGlowTexture>
+  pwrMat: MeshBasicMaterial
+  skyMat: MeshBasicMaterial
+  ringMat: MeshBasicMaterial
+} | null = null
+
+function getGlowAssets() {
+  if (!glowAssets) {
+    const tex = createLedGlowTexture()
+    const mk = (color: number, opacity: number) =>
+      new MeshBasicMaterial({
+        map: tex,
+        color,
+        transparent: true,
+        opacity,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      })
+    glowAssets = {
+      tex,
+      pwrMat: mk(0x10b981, 0.36),
+      skyMat: mk(0x38bdf8, 0.38),
+      ringMat: mk(0x38bdf8, 0.44),
+    }
+  }
+  return glowAssets
+}
+
+function makeGlowMesh(
+  mat: MeshBasicMaterial,
+  pos: [number, number, number],
+  scale: number | [number, number],
+  rot?: [number, number, number],
+) {
+  const m = new Mesh(glowPlaneGeo, mat)
+  m.position.set(...pos)
+  if (typeof scale === 'number') m.scale.set(scale, scale, 1)
+  else m.scale.set(scale[0], scale[1], 1)
+  if (rot) m.rotation.set(...rot)
+  m.renderOrder = 2
+  m.raycast = () => {}
+  return m
+}
+
+function syncGlow(mat: MeshBasicMaterial, mesh: Mesh, colorHex: number, intensity: number) {
+  if (intensity > 0.05) {
+    mesh.visible = true
+    mat.color.setHex(colorHex)
+    mat.opacity = Math.min(0.46, 0.16 + intensity * 0.12)
+  } else {
+    mesh.visible = false
+    mat.opacity = 0
+  }
+}
+
+/** Updates a port's LED material and its faint optical halo together. */
+export function setPortLed(view: PortView, color: number, emissive: number, intensity: number) {
+  view.led.color.setHex(color)
+  view.led.emissive.setHex(emissive)
+  view.led.emissiveIntensity = intensity
+  syncGlow(view.ledGlowMat, view.ledGlowMesh, emissive || color, intensity)
+}
 
 let ventMaterials: { grid: MeshStandardMaterial; soft: MeshStandardMaterial; slot: MeshStandardMaterial } | null = null
 function getVentMaterials() {
@@ -149,7 +238,7 @@ function getVentMaterials() {
         map: createVentGridTexture(0.56),
         transparent: true,
         roughness: 0.75,
-        metalness: 0.15,
+        metalness: 0,
         depthWrite: false,
         polygonOffset: true,
         polygonOffsetFactor: -1,
@@ -159,7 +248,7 @@ function getVentMaterials() {
         map: createVentGridTexture(0.36),
         transparent: true,
         roughness: 0.8,
-        metalness: 0.12,
+        metalness: 0,
         depthWrite: false,
         polygonOffset: true,
         polygonOffsetFactor: -1,
@@ -169,7 +258,7 @@ function getVentMaterials() {
         map: createSlotVentTexture(0.72),
         transparent: true,
         roughness: 0.72,
-        metalness: 0.15,
+        metalness: 0,
         depthWrite: false,
         polygonOffset: true,
         polygonOffsetFactor: -1,
@@ -205,6 +294,7 @@ interface AssembledDevice {
   panelFront?: { view: PanelView; localTarget: Vector3 }
   screenMesh?: Mesh<PlaneGeometry, MeshBasicMaterial>
   statusLed?: MeshStandardMaterial
+  statusGlow?: { mat: MeshBasicMaterial; mesh: Mesh }
   wifiTopLocal?: Vector3
   redrawLabel: () => void
   dispose: () => void
@@ -292,20 +382,20 @@ function assembleDevice(opts: {
     if (usb && portOpts?.side) {
       part(g, box(0.24, 0.092, 0.01), usbShell, [0, 0, 0.001])
       part(g, box(0.2, 0.064, 0.012), recess, [0, 0, 0.004])
-      part(g, box(0.175, 0.018, 0.01), std(0x0284c7, 0.35, 0.1), [0, 0.013, 0.007])
+      part(g, box(0.175, 0.018, 0.01), std(0x0284c7, 0.35, 0), [0, 0.013, 0.007])
     } else if (usb) {
       part(g, box(0.3, 0.145, 0.08), usbShell, [0, 0, 0])
       part(g, box(0.245, 0.095, 0.086), recess, [0, 0, 0.008])
-      part(g, box(0.22, 0.028, 0.072), std(0x0284c7, 0.35, 0.1), [0, 0.02, 0.018])
+      part(g, box(0.22, 0.028, 0.072), std(0x0284c7, 0.35, 0), [0, 0.02, 0.018])
     } else if (banked) {
-      part(g, box(0.31, 0.24, 0.045), std(0x262d3a, 0.48, 0.22), [0, 0, 0])
+      part(g, box(0.31, 0.24, 0.045), std(0x262d3a, 0.48, 0), [0, 0, 0])
       part(g, box(0.21, 0.155, 0.05), recess, [0, -0.015, 0.004])
       part(g, box(0.095, 0.045, 0.052), recess, [0, 0.068, 0.004])
       for (let i = -3; i <= 3; i++) part(g, box(0.011, 0.036, 0.024), brassPin, [i * 0.022, -0.055, 0.018])
     } else {
-      part(g, box(0.27, 0.23, 0.08), con ? std(0x38bdf8, 0.35, 0.15) : std(0xcbd5e1, 0.35, 0.45), [0, 0, 0])
+      part(g, box(0.27, 0.23, 0.08), con ? std(0x38bdf8, 0.35, 0) : metal(0xcbd5e1, 0.35), [0, 0, 0])
       part(g, box(0.19, 0.16, 0.085), recess, [0, 0, 0.008])
-      for (let i = -3; i <= 3; i++) part(g, box(0.012, 0.04, 0.03), std(0xf59e0b, 0.3, 0.85), [i * 0.022, -0.04, 0.032])
+      for (let i = -3; i <= 3; i++) part(g, box(0.012, 0.04, 0.03), brassPin, [i * 0.022, -0.04, 0.032])
     }
 
     g.updateWorldMatrix(true, true)
@@ -346,6 +436,33 @@ function assembleDevice(opts: {
     ledMesh.quaternion.copy(quat)
     root.add(ledMesh)
 
+    const { tex: glowTex } = getGlowAssets()
+    const ledGlowMat = new MeshBasicMaterial({
+      map: glowTex,
+      color: 0x10b981,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    })
+    disposables.push(ledGlowMat)
+    const glowScale = banked ? 0.15 : portOpts?.side ? 0.12 : 0.18
+    const ledGlowMesh = makeGlowMesh(
+      ledGlowMat,
+      portOpts?.side
+        ? [0.165 * sideDir, 0, 0.012]
+        : banked
+          ? [0.088, 0.094, 0.036]
+          : [0, usb ? 0.115 : 0.145, 0.054],
+      glowScale,
+    )
+    ledGlowMesh.position.applyMatrix4(g.matrixWorld)
+    ledGlowMesh.quaternion.copy(quat)
+    ledGlowMesh.visible = false
+    root.add(ledGlowMesh)
+
     const ringMat = new MeshBasicMaterial({
       color: con || usb ? 0x0284c7 : 0x10b981, side: DoubleSide, transparent: true, opacity: 0, depthWrite: false,
     })
@@ -359,7 +476,7 @@ function assembleDevice(opts: {
     const localPos = new Vector3(0, 0, portOpts?.side ? 0.012 : banked ? 0.065 : 0.08).applyMatrix4(g.matrixWorld)
     const localNormal = new Vector3(0, 0, 1).applyQuaternion(quat).normalize()
     const view: PortView = {
-      id: lp.id, deviceId: id, type: lp.portType, led, ring, occupied: false,
+      id: lp.id, deviceId: id, type: lp.portType, led, ledGlowMat, ledGlowMesh, ring, occupied: false,
       worldPos: localPos.clone(),
       worldNormal: localNormal.clone(),
     }
@@ -370,7 +487,36 @@ function assembleDevice(opts: {
   let panelFront: DeviceRecord['panelFront']
   let screenMesh: DeviceRecord['screenMesh']
   let statusLed: DeviceRecord['statusLed']
+  let statusGlow: DeviceRecord['statusGlow']
   let wifiTopLocal: DeviceRecord['wifiTopLocal']
+
+  const glowAssetsLocal = interactive ? getGlowAssets() : null
+  const addStaticGlow = (mat: MeshBasicMaterial, pos: [number, number, number], scale: number | [number, number]) => {
+    root.add(makeGlowMesh(mat, pos, scale))
+  }
+  const createDynamicStatusGlow = (
+    pos: [number, number, number],
+    scale: number | [number, number],
+    colorHex: number,
+    intensity: number,
+    rot?: [number, number, number],
+  ) => {
+    const mat = new MeshBasicMaterial({
+      map: glowAssetsLocal!.tex,
+      color: colorHex,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    })
+    disposables.push(mat)
+    const mesh = makeGlowMesh(mat, pos, scale, rot)
+    syncGlow(mat, mesh, colorHex, intensity)
+    root.add(mesh)
+    statusGlow = { mat, mesh }
+  }
 
   const addVent = (
     parent: Group,
@@ -415,9 +561,9 @@ function assembleDevice(opts: {
   const ledSky = interactive ? skyLed : offLedMat
 
   if (kind === 'switch') {
-    const swBody = part(bodyGroup, box(4.8, 0.76, 2.3), std(0xf4f6f9, 0.38, 0.08), [0, 0.42, 0], 'cr')
-    const swFace = part(bodyGroup, box(4.74, 0.7, 0.06), silverFace, [0, 0.42, 1.15], 'r')
-    for (const x of [-2.1, 2.1]) for (const z of [-0.9, 0.9]) part(bodyGroup, new CylinderGeometry(0.12, 0.12, 0.05, 12), foot, [x, 0.025, z])
+    const swBody = part(bodyGroup, rbox(4.8, 0.76, 2.3, 0.045), std(0xf0f3f7, 0.52, 0.5), [0, 0.42, 0], 'cr')
+    const swFace = part(bodyGroup, rbox(4.74, 0.7, 0.06, 0.02), silverFace, [0, 0.42, 1.15], 'r')
+    for (const x of [-2.1, 2.1]) for (const z of [-0.9, 0.9]) part(bodyGroup, new CylinderGeometry(0.12, 0.12, 0.05, 12), foot, [x, 0.025, z], 'c')
     addVent(bodyGroup, 4.18, 1.25, [0, 0.803, -0.30], [-Math.PI / 2, 0, 0], 8.5, true)
     addVent(bodyGroup, 1.25, 0.36, [-2.404, 0.42, 0], [0, -Math.PI / 2, 0], 8)
     addVent(bodyGroup, 1.25, 0.36, [2.404, 0.42, 0], [0, Math.PI / 2, 0], 8)
@@ -429,6 +575,11 @@ function assembleDevice(opts: {
     part(bodyGroup, new SphereGeometry(0.035, 10, 10), ledPwr, [-2.12, 0.56, 1.185])
     part(bodyGroup, new SphereGeometry(0.035, 10, 10), ledSky, [-2.12, 0.4, 1.185])
     part(bodyGroup, new SphereGeometry(0.020, 8, 8), ledPwr, [-1.92, 0.56, 1.185])
+    if (glowAssetsLocal) {
+      addStaticGlow(glowAssetsLocal.pwrMat, [-2.12, 0.56, 1.198], 0.24)
+      addStaticGlow(glowAssetsLocal.skyMat, [-2.12, 0.40, 1.198], 0.24)
+      addStaticGlow(glowAssetsLocal.pwrMat, [-1.92, 0.56, 1.198], 0.16)
+    }
     addVent(bodyGroup, 1.35, 0.42, [1.20, 0.42, -1.154], [0, Math.PI, 0], 8.5)
     addAcInlet(bodyGroup, -1.72, 0.42, -1.152)
     addBolt(bodyGroup, [-1.22, 0.32, -1.155], [Math.PI / 2, 0, 0], 0.024)
@@ -445,10 +596,10 @@ function assembleDevice(opts: {
       view: { target: new Vector3(), normal: new Vector3(0, 0, 1), width: 4.8, height: 0.76 },
     }
   } else if (kind === 'router') {
-    const rtrBody = part(bodyGroup, box(4.72, 0.76, 3.24), white, [0, 0.42, 0], 'cr')
-    const rtrFace = part(bodyGroup, box(4.66, 0.70, 0.06), silverFace, [0, 0.42, 1.62])
-    for (const x of [-2.05, 2.05]) for (const z of [-1.32, 1.32]) part(bodyGroup, new CylinderGeometry(0.12, 0.12, 0.05, 12), foot, [x, 0.025, z])
-    for (const x of [-2.345, 2.345]) part(bodyGroup, box(0.07, 0.784, 0.16), edgeCapMat, [x, 0.42, 1.58])
+    const rtrBody = part(bodyGroup, rbox(4.72, 0.76, 3.24, 0.045), white, [0, 0.42, 0], 'cr')
+    const rtrFace = part(bodyGroup, rbox(4.66, 0.70, 0.06, 0.02), silverFace, [0, 0.42, 1.62])
+    for (const x of [-2.05, 2.05]) for (const z of [-1.32, 1.32]) part(bodyGroup, new CylinderGeometry(0.12, 0.12, 0.05, 12), foot, [x, 0.025, z], 'c')
+    for (const x of [-2.345, 2.345]) part(bodyGroup, rbox(0.07, 0.784, 0.16, 0.02), edgeCapMat, [x, 0.42, 1.58])
     addVent(bodyGroup, 1.90, 0.38, [-2.364, 0.42, -0.08], [0, -Math.PI / 2, 0], 8)
     addVent(bodyGroup, 1.90, 0.38, [2.364, 0.42, -0.08], [0, Math.PI / 2, 0], 8)
     for (const z of [-1.32, -0.44, 0.44, 1.32]) {
@@ -465,6 +616,10 @@ function assembleDevice(opts: {
     }
     part(bodyGroup, new SphereGeometry(0.036, 10, 10), ledPwr, [-2.08, 0.56, 1.655])
     part(bodyGroup, new SphereGeometry(0.036, 10, 10), ledSky, [-2.08, 0.39, 1.655])
+    if (glowAssetsLocal) {
+      addStaticGlow(glowAssetsLocal.pwrMat, [-2.08, 0.56, 1.668], 0.24)
+      addStaticGlow(glowAssetsLocal.skyMat, [-2.08, 0.39, 1.668], 0.24)
+    }
     for (const bx of [-1.96, 1.56]) addBolt(bodyGroup, [bx, 0.14, 1.652])
     addVent(bodyGroup, 0.98, 0.44, [0.76, 0.42, -1.624], [0, Math.PI, 0], 8.5)
     addVent(bodyGroup, 0.98, 0.44, [1.84, 0.42, -1.624], [0, Math.PI, 0], 8.5)
@@ -484,11 +639,11 @@ function assembleDevice(opts: {
       view: { target: new Vector3(), normal: new Vector3(0, 0, 1), width: 4.72, height: 0.76 },
     }
   } else if (kind === 'wlc') {
-    const wlcBody = part(bodyGroup, box(2.36, 0.76, 2.90), std(0xf1f5f9, 0.34, 0.1), [0, 0.42, 0], 'cr')
-    const wlcFace = part(bodyGroup, box(2.30, 0.70, 0.06), silverFace, [0, 0.42, 1.45], 'r')
-    part(bodyGroup, box(2.22, 0.032, 0.32), ciscoTeal, [0, 0.816, 1.12])
+    const wlcBody = part(bodyGroup, rbox(2.36, 0.76, 2.90, 0.045), std(0xeceff4, 0.50, 0.5), [0, 0.42, 0], 'cr')
+    const wlcFace = part(bodyGroup, rbox(2.30, 0.70, 0.06, 0.02), silverFace, [0, 0.42, 1.45], 'r')
+    part(bodyGroup, rbox(2.22, 0.032, 0.32, 0.012), ciscoTeal, [0, 0.816, 1.12])
     addVent(bodyGroup, 1.72, 1.15, [0, 0.803, -0.34], [-Math.PI / 2, 0, 0], 8.5, true)
-    for (const x of [-0.94, 0.94]) for (const z of [-1.15, 1.15]) part(bodyGroup, new CylinderGeometry(0.1, 0.1, 0.045, 12), foot, [x, 0.022, z])
+    for (const x of [-0.94, 0.94]) for (const z of [-1.15, 1.15]) part(bodyGroup, new CylinderGeometry(0.1, 0.1, 0.045, 12), foot, [x, 0.022, z], 'c')
     addVent(bodyGroup, 1.60, 0.36, [-1.184, 0.42, -0.08], [0, -Math.PI / 2, 0], 8)
     addVent(bodyGroup, 1.60, 0.36, [1.184, 0.42, -0.08], [0, Math.PI / 2, 0], 8)
     for (const z of [-1.06, 0.96]) {
@@ -510,12 +665,14 @@ function assembleDevice(opts: {
     addHitTarget(wlcFace)
 
     if (interactive) {
+      if (glowAssetsLocal) addStaticGlow(glowAssetsLocal.pwrMat, [-1.00, 0.58, 1.498], 0.23)
       statusLed = new MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xd97706, emissiveIntensity: 1.1, roughness: 0.25 })
       disposables.push(statusLed)
       const wlcLedMesh = new Mesh(new SphereGeometry(0.034, 10, 10), statusLed)
       ownedGeos.push(wlcLedMesh.geometry)
       wlcLedMesh.position.set(-1.00, 0.40, 1.485)
       root.add(wlcLedMesh)
+      createDynamicStatusGlow([-1.00, 0.40, 1.498], 0.23, 0xd97706, 1.1)
     } else {
       part(bodyGroup, new SphereGeometry(0.034, 10, 10), offLedMat, [-1.00, 0.40, 1.485])
     }
@@ -525,11 +682,10 @@ function assembleDevice(opts: {
       view: { target: new Vector3(), normal: new Vector3(0, 0, 1), width: 2.36, height: 0.76 },
     }
   } else if (kind === 'hub') {
-    const hubBody = part(bodyGroup, box(3.80, 0.62, 2.24), std(0xdbe1e9, 0.34, 0.22), [0, 0.346, 0], 'cr')
-    const hubFace = part(bodyGroup, box(3.78, 0.60, 0.024), std(0xd3dbe4, 0.32, 0.28), [0, 0.346, 1.116], 'r')
-    for (const x of [-1.894, 1.894]) part(bodyGroup, box(0.014, 0.60, 0.014), seamMat, [x, 0.346, 1.118])
+    const hubBody = part(bodyGroup, rbox(3.80, 0.62, 2.24, 0.04), white, [0, 0.346, 0], 'cr')
+    const hubFace = part(bodyGroup, rbox(3.74, 0.56, 0.036, 0.014), silverFace, [0, 0.346, 1.110], 'r')
     for (const x of [-1.62, 1.62]) for (const z of [-0.88, 0.88]) {
-      part(bodyGroup, new CylinderGeometry(0.10, 0.10, 0.036, 12), foot, [x, 0.018, z])
+      part(bodyGroup, new CylinderGeometry(0.10, 0.10, 0.036, 12), foot, [x, 0.018, z], 'c')
     }
 
     // Left/right orthogonal 13x4 rectangular slot vents matching desktop metal chassis
@@ -552,12 +708,14 @@ function assembleDevice(opts: {
     part(bodyGroup, new CylinderGeometry(0.042, 0.042, 0.012, 14), darkSlate, [-1.49, 0.25, 1.128]).rotation.x = Math.PI / 2
     part(bodyGroup, new SphereGeometry(0.030, 12, 12), ledPwr, [-1.49, 0.25, 1.132])
     if (interactive) {
+      if (glowAssetsLocal) addStaticGlow(glowAssetsLocal.pwrMat, [-1.49, 0.25, 1.144], 0.22)
       statusLed = new MeshStandardMaterial({ color: 0x94a3b8, emissive: 0x000000, emissiveIntensity: 0, roughness: 0.25 })
       disposables.push(statusLed)
       const hubLedMesh = new Mesh(new SphereGeometry(0.026, 10, 10), statusLed)
       ownedGeos.push(hubLedMesh.geometry)
       hubLedMesh.position.set(-1.49, 0.43, 1.132)
       root.add(hubLedMesh)
+      createDynamicStatusGlow([-1.49, 0.43, 1.144], 0.18, 0x000000, 0)
     } else {
       part(bodyGroup, new SphereGeometry(0.026, 10, 10), offLedMat, [-1.49, 0.43, 1.132])
     }
@@ -569,7 +727,7 @@ function assembleDevice(opts: {
     for (const x of [-1.74, 1.74]) addBolt(bodyGroup, [x, 0.35, -1.122])
 
     // Front continuous dark 8-port bay
-    part(bodyGroup, box(2.80, 0.285, 0.034), std(0x181d26, 0.52, 0.18), [0.28, 0.30, 1.124])
+    part(bodyGroup, box(2.80, 0.285, 0.034), std(0x181d26, 0.52, 0), [0.28, 0.30, 1.124])
     for (let i = 0; i < 8; i++) {
       addPort(`Eth${i + 1}`, bodyGroup, -0.91 + i * 0.34, 0.295, 1.132, { banked: true, labelText: String(i + 1) })
     }
@@ -601,8 +759,8 @@ function assembleDevice(opts: {
       view: { target: new Vector3(), normal: new Vector3(0, 0, 1), width: 3.80, height: 0.64 },
     }
   } else if (kind === 'ap') {
-    const apBase = part(bodyGroup, new CylinderGeometry(1.06, 1.12, 0.20, 32), std(0xe2e8f0, 0.42, 0.2), [0, 0.10, 0], 'cr')
-    const apDisc = part(bodyGroup, new CylinderGeometry(1.16, 1.19, 0.22, 32), std(0xf8fafc, 0.3, 0.08), [0, 0.30, 0], 'cr')
+    const apBase = part(bodyGroup, new CylinderGeometry(1.06, 1.12, 0.20, 32), std(0xe6e9ef, 0.56, 0.5), [0, 0.10, 0], 'cr')
+    const apDisc = part(bodyGroup, new CylinderGeometry(1.16, 1.19, 0.22, 32), std(0xf2f5f8, 0.48, 0.5), [0, 0.30, 0], 'cr')
     const apDome = part(bodyGroup, new CylinderGeometry(0.80, 1.14, 0.13, 32), white, [0, 0.475, 0], 'c')
     const apRing = part(bodyGroup, new TorusGeometry(0.34, 0.018, 10, 32), accent, [0, 0.542, 0])
     apRing.rotation.x = Math.PI / 2
@@ -612,7 +770,7 @@ function assembleDevice(opts: {
     addVent(bodyGroup, 0.65, 0.10, [1.095, 0.10, 0], [0, Math.PI / 2, 0], 10, true)
     part(bodyGroup, box(0.42, 0.12, 0.18), accent, [0, 0.12, -1.10])
     for (const bx of [-0.14, 0.14]) addBolt(bodyGroup, [bx, 0.12, -1.192])
-    const apPortBay = part(bodyGroup, box(0.54, 0.44, 0.32), silverFace, [0, 0.24, 1.06], 'cr')
+    const apPortBay = part(bodyGroup, rbox(0.54, 0.44, 0.32, 0.035), silverFace, [0, 0.24, 1.06], 'cr')
     part(bodyGroup, new CylinderGeometry(0.020, 0.020, 0.02, 10), recess, [0.20, 0.14, 1.22]).rotation.x = Math.PI / 2
     addPort('Eth0', bodyGroup, 0, 0.26, 1.22)
     addNameplate(0, 0.548, 0.58, -Math.PI / 2, 0.56, 0.18)
@@ -628,6 +786,7 @@ function assembleDevice(opts: {
       ownedGeos.push(apLedMesh.geometry)
       apLedMesh.position.set(0, 0.548, 0)
       root.add(apLedMesh)
+      createDynamicStatusGlow([0, 0.566, 0], 0.56, 0x000000, 0, [-Math.PI / 2, 0, 0])
     } else {
       part(bodyGroup, new CylinderGeometry(0.11, 0.11, 0.028, 20), offLedMat, [0, 0.548, 0])
     }
@@ -638,25 +797,33 @@ function assembleDevice(opts: {
       view: { target: new Vector3(), normal: new Vector3(0, 0, 1), width: 2.5, height: 0.72 },
     }
   } else if (kind === 'pc') {
-    const base = part(bodyGroup, box(2.35, 0.08, 1.75), silver, [-1.25, 0.04, 0.15], 'cr')
+    // Thicker, well-rounded foot in the satin shell finish so its edges shade and it doesn't read as a flat sheet
+    const base = part(bodyGroup, rbox(2.35, 0.19, 1.75, 0.085), white, [-1.25, 0.095, 0.15], 'cr')
+    // Raised metal hub where the neck meets the foot
+    part(bodyGroup, rbox(0.86, 0.09, 0.60, 0.035), silver, [-1.25, 0.225, -0.17], 'c')
     const neck = part(bodyGroup, box(0.42, 1.95, 0.18), silver, [-1.25, 1.05, -0.18], 'c')
     neck.rotation.x = -0.1
-    const body = part(bodyGroup, box(5.76, 3.44, 0.18), white, [-1.25, 2.95, -0.02], 'cr')
-    const bezel = part(bodyGroup, box(5.56, 3.26, 0.04), std(0x1e293b, 0.45, 0.15), [-1.25, 2.95, 0.08])
+    const body = part(bodyGroup, rbox(5.76, 3.44, 0.18, 0.045), white, [-1.25, 2.95, -0.02], 'cr')
+    const bezel = part(bodyGroup, box(5.56, 3.26, 0.04), std(0x1e293b, 0.45, 0), [-1.25, 2.95, 0.08])
     part(bodyGroup, box(0.10, 0.026, 0.02), ledPwr, [1.28, 1.36, 0.095])
+    if (glowAssetsLocal) addStaticGlow(glowAssetsLocal.pwrMat, [1.28, 1.36, 0.112], 0.24)
     part(bodyGroup, box(1.12, 1.12, 0.07), silver, [-1.25, 2.75, -0.12])
     for (const vx of [-1.68, -0.82]) for (const vy of [2.32, 3.18]) addBolt(bodyGroup, [vx, vy, -0.158])
     addVent(bodyGroup, 2.6, 0.18, [-1.25, 4.18, -0.114], [0, Math.PI, 0], 8, true)
 
-    const tower = part(bodyGroup, box(2.05, 4.42, 4.10), white, [2.98, 2.25, 0.02], 'cr')
-    const face = part(bodyGroup, box(1.96, 4.30, 0.06), silver, [2.98, 2.25, 2.06])
-    for (const fx of [2.16, 3.80]) for (const fz of [-1.68, 1.72]) part(bodyGroup, new CylinderGeometry(0.14, 0.14, 0.06, 12), foot, [fx, 0.03, fz])
+    const tower = part(bodyGroup, rbox(2.05, 4.42, 4.10, 0.06), white, [2.98, 2.25, 0.02], 'cr')
+    const face = part(bodyGroup, rbox(1.96, 4.30, 0.06, 0.022), silver, [2.98, 2.25, 2.06])
+    for (const fx of [2.16, 3.80]) for (const fz of [-1.68, 1.72]) part(bodyGroup, new CylinderGeometry(0.14, 0.14, 0.06, 12), foot, [fx, 0.03, fz], 'c')
     part(bodyGroup, box(1.56, 0.16, 0.02), seamMat, [2.98, 3.36, 2.088])
     part(bodyGroup, box(1.52, 0.12, 0.024), silverFace, [2.98, 3.36, 2.092])
     addVent(bodyGroup, 1.36, 0.90, [2.98, 2.52, 2.095], [0, 0, 0], 8, true)
     part(bodyGroup, new CylinderGeometry(0.095, 0.095, 0.035, 18), white, [2.98, 3.74, 2.10]).rotation.x = Math.PI / 2
     part(bodyGroup, new RingGeometry(0.072, 0.10, 18), interactive ? new MeshBasicMaterial({ color: 0x38bdf8, side: DoubleSide }) : offLedMat, [2.98, 3.74, 2.12])
     part(bodyGroup, new SphereGeometry(0.022, 8, 8), ledPwr, [3.26, 3.74, 2.10])
+    if (glowAssetsLocal) {
+      addStaticGlow(glowAssetsLocal.ringMat, [2.98, 3.74, 2.130], 0.48)
+      addStaticGlow(glowAssetsLocal.pwrMat, [3.26, 3.74, 2.116], 0.18)
+    }
     for (const ax of [2.42, 2.58]) {
       part(bodyGroup, new CylinderGeometry(0.028, 0.028, 0.022, 10), darkSlate, [ax, 1.38, 2.10]).rotation.x = Math.PI / 2
     }
@@ -689,9 +856,9 @@ function assembleDevice(opts: {
       part(bodyGroup, new PlaneGeometry(5.36, 3.08), offScreenMat, [-1.25, 2.95, 0.106])
     }
   } else if (kind === 'laptop') {
-    const laptopBase = part(bodyGroup, box(3.50, 0.19, 2.42), silver, [0, 0.115, 0], 'cr')
-    for (const x of [-1.45, 1.45]) for (const z of [-0.95, 0.95]) part(bodyGroup, new CylinderGeometry(0.10, 0.10, 0.024, 10), foot, [x, 0.012, z])
-    part(bodyGroup, box(2.92, 0.018, 0.98), std(0x1e293b, 0.62, 0.15), [0, 0.214, -0.22])
+    const laptopBase = part(bodyGroup, rbox(3.50, 0.19, 2.42, 0.045), white, [0, 0.115, 0], 'cr')
+    for (const x of [-1.45, 1.45]) for (const z of [-0.95, 0.95]) part(bodyGroup, new CylinderGeometry(0.10, 0.10, 0.024, 10), foot, [x, 0.012, z], 'c')
+    part(bodyGroup, box(2.92, 0.018, 0.98), std(0x1e293b, 0.62, 0), [0, 0.214, -0.22])
     for (let row = 0; row < 5; row++) {
       part(bodyGroup, box(2.76, 0.018, 0.125), darkSlate, [0, 0.226, -0.58 + row * 0.18])
     }
@@ -701,7 +868,7 @@ function assembleDevice(opts: {
     part(bodyGroup, box(0.46, 0.04, 0.02), accent, [0, 0.175, 1.215])
     addVent(bodyGroup, 2.1, 0.08, [0, 0.11, -1.214], [0, Math.PI, 0], 10)
     for (const bx of [-1.42, 1.42]) addBolt(bodyGroup, [bx, 0.11, -1.212])
-    const hinge = part(bodyGroup, new CylinderGeometry(0.052, 0.052, 2.82, 12), std(0x475569, 0.4, 0.5), [0, 0.23, -1.16])
+    const hinge = part(bodyGroup, new CylinderGeometry(0.052, 0.052, 2.82, 12), metal(0x475569, 0.4), [0, 0.23, -1.16])
     hinge.rotation.z = Math.PI / 2
     addPort('USB', bodyGroup, 1.75, 0.115, -0.24, { rotY: Math.PI / 2, side: 'right' })
     addNameplate(-1.12, 0.216, 0.90, -Math.PI / 2, 0.86, 0.22)
@@ -710,8 +877,8 @@ function assembleDevice(opts: {
     lid.position.set(0, 0.23, -1.16)
     lid.rotation.x = -0.22
     bodyGroup.add(lid)
-    const laptopLid = part(lid, box(3.50, 2.30, 0.072), white, [0, 1.15, -0.036], 'cr')
-    const laptopBezel = part(lid, box(3.38, 2.18, 0.030), std(0x0f172a, 0.42, 0.15), [0, 1.15, 0.005])
+    const laptopLid = part(lid, rbox(3.50, 2.30, 0.072, 0.028), white, [0, 1.15, -0.036], 'cr')
+    const laptopBezel = part(lid, box(3.38, 2.18, 0.030), std(0x0f172a, 0.42, 0), [0, 1.15, 0.005])
     part(lid, new SphereGeometry(0.026, 8, 8), darkSlate, [0, 2.18, 0.022])
     for (const mx of [-0.12, 0.12]) part(lid, new SphereGeometry(0.012, 6, 6), seamMat, [mx, 2.18, 0.021])
     for (const bx of [-1.45, 1.45]) part(lid, box(0.14, 0.022, 0.012), darkSlate, [bx, 2.22, 0.022])
@@ -732,6 +899,7 @@ function assembleDevice(opts: {
       ownedGeos.push(lapLedMesh.geometry)
       lapLedMesh.position.set(1.32, 0.115, 1.215)
       root.add(lapLedMesh)
+      createDynamicStatusGlow([1.32, 0.115, 1.236], [0.32, 0.18], 0xd97706, 1.1)
 
       if (screenMaterial) {
         const lapGeo = new PlaneGeometry(3.22, 1.97)
@@ -763,6 +931,7 @@ function assembleDevice(opts: {
     panelFront,
     screenMesh,
     statusLed,
+    statusGlow,
     wifiTopLocal,
     redrawLabel: () => {},
     dispose: () => {
@@ -814,7 +983,7 @@ export function buildHardware(
   // ---- Oak workbench top (y = 0, room & undercarriage live in workshop.ts) ----
   const roomBatch = new StaticBatch()
   const room = new Group()
-  const edge = std(0xae6c32, 0.68, 0.02)
+  const edge = std(0x9d6d43, 0.68, 0.02)
   const top = new MeshStandardMaterial({ map: createOakWoodTexture(), roughness: 0.62, metalness: 0.02 })
   const desk = new Mesh(box(DESK_WIDTH, 0.34, DESK_DEPTH), [edge, edge, top, edge, edge, edge])
   desk.position.set(0, -0.17, 0)
@@ -824,7 +993,7 @@ export function buildHardware(
   deskOutline.raycast = () => {}
   desk.add(deskOutline)
   scene.add(desk)
-  part(room, box(DESK_WIDTH + 0.14, 0.05, DESK_DEPTH + 0.14), std(0x9c5d28, 0.72), [0, -0.32, 0])
+  part(room, box(DESK_WIDTH + 0.14, 0.05, DESK_DEPTH + 0.14), std(0x8c5e38, 0.72), [0, -0.32, 0])
   roomBatch.addTree(room)
   scene.add(roomBatch.build())
 
@@ -973,6 +1142,7 @@ export function buildHardware(
       panelFront: built.panelFront,
       screenMesh: built.screenMesh,
       statusLed: built.statusLed,
+      statusGlow: built.statusGlow,
       wifiTopLocal: built.wifiTopLocal,
       pose: { ...pose },
       redrawLabel: built.redrawLabel,
@@ -1033,11 +1203,13 @@ export function buildHardware(
     },
     getScreenMesh: (id) => records.get(id)?.screenMesh,
     setStatusLed: (id, color, emissive, intensity) => {
-      const led = records.get(id)?.statusLed
+      const rec = records.get(id)
+      const led = rec?.statusLed
       if (!led) return
       led.color.setHex(color)
       led.emissive.setHex(emissive)
       led.emissiveIntensity = intensity
+      if (rec.statusGlow) syncGlow(rec.statusGlow.mat, rec.statusGlow.mesh, emissive || color, intensity)
     },
     syncWifiLinks,
     setDevicePose,

@@ -114,33 +114,33 @@
     "semantic_hash": ""
   },
   "src/scene/batch.ts": {
-    "mtime": 1796787418.644686,
-    "seen": 1796789208.1820219,
-    "ast_hash": "f310004aecae40da173328fa2a8f61b8",
+    "mtime": 1796844171.1876626,
+    "seen": 1796844185.714873,
+    "ast_hash": "59830f1f7f38b3212dbc0bd126d830fd",
     "semantic_hash": ""
   },
   "src/scene/cable-view.ts": {
-    "mtime": 1796787282.5112927,
-    "seen": 1796789208.182024,
-    "ast_hash": "de6c168ceed73d40a6c074e569462e0d",
+    "mtime": 1796844455.3217957,
+    "seen": 1796844460.6494238,
+    "ast_hash": "573aa4e42fcc3562e0228861d9a6299d",
     "semantic_hash": ""
   },
   "src/scene/devices.ts": {
-    "mtime": 1796786561.4469323,
-    "seen": 1796789208.182025,
-    "ast_hash": "db399133d0a2f14130c7e8a3d50ab3a7",
+    "mtime": 1796844611.1452775,
+    "seen": 1796844615.2518988,
+    "ast_hash": "f346ff25cde10efc52364362814739e2",
     "semantic_hash": ""
   },
   "src/scene/engine.ts": {
-    "mtime": 1796789034.7826574,
-    "seen": 1796789208.182025,
-    "ast_hash": "1883f7f4a361be44a3c864817862a77d",
+    "mtime": 1796844611.1445684,
+    "seen": 1796844615.2519,
+    "ast_hash": "2ca4ee5c9b28896ca6d164e86ebd073c",
     "semantic_hash": ""
   },
   "src/scene/textures.ts": {
-    "mtime": 1796785905.3506143,
-    "seen": 1796789208.1820328,
-    "ast_hash": "37df2bb9acbc189061e8866301a88510",
+    "mtime": 1796843561.1728196,
+    "seen": 1796843566.760843,
+    "ast_hash": "e6de8e78734547f7ed1a90d7d5a42764",
     "semantic_hash": ""
   },
   "src/store/save.ts": {
@@ -318,9 +318,9 @@
     "semantic_hash": ""
   },
   "src/scene/cabinet-mesh.ts": {
-    "mtime": 1796781995.7912307,
-    "seen": 1796789208.1820228,
-    "ast_hash": "15f8037524f0f12e86cc6ca33131b27d",
+    "mtime": 1796815843.2691936,
+    "seen": 1796841768.216888,
+    "ast_hash": "9574401830e906e46ee7f8b4770a70c8",
     "semantic_hash": ""
   },
   "src/ui/ContextMenu.tsx": {
@@ -336,9 +336,9 @@
     "semantic_hash": ""
   },
   "src/scene/workshop.ts": {
-    "mtime": 1796787282.779356,
-    "seen": 1796789208.182035,
-    "ast_hash": "d8b6020a5cfa932f26a2d2f3e5934a5b",
+    "mtime": 1796842309.9203715,
+    "seen": 1796842315.097964,
+    "ast_hash": "deff3a5640422bf322c61688372e3585",
     "semantic_hash": ""
   },
   "src/scene/first-person.ts": {
@@ -348,9 +348,9 @@
     "semantic_hash": ""
   },
   "src/scene/rack-mesh.ts": {
-    "mtime": 1796785946.3710947,
-    "seen": 1796789208.18203,
-    "ast_hash": "b042ed14aa78f6b1d8200ac7e27f2b76",
+    "mtime": 1796816828.8869174,
+    "seen": 1796841768.216894,
+    "ast_hash": "f1670d8a0bc0f0986360b5403b9a9d24",
     "semantic_hash": ""
   },
   "src/ui/RackPanel.tsx": {
@@ -390,9 +390,9 @@
     "semantic_hash": ""
   },
   "src/scene/packet-pulse.ts": {
-    "mtime": 1796609890.213954,
-    "seen": 1796610302.7397451,
-    "ast_hash": "88405059eeb71483d9c179c25a5a0809",
+    "mtime": 1796816825.3397605,
+    "seen": 1796841768.216893,
+    "ast_hash": "08e0db55f2fdb0d6d8522bab7da30d38",
     "semantic_hash": ""
   },
   "src/scene/packet-sound.ts": {
@@ -408,9 +408,9 @@
     "semantic_hash": ""
   },
   "src/scene/studio-shaders.ts": {
-    "mtime": 1796789034.8859694,
-    "seen": 1796789208.1820319,
-    "ast_hash": "5a16f8d47f04c28ff601c395fdc6e7db",
+    "mtime": 1796842131.5325613,
+    "seen": 1796842162.63828,
+    "ast_hash": "83cc7fbca26c49955c80f5c071189d0d",
     "semantic_hash": ""
   },
   "package-lock.json": {

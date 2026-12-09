@@ -1,8 +1,8 @@
 import {
-  ACESFilmicToneMapping, BoxGeometry, CanvasTexture, Color, ColorManagement, DirectionalLight, EdgesGeometry, Fog,
-  Group, HemisphereLight, LineBasicMaterial, LineSegments, LinearFilter, LinearSRGBColorSpace, MathUtils, Mesh,
-  MeshBasicMaterial, PCFShadowMap, PerspectiveCamera, Plane, Quaternion, Raycaster, Scene, Sphere, Vector2, Vector3,
-  WebGLRenderer,
+  BoxGeometry, CanvasTexture, Color, ColorManagement, DirectionalLight, EdgesGeometry, Fog,
+  Group, HemisphereLight, LineBasicMaterial, LineSegments, LinearFilter, MathUtils, Mesh,
+  MeshBasicMaterial, NeutralToneMapping, PCFShadowMap, PerspectiveCamera, Plane, Quaternion, Raycaster, Scene, Sphere,
+  SRGBColorSpace, Vector2, Vector3, WebGLRenderer,
 } from 'three'
 import type { CmdSession } from '../cli/cmd'
 import type { CliSession } from '../cli/session'
@@ -31,13 +31,15 @@ import { buildPhysicalCabinet, type PhysicalCabinet } from './cabinet-mesh'
 import { CABLE_COLORS, CableView, HANDLE_NODE, type CableColor } from './cable-view'
 import {
   buildHardware, DEFAULT_LAYOUT, DEVICE_FOOTPRINTS, type DeviceLayout, type DevicePose, type Hardware,
-  type MovableDeviceId, type PortView,
+  type MovableDeviceId, type PortView, setPortLed,
+  applyShellEnvironment,
 } from './devices'
 import { OrbitCamera } from './orbit-camera'
 import { PacketPulseSystem, type PulseHop, pulseHopDuration } from './packet-pulse'
 import { playCablePlug, playCableUnplug, unlockPacketAudio } from './packet-sound'
 import { buildPhysicalRack, RACK_SLOT_COUNT, type PhysicalRack, type RackMountKind } from './rack-mesh'
 import { createSoftStudioEnvironment, installStudioShaders } from './studio-shaders'
+import { setTextureMaxAnisotropy } from './textures'
 import { setVectorTextInvalidator } from './vector-text'
 import { buildWorkshop } from './workshop'
 
@@ -179,20 +181,22 @@ export class LabEngine {
     private readonly laptopCmd: CmdSession,
   ) {
     const { scene, camera } = this
-    scene.background = new Color(0xf0e5d2)
-    scene.fog = new Fog(0xf0e5d2, 62, 150)
+    scene.background = new Color(0xe3e9f0)
+    scene.fog = new Fog(0xe3e9f0, 62, 150)
     camera.position.set(1.0, 11.4, 26.8)
 
     const r = (this.renderer = new WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }))
-    r.outputColorSpace = LinearSRGBColorSpace
+    r.outputColorSpace = SRGBColorSpace
     r.shadowMap.enabled = true
     r.shadowMap.type = PCFShadowMap
     r.shadowMap.autoUpdate = false // refreshed only when a shadow caster moves
-    r.toneMapping = ACESFilmicToneMapping
-    r.toneMappingExposure = 1.02
+    r.toneMapping = NeutralToneMapping
+    r.toneMappingExposure = 0.78
+    setTextureMaxAnisotropy(r.capabilities.getMaxAnisotropy())
     container.appendChild(r.domElement)
     scene.environment = createSoftStudioEnvironment(r)
-    scene.environmentIntensity = 0.30
+    applyShellEnvironment(scene.environment)
+    scene.environmentIntensity = 0.38
 
     const c = (this.controls = new OrbitCamera(camera, {
       domElement: r.domElement,
@@ -211,19 +215,19 @@ export class LabEngine {
     }))
     c.syncFromLookAt(new Vector3(0.8, 1.4, 3.9))
 
-    const hemi = new HemisphereLight(0xf8fbff, 0xebe2d5, 0.56 * Math.PI)
-    const key = new DirectionalLight(0xfffcf5, 1.04 * Math.PI)
-    key.position.set(7, 17, 10)
+    const hemi = new HemisphereLight(0xe4eeff, 0xc8d1db, 0.16 * Math.PI)
+    const key = new DirectionalLight(0xf3f7ff, 1.02 * Math.PI)
+    key.position.set(8.5, 15.5, 9.5)
     key.castShadow = true
-    key.shadow.mapSize.set(2048, 2048)
-    Object.assign(key.shadow.camera, { near: 2, far: 96, left: -40, right: 40, top: 30, bottom: -30 })
-    key.shadow.radius = 3.2
+    key.shadow.mapSize.set(4096, 4096)
+    Object.assign(key.shadow.camera, { near: 4, far: 64, left: -30, right: 41, top: 22, bottom: -22 })
+    key.shadow.radius = 1.8
     key.shadow.intensity = 1.0
-    key.shadow.bias = -0.0003
-    key.shadow.normalBias = 0.032
-    const fill = new DirectionalLight(0xe6f0ff, 0.26 * Math.PI)
+    key.shadow.bias = -0.00012
+    key.shadow.normalBias = 0.008
+    const fill = new DirectionalLight(0xc6daff, 0.14 * Math.PI)
     fill.position.set(-11, 10, -5)
-    const rim = new DirectionalLight(0xf0f6ff, 0.14 * Math.PI)
+    const rim = new DirectionalLight(0xdce8ff, 0.12 * Math.PI)
     rim.position.set(-2, 9, -15)
     scene.add(hemi, key, fill, rim)
 
@@ -306,6 +310,7 @@ export class LabEngine {
     r.domElement.addEventListener('webglcontextrestored', () => {
       this.scene.environment?.dispose()
       this.scene.environment = createSoftStudioEnvironment(this.renderer)
+      applyShellEnvironment(this.scene.environment)
       this.renderer.shadowMap.needsUpdate = true
       this.invalidate()
     })
@@ -330,6 +335,7 @@ export class LabEngine {
     canvas.width = 640
     canvas.height = 384
     const tex = new CanvasTexture(canvas)
+    tex.colorSpace = SRGBColorSpace
     tex.minFilter = tex.magFilter = LinearFilter
     tex.generateMipmaps = false
     const mat = new MeshBasicMaterial({ map: tex })
@@ -1331,9 +1337,7 @@ export class LabEngine {
     const lp = this.session.lab.ports.find((p) => p.id === view.id)
     if (!lp) return
     const [color, emissive, intensity] = LEDS[ledState(this.session.lab, lp)]
-    view.led.color.setHex(color)
-    view.led.emissive.setHex(emissive)
-    view.led.emissiveIntensity = intensity
+    setPortLed(view, color, emissive, intensity)
   }
 
   private findDeviceByIp(ip: string): string | null {
@@ -1490,9 +1494,7 @@ export class LabEngine {
       const view = this.port(p.id)
       if (!view) continue
       const [color, emissive, intensity] = LEDS[ledState(lab, p)]
-      view.led.color.setHex(color)
-      view.led.emissive.setHex(emissive)
-      view.led.emissiveIntensity = intensity
+      setPortLed(view, color, emissive, intensity)
     }
 
     const net = lab.network

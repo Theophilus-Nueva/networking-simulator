@@ -2,7 +2,7 @@ import { Group, Mesh, MeshBasicMaterial, type Scene, SphereGeometry, Vector3 } f
 import type { TrafficKind } from '../network/traffic'
 import { NODES } from '../physics/constants'
 import type { CableView } from './cable-view'
-import type { PortView } from './devices'
+import { type PortView, setPortLed } from './devices'
 import { playPacketArrive, playPacketSend } from './packet-sound'
 
 export type PulseHop =
@@ -362,11 +362,9 @@ export class PacketPulseSystem {
         continue
       }
       if (blink.elapsed < 0.08) {
-        blink.port.led.color.setHex(blink.colorHex)
-        blink.port.led.emissive.setHex(blink.colorHex)
-        blink.port.led.emissiveIntensity = 4.6
+        setPortLed(blink.port, blink.colorHex, blink.colorHex, 4.6)
       } else {
-        blink.port.led.emissiveIntensity = 0.25
+        setPortLed(blink.port, blink.colorHex, blink.colorHex, 0.25)
       }
     }
 

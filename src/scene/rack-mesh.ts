@@ -1,10 +1,11 @@
 import {
   BoxGeometry, type BufferGeometry, Group, type Material, Mesh,
-  MeshBasicMaterial, type Object3D, Quaternion, type Scene, Vector3,
+  MeshBasicMaterial, type Object3D, PlaneGeometry, Quaternion, type Scene, Vector3,
 } from 'three'
 import { Text } from 'troika-three-text'
-import { StaticBatch, std } from './batch'
+import { metal, StaticBatch, std } from './batch'
 import { buildDeviceDisplayModel, type DevicePose, type PanelView } from './devices'
+import { createLedGlowTexture } from './textures'
 import { createVectorText } from './vector-text'
 import { WORKSHOP_FLOOR_Y } from './workshop'
 
@@ -41,10 +42,10 @@ export function buildPhysicalRack(scene: Scene): PhysicalRack {
   root.rotation.y = RACK_ROT_Y
   scene.add(root)
 
-  const steelDark = std(0x1e293b, 0.46, 0.38)
-  const steelFrame = std(0x334155, 0.44, 0.35)
-  const steelShelf = std(0x475569, 0.48, 0.32)
-  const aluminum = std(0xdbe3ec, 0.30, 0.46)
+  const steelDark = std(0x1e293b, 0.46, 0)
+  const steelFrame = std(0x334155, 0.44, 0)
+  const steelShelf = std(0x475569, 0.48, 0)
+  const aluminum = metal(0xdce3ec, 0.30)
   const pwrGlow = new MeshBasicMaterial({ color: 0x10b981 })
   const skyGlow = new MeshBasicMaterial({ color: 0x38bdf8 })
 
@@ -90,6 +91,28 @@ export function buildPhysicalRack(scene: Scene): PhysicalRack {
   part(frameGroup, new BoxGeometry(4.76, 1.9, 0.14), steelDark, [0, -5.8, 2.02], 'r')
   part(frameGroup, new BoxGeometry(0.18, 0.10, 0.04), pwrGlow, [-1.95, -5.45, 2.10])
   part(frameGroup, new BoxGeometry(0.18, 0.10, 0.04), skyGlow, [-1.62, -5.45, 2.10])
+  const rackGlowTex = createLedGlowTexture()
+  const rackGlowGeo = new PlaneGeometry(1, 1)
+  for (const [gx, color] of [[-1.95, 0x10b981], [-1.62, 0x38bdf8]] as const) {
+    const gm = new Mesh(
+      rackGlowGeo,
+      new MeshBasicMaterial({
+        map: rackGlowTex,
+        color,
+        transparent: true,
+        opacity: 0.36,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      }),
+    )
+    gm.position.set(gx, -5.45, 2.126)
+    gm.scale.set(0.42, 0.42, 1)
+    gm.renderOrder = 2
+    gm.raycast = () => {}
+    root.add(gm)
+  }
   part(frameGroup, new BoxGeometry(4.76, 0.62, 0.14), steelDark, [0, -1.35, 2.02], 'r')
   for (let i = 0; i < 6; i++) {
     part(frameGroup, new BoxGeometry(0.24, 0.24, 0.04), steelShelf, [-1.4 + i * 0.56, -1.35, 2.10])

@@ -12,7 +12,7 @@ const WRAP_DOT_NL = `\tfloat rawDotNL = dot( geometryNormal, directLight.directi
 \tfloat dotNL = saturate( rawDotNL );
 \tfloat dotNLWrap = saturate( ( rawDotNL + 0.22 ) / 1.22 );
 \tvec3 irradiance = dotNL * directLight.color;
-\tvec3 diffuseIrradiance = mix( dotNL, dotNLWrap, 0.72 ) * directLight.color;`
+\tvec3 diffuseIrradiance = mix( dotNL, dotNLWrap, 0.35 ) * directLight.color;`
 
 const ORIG_DIRECT_DIFFUSE = 'reflectedLight.directDiffuse += irradiance * diffuseBRDF * ( 1.0 - F );'
 const WRAP_DIRECT_DIFFUSE = 'reflectedLight.directDiffuse += diffuseIrradiance * diffuseBRDF * ( 1.0 - F );'
@@ -25,21 +25,14 @@ const ORIG_PCF_FIVE_TAP = `shadow = (
 \t\t\t\t\ttexture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( 4, 5, phi ) * radius, shadowCoord.z ) )
 \t\t\t\t) * 0.2;`
 
-const PCF_DUAL_PENUMBRA = `float innerSum = 0.0;
-\t\t\t\tvec2 innerRadius = radius * 0.28;
-\t\t\t\tfor ( int i = 0; i < 6; i ++ ) {
-\t\t\t\t\tinnerSum += texture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( i, 6, phi ) * innerRadius, shadowCoord.z ) );
+const PCF_DUAL_PENUMBRA = `float sum = 0.0;
+\t\t\t\tfloat wSum = 0.0;
+\t\t\t\tfor ( int i = 0; i < 16; i ++ ) {
+\t\t\t\t\tfloat w = 1.0 - 0.45 * ( float( i ) / 15.0 );
+\t\t\t\t\tsum += texture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( i, 16, phi ) * radius, shadowCoord.z ) ) * w;
+\t\t\t\t\twSum += w;
 \t\t\t\t}
-\t\t\t\tfloat outerSum = 0.0;
-\t\t\t\tvec2 outerRadius = radius * 1.25;
-\t\t\t\tfloat outerPhi = phi + 1.0472;
-\t\t\t\tfor ( int i = 0; i < 10; i ++ ) {
-\t\t\t\t\touterSum += texture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( i, 10, outerPhi ) * outerRadius, shadowCoord.z ) );
-\t\t\t\t}
-\t\t\t\tfloat innerS = clamp( innerSum / 6.0, 0.0, 1.0 );
-\t\t\t\tfloat outerS = clamp( outerSum / 10.0, 0.0, 1.0 );
-\t\t\t\tfloat outerSoft = outerS > 0.0 ? pow( outerS, 0.72 ) : 0.0;
-\t\t\t\tshadow = mix( innerS, outerSoft, 0.34 );`
+\t\t\t\tshadow = clamp( sum / wSum, 0.0, 1.0 );`
 
 /**
  * Patches Three.js built-in PBR and PCF shadow chunks once before shader compilation
@@ -74,9 +67,9 @@ export function createSoftStudioEnvironment(renderer: WebGLRenderer): Texture {
   const domeGeo = new SphereGeometry(24, 24, 16)
   const pos = domeGeo.attributes.position
   const colors = new Float32Array(pos.count * 3)
-  const zenith = new Color(0xf4f7fb)
-  const horizon = new Color(0xdce3ec)
-  const floor = new Color(0xd2c7b8)
+  const zenith = new Color(0xe4eefc)
+  const horizon = new Color(0xdce2ea)
+  const floor = new Color(0xc3cbd5)
   const c = new Color()
 
   for (let i = 0; i < pos.count; i++) {
@@ -105,11 +98,16 @@ export function createSoftStudioEnvironment(renderer: WebGLRenderer): Texture {
     envScene.add(m)
   }
 
-  // Overhead softbox, cool left fill, warm right fill, and subtle rear rim strip
-  addCard([1.58, 1.56, 1.52], [3, 18, 4], [22, 16])
-  addCard([1.15, 1.24, 1.38], [-18, 8, -4], [18, 12])
-  addCard([1.22, 1.18, 1.10], [18, 6, 4], [16, 10])
+  // Overhead softbox, cool left fill, neutral-cool right fill, rear rim strip, and front upper bounce card
+  addCard([1.52, 1.57, 1.64], [3, 18, 4], [22, 16])
+  addCard([1.10, 1.24, 1.44], [-18, 8, -4], [18, 12])
+  addCard([1.20, 1.25, 1.34], [18, 6, 4], [16, 10])
   addCard([1.35, 1.40, 1.48], [-2, 11, -18], [20, 7])
+  addCard([1.44, 1.48, 1.55], [-2, 11, 18], [20, 7])
+  // Near-black contrast cards so bare metals reflect crisp darks
+  addCard([0.08, 0.08, 0.09], [20, 6, -12], [4, 14])
+  addCard([0.08, 0.08, 0.09], [-20, 5, 10], [4, 14])
+  addCard([0.12, 0.12, 0.14], [4, 1.5, 20], [10, 2.2])
 
   const pmrem = new PMREMGenerator(renderer)
   const rt = pmrem.fromScene(envScene, 0.05)

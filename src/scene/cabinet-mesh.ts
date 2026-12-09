@@ -4,7 +4,7 @@ import {
 } from 'three'
 import { MAX_DEVICES, MAX_PER_KIND } from '../network/lab'
 import type { DeviceKind } from '../network/types'
-import { StaticBatch, std } from './batch'
+import { metal, StaticBatch, std } from './batch'
 import { buildDeviceDisplayModel, type PanelView } from './devices'
 import { createVectorText } from './vector-text'
 import { WORKSHOP_FLOOR_Y } from './workshop'
@@ -56,11 +56,11 @@ export function buildPhysicalCabinet(scene: Scene): PhysicalCabinet {
   root.rotation.y = CABINET_ROT_Y
   scene.add(root)
 
-  const oakLight = std(0xc5823f, 0.62, 0.02)
-  const oakEdge = std(0xae6c32, 0.68, 0.02)
-  const steel = std(0x334155, 0.42, 0.35)
-  const silver = std(0xdbe3ec, 0.28, 0.45)
-  const backMat = std(0xb9783a, 0.72, 0.02)
+  const oakLight = std(0xc5823f, 0.62, 0)
+  const oakEdge = std(0xae6c32, 0.68, 0)
+  const steel = std(0x334155, 0.42, 0)
+  const silver = metal(0xdce3ec, 0.28)
+  const backMat = std(0xb9783a, 0.72, 0)
   const ledStrip = new MeshStandardMaterial({
     color: 0xfffbeb, emissive: 0xfef3c7, emissiveIntensity: 0.95, roughness: 0.3,
   })
@@ -95,7 +95,7 @@ export function buildPhysicalCabinet(scene: Scene): PhysicalCabinet {
   part(frameGroup, new BoxGeometry(18.00, lowerH, 4.96), oakLight, [0, lowerCY, 0], 'cr')
   part(frameGroup, new BoxGeometry(18.20, 0.22, 5.12), oakEdge, [0, -0.11, 0.02], 'cr')
   for (const side of [-1, 1] as const) {
-    part(frameGroup, new BoxGeometry(8.72, lowerH - 0.36, 0.14), std(0x475569, 0.55, 0.14), [side * 4.44, lowerCY - 0.08, 2.48], 'cr')
+    part(frameGroup, new BoxGeometry(8.72, lowerH - 0.36, 0.14), std(0x475569, 0.55, 0), [side * 4.44, lowerCY - 0.08, 2.48], 'cr')
     part(frameGroup, new BoxGeometry(0.14, 1.35, 0.12), silver, [side * 0.52, lowerCY + 1.6, 2.60])
   }
   // Vertical center divider between left/right shelf bays
@@ -120,10 +120,10 @@ export function buildPhysicalCabinet(scene: Scene): PhysicalCabinet {
   }
 
   // Labels: header plaque + shelf bay lip plaques on bright slate backing plates
-  part(frameGroup, new BoxGeometry(4.4, 0.52, 0.03), std(0xe2e8f0, 0.45, 0.1), [0, 11.78, 2.495])
+  part(frameGroup, new BoxGeometry(4.4, 0.52, 0.03), std(0xe2e8f0, 0.45, 0), [0, 11.78, 2.495])
   root.add(createVectorText({ text: 'CABINET', fontSize: 0.30, position: [0, 11.78, 2.52] }))
   for (const spec of SHELF_SPECS) {
-    part(frameGroup, new BoxGeometry(spec.bayW ? 2.4 : 2.8, 0.24, 0.03), std(0xe2e8f0, 0.45, 0.1), [spec.x, spec.y - 0.10, 2.455])
+    part(frameGroup, new BoxGeometry(spec.bayW ? 2.4 : 2.8, 0.24, 0.03), std(0xe2e8f0, 0.45, 0), [spec.x, spec.y - 0.10, 2.455])
     root.add(createVectorText({ text: spec.label, fontSize: 0.155, blue: !!spec.blue, position: [spec.x, spec.y - 0.10, 2.48] }))
   }
 

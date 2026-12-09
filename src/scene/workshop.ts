@@ -4,7 +4,7 @@ import {
 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { CABLE_RADIUS, DESK_DEPTH, DESK_WIDTH } from '../physics/constants'
-import { getCableOutlineMaterial, StaticBatch, std } from './batch'
+import { getCableOutlineMaterial, metal, StaticBatch, std } from './batch'
 import { buildPlug, CABLE_COLORS, type CableColor } from './cable-view'
 import {
   createPlasterWallTexture, createVentGridTexture, createWhiteboardTexture, createWorkshopFloorTexture,
@@ -50,34 +50,34 @@ export function buildWorkshop(scene: Scene) {
     return m
   }
 
-  // Warm plaster walls separated by hue & level from device tops, paired with a cooler mid-slate dado
+  // Cool grey plaster walls separated by hue & level from device tops, paired with a cooler mid-slate dado
   const wallMats = new Map<number, MeshStandardMaterial>()
   const wallMatFor = (w: number) => {
     let m = wallMats.get(w)
     if (!m) {
-      const tex = createPlasterWallTexture('#f2d6a6')
+      const tex = createPlasterWallTexture('#e1e6ec')
       tex.repeat.set(w / 8, WALL_H / 8)
-      m = new MeshStandardMaterial({ map: tex, roughness: 0.92, metalness: 0.01 })
+      m = new MeshStandardMaterial({ map: tex, roughness: 0.92, metalness: 0 })
       wallMats.set(w, m)
     }
     return m
   }
-  const wallDado = std(0x7c92ac, 0.88, 0.02)
-  const ceilingMat = std(0xf2e3c8, 0.92, 0.02)
-  const steelDark = std(0x334155, 0.45, 0.35)
-  const steelMid = std(0x64748b, 0.42, 0.38)
-  const aluminum = std(0xdbe3ec, 0.30, 0.48)
-  const oakTrim = std(0xc5823f, 0.62, 0.02)
-  const rubber = std(0x1e293b, 0.85, 0.05)
-  const crateSlate = std(0x475569, 0.55, 0.12)
-  const toolboxRed = std(0xb91c1c, 0.45, 0.18)
+  const wallDado = std(0x7a8591, 0.88, 0)
+  const ceilingMat = std(0xd8dde3, 0.92, 0)
+  const steelDark = std(0x334155, 0.45, 0)
+  const steelMid = std(0x64748b, 0.42, 0)
+  const aluminum = metal(0xdce3ec, 0.30)
+  const oakTrim = std(0x96754d, 0.62, 0)
+  const rubber = std(0x1e293b, 0.85, 0)
+  const crateSlate = std(0x475569, 0.55, 0)
+  const toolboxRed = std(0xb91c1c, 0.45, 0)
   const pwrGlow = new MeshBasicMaterial({ color: 0x10b981 })
   const lampGlow = new MeshBasicMaterial({ color: 0xfffef8 })
   const windowGlow = new MeshBasicMaterial({ color: 0xf4f9ff })
 
   // Textured concrete floor (separate mesh to preserve repeating UV floor grid cleanly)
   const floorTex = createWorkshopFloorTexture()
-  const floorMat = new MeshStandardMaterial({ map: floorTex, roughness: 0.84, metalness: 0.04 })
+  const floorMat = new MeshStandardMaterial({ map: floorTex, roughness: 0.84, metalness: 0 })
   const floorMesh = new Mesh(new PlaneGeometry(ROOM_W, ROOM_D), floorMat)
   floorMesh.rotation.x = -Math.PI / 2
   floorMesh.position.set(ROOM_CX, WORKSHOP_FLOOR_Y, ROOM_CZ)
@@ -157,7 +157,7 @@ export function buildWorkshop(scene: Scene) {
   const pegW = 21.0
   const pegH = 10.4
   part(root, box(pegW + 0.4, pegH + 0.4, 0.22), steelDark, [-1.0, 8.0, backZ(0.28)], 'r')
-  part(root, box(pegW, pegH, 0.24), std(0x475569, 0.72, 0.2), [-1.0, 8.0, backZ(0.30)], 'r')
+  part(root, box(pegW, pegH, 0.24), std(0x475569, 0.72, 0), [-1.0, 8.0, backZ(0.30)], 'r')
   const pegTex = createVentGridTexture(0.55)
   pegTex.repeat = pegTex.repeat.set(pegW * 2.2, pegH * 2.2)
   const pegMat = new MeshStandardMaterial({
@@ -221,7 +221,7 @@ export function buildWorkshop(scene: Scene) {
     pts.push(new Vector3(hx + r, pegY - 1.6, z2), new Vector3(hx + r, rightTailY, z2))
 
     const curve = new CatmullRomCurve3(pts, false, 'centripetal', 0.5)
-    const cableMat = std(CABLE_COLORS[color].hex, isCon ? 0.44 : 0.54, 0.05)
+    const cableMat = std(CABLE_COLORS[color].hex, isCon ? 0.44 : 0.54, 0)
     const tubeGeo = new TubeGeometry(curve, 128, isCon ? 0.036 : CABLE_RADIUS, 8, false)
     pegTubeGeos.push(tubeGeo)
     part(root, tubeGeo, cableMat, [0, 0, 0], 'c')
@@ -240,7 +240,7 @@ export function buildWorkshop(scene: Scene) {
   for (const bx of [-7.5, -1.0, 5.5]) part(root, box(0.22, 0.9, 1.8), steelDark, [bx, 13.7, backZ(1.08)])
   part(root, box(4.2, 1.9, 1.8), aluminum, [-6.0, 15.4, backZ(1.40)], 'c')
   part(root, box(3.4, 1.5, 1.8), crateSlate, [-1.2, 15.2, backZ(1.40)], 'c')
-  part(root, box(4.8, 1.3, 1.8), std(0xe2e8f0, 0.5, 0.1), [4.2, 15.1, backZ(1.40)], 'c')
+  part(root, box(4.8, 1.3, 1.8), std(0xd4d8dc, 0.5, 0), [4.2, 15.1, backZ(1.40)], 'c')
 
   // 3) Studio Topology Whiteboard (right-back: x = +18.5, y = 8.2)
   part(root, box(12.4, 7.6, 0.20), aluminum, [18.5, 8.2, backZ(0.28)], 'r')
@@ -287,13 +287,13 @@ export function buildWorkshop(scene: Scene) {
   // ---- Front Wall (visible when viewing rear of workbench) ----
   // Workshop steel double-height entry door & frosted vision glass
   part(root, box(7.6, 20.0, 0.36), steelDark, [-10, WORKSHOP_FLOOR_Y + 10.0, frontZ(0.24)], 'r')
-  part(root, box(7.0, 19.4, 0.30), std(0x64748b, 0.52, 0.25), [-10, WORKSHOP_FLOOR_Y + 9.7, frontZ(0.30)], 'r')
+  part(root, box(7.0, 19.4, 0.30), std(0x64748b, 0.52, 0), [-10, WORKSHOP_FLOOR_Y + 9.7, frontZ(0.30)], 'r')
   part(root, new PlaneGeometry(3.2, 4.6), windowGlow, [-10, WORKSHOP_FLOOR_Y + 14.5, frontZ(0.48)]).rotation.y = Math.PI
   part(root, box(0.16, 1.3, 0.26), aluminum, [-12.6, WORKSHOP_FLOOR_Y + 9.2, frontZ(0.55)])
   // Wall-mounted bulk cable spool rack on front-right wall
   part(root, box(8.0, 0.32, 2.0), oakTrim, [12, 5.5, frontZ(1.20)], 'cr')
   for (const [sx, hex] of [[9.8, 0x2563eb], [12.0, 0x23272e], [14.2, 0xeab308]] as const) {
-    const spool = part(root, new CylinderGeometry(0.95, 0.95, 1.4, 18), std(hex, 0.55, 0.05), [sx, 6.65, frontZ(1.20)], 'c')
+    const spool = part(root, new CylinderGeometry(0.95, 0.95, 1.4, 18), std(hex, 0.55, 0), [sx, 6.65, frontZ(1.20)], 'c')
     spool.rotation.z = Math.PI / 2
     part(root, new CylinderGeometry(1.18, 1.18, 0.10, 18), steelDark, [sx - 0.72, 6.65, frontZ(1.20)]).rotation.z = Math.PI / 2
     part(root, new CylinderGeometry(1.18, 1.18, 0.10, 18), steelDark, [sx + 0.72, 6.65, frontZ(1.20)]).rotation.z = Math.PI / 2

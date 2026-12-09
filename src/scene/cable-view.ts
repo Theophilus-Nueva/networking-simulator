@@ -1,20 +1,20 @@
 import {
-  BoxGeometry, BufferAttribute, BufferGeometry, CylinderGeometry, EdgesGeometry, Group, LineSegments, Matrix4, Mesh,
+  BoxGeometry, BufferAttribute, BufferGeometry, Color, CylinderGeometry, EdgesGeometry, Group, LineSegments, Matrix4, Mesh,
   type MeshBasicMaterial, MeshStandardMaterial, Quaternion, type Scene, Vector3,
 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { CableBody } from '../physics/cable'
 import { CABLE_RADIUS, type CableLengthKey, NODES, PLUG_RADIUS } from '../physics/constants'
-import { getCableOutlineMaterial, getOutlineMaterial, std, tint } from './batch'
+import { getCableOutlineMaterial, getOutlineMaterial, metal, std, tint } from './batch'
 import type { PortView } from './devices'
 
 export type CableColor = 'gray' | 'blue' | 'yellow' | 'red' | 'console'
 export const CABLE_COLORS: Record<CableColor, { name: string; hex: number; boot: number }> = {
-  gray: { name: 'Dark Gray', hex: 0x23272e, boot: 0x16191e },
-  blue: { name: 'Blue', hex: 0x2563eb, boot: 0x1d4ed8 },
-  yellow: { name: 'Yellow', hex: 0xeab308, boot: 0xca8a04 },
+  gray: { name: 'Dark Gray', hex: 0x16191e, boot: 0x0f1114 },
+  blue: { name: 'Blue', hex: 0x2f7bff, boot: 0x1f5fe0 },
+  yellow: { name: 'Yellow', hex: 0xf2b800, boot: 0xcc9900 },
   red: { name: 'Red', hex: 0xe11d48, boot: 0xbe123c },
-  console: { name: 'Console', hex: 0x56a8ec, boot: 0x4596db },
+  console: { name: 'Console', hex: 0x0a56c8, boot: 0x0844a3 },
 }
 
 const RAD = 12
@@ -52,9 +52,33 @@ const usbParts = once(() => {
     tipEdges: new EdgesGeometry(tip, 28),
     cutouts: mergeGeometries([-0.048, 0.048].map((x) => box(0.032, 0.012, 0.032, x, 0.038, 0.365))),
     wafer: box(0.165, 0.024, 0.04, 0, -0.012, 0.405),
-    tipMat: new MeshStandardMaterial({ color: 0xf4f7fb, roughness: 0.25, metalness: 0.28, emissive: 0x333c48, emissiveIntensity: 0.24 }),
+    tipMat: metal(0xeef2f6, 0.25),
   }
 })
+
+const jacketCache = new Map<string, MeshStandardMaterial>()
+/** Cable jacket: matte, with a faint self-glow in its own colour so the shadow side never goes muddy. */
+function cableJacketMat(hex: number, roughness: number): MeshStandardMaterial {
+  const key = `${hex}|${roughness}`
+  let m = jacketCache.get(key)
+  if (!m) {
+    const color = new Color(hex)
+    m = new MeshStandardMaterial({ color, roughness, metalness: 0, emissive: color, emissiveIntensity: 0.06, dithering: true })
+    // Round-tube shading: darken the jacket towards its silhouette edges and on the side facing away from
+    // the key light, so a thin cable reads as a shaded cylinder (the shadow map is too coarse to do this).
+    m.customProgramCacheKey = () => 'cable-jacket'
+    m.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <opaque_fragment>',
+        `float facing = abs( dot( normalize( normal ), normalize( vViewPosition ) ) );
+	outgoingLight *= mix( 0.42, 1.0, smoothstep( 0.0, 0.75, facing ) );
+	#include <opaque_fragment>`,
+      )
+    }
+    jacketCache.set(key, m)
+  }
+  return m
+}
 
 const STRANDS = [0xf8fafc, 0x38bdf8, 0xf59e0b, 0x22c55e, 0xef4444, 0x1e293b, 0xeab308, 0x92400e]
 const rj45Parts = once(() => {
@@ -69,8 +93,8 @@ const rj45Parts = once(() => {
     head,
     headEdges: new EdgesGeometry(head, 28),
     clip: mergeGeometries([box(0.062, 0.026, 0.18, 0, 0.092, 0.155, 0.24), box(0.072, 0.032, 0.035, 0, 0.118, 0.075)]),
-    headMat: new MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.18, metalness: 0.08, transparent: true, opacity: 0.8 }),
-    consoleHeadMat: new MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.18, metalness: 0.08, transparent: true, opacity: 0.62 }),
+    headMat: new MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.18, metalness: 0, transparent: true, opacity: 0.8 }),
+    consoleHeadMat: new MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.18, metalness: 0, transparent: true, opacity: 0.62 }),
   }
 })
 
@@ -91,7 +115,7 @@ export function buildPlug(color: CableColor, end: 0 | 1): Group {
     l.raycast = () => {}
     g.add(l)
   }
-  const boot = std(spec.boot, con ? 0.4 : 0.46, 0.05)
+  const boot = std(spec.boot, con ? 0.4 : 0.46, 0)
   if (con && end === 0) {
     const p = usbParts()
     add(p.body, boot, true)
@@ -112,7 +136,7 @@ export function buildPlug(color: CableColor, end: 0 | 1): Group {
     add(p.boot, boot, true)
     add(p.jacket, std(spec.hex, 0.55))
   }
-  add(p.contacts, std(0xf59e0b, 0.28, 0.88))
+  add(p.contacts, metal(0xf59e0b, 0.28))
   const head = con ? p.consoleHeadMat : p.headMat
   add(p.head, head, true)
   addOutline(p.headEdges)
@@ -190,7 +214,7 @@ export class CableView {
     geo.setAttribute('position', new BufferAttribute(this.positions, 3).setUsage(35048))
     geo.setAttribute('normal', new BufferAttribute(this.normals, 3).setUsage(35048))
     geo.setIndex(new BufferAttribute(tubeIndex(), 1))
-    this.tube = new Mesh(geo, std(CABLE_COLORS[color].hex, body.isConsole ? 0.44 : 0.58, 0.04))
+    this.tube = new Mesh(geo, cableJacketMat(CABLE_COLORS[color].hex, body.isConsole ? 0.44 : 0.58))
     this.tube.castShadow = this.tube.receiveShadow = true
     this.tube.frustumCulled = false
     this.outline = new Mesh(geo, getCableOutlineMaterial())

@@ -9,6 +9,7 @@ interface Bucket { material: Material; cast: boolean; receive: boolean; geos: Bu
 
 let outlineMat: LineBasicMaterial | null = null
 let cableOutlineMat: MeshBasicMaterial | null = null
+let deviceSilhouetteMat: MeshBasicMaterial | null = null
 const tmpSize = new Vector3()
 
 /** Shared subtle crease/silhouette outline material with a tiny clip-space Z bias to avoid z-fighting. */
@@ -17,7 +18,7 @@ export function getOutlineMaterial(): LineBasicMaterial {
     outlineMat = new LineBasicMaterial({
       color: 0x1e293b,
       transparent: true,
-      opacity: 0.24,
+      opacity: 0.30,
       depthWrite: false,
     })
     outlineMat.onBeforeCompile = (shader) => {
@@ -37,10 +38,10 @@ export function getOutlineMaterial(): LineBasicMaterial {
 export function getCableOutlineMaterial(): MeshBasicMaterial {
   if (!cableOutlineMat) {
     cableOutlineMat = new MeshBasicMaterial({
-      color: 0x334155,
+      color: 0x1e293b,
       side: BackSide,
       transparent: true,
-      opacity: 0.16,
+      opacity: 0.36,
       depthWrite: false,
     })
     cableOutlineMat.customProgramCacheKey = () => 'cable-outline'
@@ -57,6 +58,32 @@ export function getCableOutlineMaterial(): MeshBasicMaterial {
     }
   }
   return cableOutlineMat
+}
+
+/** Shared distance-adaptive inverted-hull silhouette outline for rounded device enclosures. */
+export function getDeviceSilhouetteMaterial(): MeshBasicMaterial {
+  if (!deviceSilhouetteMat) {
+    deviceSilhouetteMat = new MeshBasicMaterial({
+      color: 0x1e293b,
+      side: BackSide,
+      transparent: true,
+      opacity: 0.26,
+      depthWrite: false,
+    })
+    deviceSilhouetteMat.customProgramCacheKey = () => 'device-silhouette-outline'
+    deviceSilhouetteMat.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader.replace(
+        '#include <project_vertex>',
+        `vec4 mvPosition = modelViewMatrix * vec4( transformed, 1.0 );
+\tfloat dist = length( mvPosition.xyz );
+\tvec3 viewNormal = normalize( normalMatrix * normal );
+\tfloat thick = clamp( dist * 0.00072, 0.0032, 0.016 );
+\tmvPosition.xyz += viewNormal * thick;
+\tgl_Position = projectionMatrix * mvPosition;`,
+      )
+    }
+  }
+  return deviceSilhouetteMat
 }
 
 function shouldOutline(geo: BufferGeometry, transformed: BufferGeometry, material: Material): boolean {
@@ -77,6 +104,7 @@ function shouldOutline(geo: BufferGeometry, transformed: BufferGeometry, materia
 export class StaticBatch {
   private buckets = new Map<string, Bucket>()
   private edgeGeos: BufferGeometry[] = []
+  private hullGeos: BufferGeometry[] = []
 
   add(
     geo: BufferGeometry,
@@ -91,9 +119,14 @@ export class StaticBatch {
     b.geos.push(g)
 
     if (outline && shouldOutline(geo, g, material)) {
-      const edges = new EdgesGeometry(g, 28)
-      if (edges.attributes.position && edges.attributes.position.count > 0) this.edgeGeos.push(edges)
-      else edges.dispose()
+      if (geo.type === 'RoundedBoxGeometry') {
+        g.boundingBox?.getSize(tmpSize)
+        if (Math.min(tmpSize.x, tmpSize.y, tmpSize.z) >= 0.071) this.hullGeos.push(g.clone())
+      } else {
+        const edges = new EdgesGeometry(g, 28)
+        if (edges.attributes.position && edges.attributes.position.count > 0) this.edgeGeos.push(edges)
+        else edges.dispose()
+      }
     }
   }
 
@@ -108,12 +141,22 @@ export class StaticBatch {
   build(): Group {
     const group = new Group()
     for (const { material, cast, receive, geos } of this.buckets.values()) {
-      const mesh = new Mesh(mergeGeometries(geos), material)
+      const hasIdx = geos.some((g) => g.index !== null)
+      const hasNonIdx = geos.some((g) => g.index === null)
+      const norm = hasIdx && hasNonIdx
+        ? geos.map((g) => {
+          if (g.index === null) return g
+          const nonIdx = g.toNonIndexed()
+          g.dispose()
+          return nonIdx
+        })
+        : geos
+      const mesh = new Mesh(mergeGeometries(norm), material)
       mesh.castShadow = cast
       mesh.receiveShadow = receive
       mesh.matrixAutoUpdate = false
       group.add(mesh)
-      geos.forEach((g) => g.dispose())
+      norm.forEach((g) => g.dispose())
     }
     this.buckets.clear()
 
@@ -125,6 +168,17 @@ export class StaticBatch {
       group.add(lines)
       this.edgeGeos.forEach((g) => g.dispose())
       this.edgeGeos = []
+    }
+    if (this.hullGeos.length > 0) {
+      const hull = new Mesh(mergeGeometries(this.hullGeos), getDeviceSilhouetteMaterial())
+      hull.matrixAutoUpdate = false
+      hull.renderOrder = 1
+      hull.castShadow = false
+      hull.receiveShadow = false
+      hull.raycast = () => {}
+      group.add(hull)
+      this.hullGeos.forEach((g) => g.dispose())
+      this.hullGeos = []
     }
     return group
   }
@@ -145,5 +199,22 @@ export function std(color: number, roughness: number, metalness = 0): MeshStanda
   const key = `${color}|${roughness}|${metalness}`
   let m = cache.get(key)
   if (!m) cache.set(key, (m = new MeshStandardMaterial({ color, roughness, metalness, dithering: true })))
+  return m
+}
+
+const metalCache = new Map<string, MeshStandardMaterial>()
+/** Shared bare-metal material with its own cache and lifted albedo for the soft studio rig. */
+export function metal(color: number, roughness: number): MeshStandardMaterial {
+  const key = `${color}|${roughness}`
+  let m = metalCache.get(key)
+  if (!m) {
+    m = new MeshStandardMaterial({
+      color: new Color(color).multiplyScalar(1.55),
+      roughness,
+      metalness: 1,
+      dithering: true,
+    })
+    metalCache.set(key, m)
+  }
   return m
 }

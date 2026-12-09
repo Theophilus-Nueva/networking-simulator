@@ -1,4 +1,11 @@
-import { CanvasTexture, NoColorSpace, RepeatWrapping } from 'three'
+import { CanvasTexture, NoColorSpace, RepeatWrapping, SRGBColorSpace } from 'three'
+
+let textureMaxAnisotropy = 8
+
+/** Sets the anisotropic filtering level for all newly created canvas textures. */
+export function setTextureMaxAnisotropy(max: number) {
+  textureMaxAnisotropy = Math.max(1, max)
+}
 
 function canvas2d(w: number, h: number) {
   const canvas = document.createElement('canvas')
@@ -9,13 +16,13 @@ function canvas2d(w: number, h: number) {
 
 export function createOakWoodTexture() {
   const { canvas, ctx } = canvas2d(1024, 1024)
-  // Warm light oak base
-  ctx.fillStyle = '#c5823f';
+  // Light oak base, toned down from orange
+  ctx.fillStyle = '#b28252';
   ctx.fillRect(0, 0, 1024, 1024);
 
   const plankCount = 8;
   const plankH = 1024 / plankCount;
-  const tones = ['#cf8d49', '#bd7a3a', '#c98642', '#b97636', '#d1914e', '#c17f3d', '#cb8945', '#bc7938'];
+  const tones = ['#bc8d5c', '#ab7a4c', '#b68655', '#a77648', '#bf9160', '#af7f4f', '#b88958', '#aa794a'];
 
   for (let p = 0; p < plankCount; p++) {
     const y0 = p * plankH;
@@ -59,13 +66,13 @@ export function createOakWoodTexture() {
   const tex = new CanvasTexture(canvas)
   tex.wrapS = tex.wrapT = RepeatWrapping
   tex.repeat.set(3.2, 1.6)
-  tex.anisotropy = 8
+  tex.anisotropy = textureMaxAnisotropy
   tex.colorSpace = NoColorSpace
   return tex
 }
 
 /** Seamless flat-painted warm plaster drift map for workshop walls (zero per-pixel noise). */
-export function createPlasterWallTexture(baseHex = '#f2d6a6', maxAnisotropy = 8) {
+export function createPlasterWallTexture(baseHex = '#e1e6ec', maxAnisotropy = textureMaxAnisotropy) {
   const S = 512
   const { canvas, ctx: g } = canvas2d(S, S)
   g.fillStyle = baseHex
@@ -91,13 +98,13 @@ export function createPlasterWallTexture(baseHex = '#f2d6a6', maxAnisotropy = 8)
 
   for (let i = 0; i < 14; i++) {
     const light = r() > 0.45
-    wrapBlotch(U(0, S), U(0, S), U(64, 155), light ? '255,250,240' : '188,162,130', U(0.05, 0.08))
+    wrapBlotch(U(0, S), U(0, S), U(64, 155), light ? '250,252,255' : '186,196,208', U(0.04, 0.07))
   }
 
   const tex = new CanvasTexture(canvas)
   tex.wrapS = tex.wrapT = RepeatWrapping
   tex.anisotropy = maxAnisotropy
-  tex.colorSpace = NoColorSpace
+  tex.colorSpace = SRGBColorSpace
   return tex
 }
 
@@ -134,8 +141,8 @@ export function createVentGridTexture(alpha = 0.56) {
   }
   const tex = new CanvasTexture(canvas)
   tex.wrapS = tex.wrapT = RepeatWrapping
-  tex.anisotropy = 8
-  tex.colorSpace = NoColorSpace
+  tex.anisotropy = textureMaxAnisotropy
+  tex.colorSpace = SRGBColorSpace
   return tex
 }
 
@@ -160,8 +167,8 @@ export function createSlotVentTexture(alpha = 0.72) {
   drawSlot(12, 10, 38, 42, 8)
   const tex = new CanvasTexture(canvas)
   tex.wrapS = tex.wrapT = RepeatWrapping
-  tex.anisotropy = 8
-  tex.colorSpace = NoColorSpace
+  tex.anisotropy = textureMaxAnisotropy
+  tex.colorSpace = SRGBColorSpace
   return tex
 }
 
@@ -219,8 +226,8 @@ export function createWorkshopFloorTexture() {
   const tex = new CanvasTexture(canvas)
   tex.wrapS = tex.wrapT = RepeatWrapping
   tex.repeat.set(9, 7)
-  tex.anisotropy = 8
-  tex.colorSpace = NoColorSpace
+  tex.anisotropy = textureMaxAnisotropy
+  tex.colorSpace = SRGBColorSpace
   return tex
 }
 
@@ -270,6 +277,25 @@ export function createWhiteboardTexture() {
   }
 
   const tex = new CanvasTexture(canvas)
-  tex.anisotropy = 8
+  tex.anisotropy = textureMaxAnisotropy
+  tex.colorSpace = SRGBColorSpace
+  return tex
+}
+
+/** Shared smooth radial glow falloff texture for lit device LEDs and indicators. */
+export function createLedGlowTexture(): CanvasTexture {
+  const S = 64
+  const { canvas, ctx } = canvas2d(S, S)
+  const c = S / 2
+  const gr = ctx.createRadialGradient(c, c, 0, c, c, c)
+  gr.addColorStop(0.0, 'rgba(255,255,255,1)')
+  gr.addColorStop(0.18, 'rgba(255,255,255,0.62)')
+  gr.addColorStop(0.42, 'rgba(255,255,255,0.22)')
+  gr.addColorStop(0.72, 'rgba(255,255,255,0.05)')
+  gr.addColorStop(1.0, 'rgba(255,255,255,0)')
+  ctx.fillStyle = gr
+  ctx.fillRect(0, 0, S, S)
+  const tex = new CanvasTexture(canvas)
+  tex.colorSpace = SRGBColorSpace
   return tex
 }

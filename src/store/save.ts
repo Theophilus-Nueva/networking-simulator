@@ -1,5 +1,5 @@
 import { createDeviceConfigs, createWirelessState } from '../network/lab'
-import type { DeviceConfigs, DeviceKind, WirelessState } from '../network/types'
+import type { DeviceConfigs, DeviceKind, HostIpMode, HostIpSettings, WirelessState } from '../network/types'
 import type { CableLengthKey } from '../physics/constants'
 import type { DeviceLayout } from '../scene/devices'
 
@@ -7,6 +7,8 @@ const KEY = 'network-lab:v1'
 
 export interface SavedCable { color: string; length?: CableLengthKey; ends: [string | null, string | null]; pos: number[] }
 export interface SavedExtraDevice { id: string; kind: DeviceKind; index: number }
+/** A host's chosen addressing: static settings, or DHCP (the lease itself is re-acquired on load). */
+export interface SavedHostIp { ipMode: HostIpMode; staticConfig: HostIpSettings }
 export interface SavedLab {
   configs: DeviceConfigs
   cables: SavedCable[]
@@ -14,6 +16,18 @@ export interface SavedLab {
   layout?: DeviceLayout
   devices?: SavedExtraDevice[]
   extraDevices?: SavedExtraDevice[]
+  hostIp?: Record<string, SavedHostIp>
+}
+
+function validHostIp(entry: unknown): entry is SavedHostIp {
+  if (!entry || typeof entry !== 'object') return false
+  const e = entry as Record<string, unknown>
+  const c = e.staticConfig as Record<string, unknown> | undefined
+  return (
+    (e.ipMode === 'static' || e.ipMode === 'dhcp')
+    && !!c && typeof c === 'object'
+    && ['ip', 'mask', 'gateway', 'dns'].every((k) => typeof c[k] === 'string')
+  )
 }
 
 const VALID_KINDS: DeviceKind[] = ['pc', 'laptop', 'switch', 'router', 'hub', 'wlc', 'ap']
@@ -101,6 +115,12 @@ export function loadLab(): SavedLab | null {
       for (const dev of ['switch', 'router'] as const) {
         if (!validCliConfig(base[dev], data.configs[dev])) return null
       }
+    }
+
+    if (data.hostIp && typeof data.hostIp === 'object') {
+      for (const [id, entry] of Object.entries(data.hostIp)) if (!validHostIp(entry)) delete data.hostIp[id]
+    } else {
+      delete data.hostIp
     }
 
     if (Array.isArray(data.extraDevices)) {

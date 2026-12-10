@@ -1,5 +1,10 @@
+import { useState } from 'react'
 import { session } from '../lab'
+import {
+  releaseHostLease, renewHostLease, setHostDhcp, setHostStatic, validateStaticSettings,
+} from '../network/dhcp'
 import { hostInfo, pcLinkUp } from '../network/reach'
+import type { HostIpSettings } from '../network/types'
 import { activeLaptopAssociation } from '../network/wireless'
 import { useUi } from '../store/ui'
 import { APP_META, type DesktopAppId } from './windows-meta'
@@ -131,7 +136,7 @@ export function NetworkInfoApp({
     : ['terminal', 'cmd', 'browser']
 
   return (
-    <div className="w-full flex-1 min-h-0 overflow-y-auto bg-[#f4f5f7] text-slate-900 font-sans p-[1.1em] flex flex-col gap-[0.85em] select-none">
+    <div className="mac-scroll w-full flex-1 min-h-0 overflow-y-auto bg-[#f4f5f7] text-slate-900 font-sans p-[1.1em] flex flex-col gap-[0.85em] select-none [&>*]:shrink-0">
       <div className="bg-white rounded-[0.85em] border border-slate-200/90 shadow-[0_1px_2px_rgba(15,23,42,0.04)] px-[1em] py-[0.85em] flex items-center justify-between gap-[0.8em]">
         <div className="flex items-center gap-[0.8em] min-w-0">
           <AppIcon app="network" className="w-[2.45em] h-[2.45em] shrink-0" />
@@ -162,15 +167,25 @@ export function NetworkInfoApp({
         <div className="px-[1em] py-[0.8em] grid grid-cols-2 gap-x-[1.1em] gap-y-[0.58em] text-[0.83em] bg-slate-50/50">
           <div>
             <div className="text-slate-400 text-[0.86em]">IPv4 address</div>
-            <div className="font-mono font-medium text-slate-800">{host.ip}</div>
+            <div className="font-mono font-medium text-slate-800">{host.ip === '0.0.0.0' ? '—' : host.ip}</div>
           </div>
           <div>
             <div className="text-slate-400 text-[0.86em]">Subnet mask</div>
-            <div className="font-mono font-medium text-slate-800">{host.mask}</div>
+            <div className="font-mono font-medium text-slate-800">{host.mask === '0.0.0.0' ? '—' : host.mask}</div>
           </div>
           <div>
             <div className="text-slate-400 text-[0.86em]">Default gateway</div>
-            <div className="font-mono font-medium text-slate-800">{host.gateway}</div>
+            <div className="font-mono font-medium text-slate-800">{host.gateway || '—'}</div>
+          </div>
+          <div>
+            <div className="text-slate-400 text-[0.86em]">DNS server</div>
+            <div className="font-mono font-medium text-slate-800">{host.dns || '—'}</div>
+          </div>
+          <div>
+            <div className="text-slate-400 text-[0.86em]">IP assignment</div>
+            <div className="font-medium text-slate-800">
+              {host.ipMode === 'dhcp' ? `Automatic (DHCP)${host.dhcpServer ? ` · ${host.dhcpServer}` : ''}` : 'Manual'}
+            </div>
           </div>
           <div>
             <div className="text-slate-400 text-[0.86em]">Physical address (MAC)</div>
@@ -178,6 +193,8 @@ export function NetworkInfoApp({
           </div>
         </div>
       </div>
+
+      <IpAssignmentCard key={device} device={device} connected={connected} />
 
       <div className="bg-white rounded-[0.85em] border border-slate-200/90 shadow-[0_1px_2px_rgba(15,23,42,0.04)] px-[1em] py-[0.75em] flex flex-wrap items-center justify-between gap-[0.55em]">
         <span className="text-[0.82em] font-medium text-slate-600">Launch tools</span>
@@ -194,6 +211,141 @@ export function NetworkInfoApp({
               <span>{APP_META[id].label}</span>
             </button>
           ))}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+const IP_FIELDS: { key: keyof HostIpSettings; label: string; placeholder: string }[] = [
+  { key: 'ip', label: 'IP address', placeholder: '192.168.1.10' },
+  { key: 'mask', label: 'Subnet mask', placeholder: '255.255.255.0' },
+  { key: 'gateway', label: 'Default gateway', placeholder: 'Optional' },
+  { key: 'dns', label: 'Preferred DNS', placeholder: 'Optional' },
+]
+
+/** Settings-style "Edit IP assignment" card: Automatic (DHCP) or Manual static IPv4. */
+function IpAssignmentCard({ device, connected }: { device: string; connected: boolean }) {
+  useUi((s) => s.wifiRev)
+  useUi((s) => s.terminalRev)
+  const lab = session.lab
+  const host = hostInfo(lab, device)
+  const [mode, setMode] = useState(host.ipMode)
+  const [form, setForm] = useState<HostIpSettings>(() => ({ ...host.staticConfig }))
+  const [note, setNote] = useState<{ tone: 'ok' | 'error'; text: string; ip: string } | null>(null)
+  // A note describes one result; drop it once the address changes for another reason (e.g. a new lease).
+  const message = note && note.ip === hostInfo(lab, device).ip ? note : null
+  const setMessage = (m: { tone: 'ok' | 'error'; text: string } | null) => setNote(m && { ...m, ip: hostInfo(lab, device).ip })
+
+  const apply = () => session.notifyWirelessChanged()
+
+  const save = () => {
+    if (mode === 'dhcp') {
+      const result = host.ipMode === 'dhcp' ? renewHostLease(lab, device) : setHostDhcp(lab, device)
+      apply()
+      setMessage(
+        result === 'ok'
+          ? { tone: 'ok', text: `Leased ${hostInfo(lab, device).ip} from ${hostInfo(lab, device).dhcpServer}.` }
+          : result === 'no-link'
+            ? { tone: 'error', text: 'Set to DHCP. It will get an address once the network is connected.' }
+            : { tone: 'error', text: 'No DHCP server answered, so Windows assigned a 169.254.x.x address.' },
+      )
+      return
+    }
+    const settings = {
+      ip: form.ip.trim(), mask: form.mask.trim(), gateway: form.gateway.trim(), dns: form.dns.trim(),
+    }
+    const err = validateStaticSettings(settings)
+    if (err) {
+      setMessage({ tone: 'error', text: err })
+      return
+    }
+    setHostStatic(lab, device, settings)
+    apply()
+    setMessage({ tone: 'ok', text: 'Static IP settings saved.' })
+  }
+
+  const release = () => {
+    releaseHostLease(lab, device)
+    apply()
+    setMessage({ tone: 'ok', text: 'Lease released. Renew to get a new address.' })
+  }
+
+  const dirty = mode !== host.ipMode
+    || (mode === 'static' && IP_FIELDS.some(({ key }) => form[key].trim() !== host.staticConfig[key]))
+
+  return (
+    <div className="bg-white rounded-[0.85em] border border-slate-200/90 shadow-[0_1px_2px_rgba(15,23,42,0.04)] overflow-hidden">
+      <div className="px-[1em] py-[0.65em] border-b border-slate-100 flex items-center justify-between">
+        <span className="font-semibold text-[0.92em] text-slate-900">Edit IP assignment</span>
+        <span className="text-[0.76em] text-slate-400">IPv4</span>
+      </div>
+      <div className="px-[1em] py-[0.8em] flex flex-col gap-[0.7em] text-[0.83em]" onKeyDown={(e) => e.stopPropagation()}>
+        <div role="radiogroup" aria-label="IP assignment" className="inline-flex self-start rounded-[0.6em] bg-slate-100 p-[0.2em]">
+          {(['dhcp', 'static'] as const).map((m) => (
+            <button
+              key={m}
+              type="button"
+              role="radio"
+              aria-checked={mode === m}
+              onClick={() => { setMode(m); setMessage(null) }}
+              className={`px-[0.85em] py-[0.3em] rounded-[0.45em] font-medium cursor-pointer transition-colors ${
+                mode === m ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              {m === 'dhcp' ? 'Automatic (DHCP)' : 'Manual'}
+            </button>
+          ))}
+        </div>
+
+        {mode === 'static' ? (
+          <div className="grid grid-cols-2 gap-x-[1.1em] gap-y-[0.55em]">
+            {IP_FIELDS.map(({ key, label, placeholder }) => (
+              <label key={key} className="flex flex-col gap-[0.2em]">
+                <span className="text-slate-500 text-[0.9em]">{label}</span>
+                <input
+                  value={form[key]}
+                  placeholder={placeholder}
+                  spellCheck={false}
+                  inputMode="decimal"
+                  onChange={(e) => { setForm((f) => ({ ...f, [key]: e.target.value })); setMessage(null) }}
+                  onKeyDown={(e) => { if (e.key === 'Enter') save() }}
+                  className="font-mono px-[0.55em] py-[0.32em] rounded-[0.45em] border border-slate-300 bg-white text-slate-900 outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-200"
+                />
+              </label>
+            ))}
+          </div>
+        ) : (
+          <p className="text-slate-500 leading-snug">
+            Gets an address, mask, gateway and DNS from a router <span className="font-mono">ip dhcp pool</span> on this
+            {' '}{connected ? 'network' : 'network once it is connected'}.
+          </p>
+        )}
+
+        <div className="flex flex-wrap items-center gap-[0.45em]">
+          <button
+            type="button"
+            onClick={save}
+            disabled={!dirty && mode === 'static'}
+            className="px-[0.9em] py-[0.34em] rounded-[0.5em] bg-sky-600 hover:bg-sky-700 disabled:bg-slate-300 disabled:cursor-default text-white font-medium cursor-pointer transition-colors"
+          >
+            {mode === 'dhcp' && host.ipMode === 'dhcp' ? 'Renew' : 'Save'}
+          </button>
+          {mode === 'dhcp' && host.ipMode === 'dhcp' && (
+            <button
+              type="button"
+              onClick={release}
+              disabled={host.ip === '0.0.0.0'}
+              className="px-[0.9em] py-[0.34em] rounded-[0.5em] bg-slate-100 hover:bg-slate-200 disabled:opacity-50 disabled:cursor-default text-slate-800 font-medium cursor-pointer transition-colors"
+            >
+              Release
+            </button>
+          )}
+          {message && (
+            <span role="status" className={message.tone === 'ok' ? 'text-emerald-700' : 'text-amber-700'}>
+              {message.text}
+            </span>
+          )}
         </div>
       </div>
     </div>

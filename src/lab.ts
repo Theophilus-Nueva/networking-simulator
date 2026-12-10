@@ -10,6 +10,7 @@ export const laptopSession = new CliSession(session.lab, 'laptop')
 session.linkPeer(laptopSession)
 /** The primary PC's command prompt, on the same network. */
 export const cmd = new CmdSession(session.lab, 'pc')
+cmd.onNetwork = () => session.notifyWirelessChanged()
 /** The primary wireless laptop's command prompt, on the same network. */
 export const laptopCmd = new CmdSession(session.lab, 'laptop')
 laptopCmd.onNetwork = () => session.notifyWirelessChanged()

@@ -1,4 +1,5 @@
 import type { DeviceId, Lab, LabPort, PortConfig } from './types'
+import { refreshDhcpLeases } from './dhcp'
 import { activeLaptopWlan, disconnectLaptopWifi } from './wireless'
 
 export type LedState = 'off' | 'down' | 'pending' | 'up' | 'console'
@@ -289,4 +290,7 @@ export function recomputeTopology(lab: Lab) {
     if (shared) net.pcToRouter = true
     else net.vlanIsolated = true
   }
+
+  // DHCP clients re-check their lease whenever links, Wi-Fi or router config change.
+  refreshDhcpLeases(lab)
 }

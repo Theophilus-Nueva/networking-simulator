@@ -1,3 +1,6 @@
+import {
+  releaseHostLease, renewHostLease, setHostDhcp, setHostStatic, validateStaticSettings,
+} from '../network/dhcp'
 import { hostInfo, laptopLinkUp, pcLinkUp, pingFromLaptop, pingFromPc, type Echo } from '../network/reach'
 import { emitTraffic } from '../network/traffic'
 import type { Lab } from '../network/types'
@@ -5,14 +8,14 @@ import {
   activeLaptopWlan, AP_WIFI_BSSID_PREFIX, connectLaptopWifi, disconnectLaptopWifi, rssiToPercent,
   scanWifiNetworks, setLaptopRadio,
 } from '../network/wireless'
-import { isValidIPv4 } from './utils'
+import { computeNetworkAddr, isValidIPv4, maskToCidr } from './utils'
 
 export type CmdHost = string
 
 const MAX_LINES = 400
 const PROMPT = 'C:\\>'
 const BANNER = ['Microsoft Windows [Version 10.0.19045]', '']
-const PC_COMMANDS = ['cls', 'exit', 'help', 'hostname', 'ipconfig', 'ping', 'tracert', 'ver']
+const PC_COMMANDS = ['cls', 'exit', 'help', 'hostname', 'ipconfig', 'netsh', 'ping', 'tracert', 'ver']
 const LAPTOP_COMMANDS = ['cls', 'exit', 'help', 'hostname', 'ipconfig', 'netsh', 'ping', 'tracert', 'ver']
 const CONSOLE_ONLY = ['enable', 'en', 'configure', 'conf', 'show', 'sh', 'interface']
 
@@ -21,7 +24,8 @@ CLS        Clears the screen.
 EXIT       Closes the command prompt.
 HELP       Lists these commands.
 HOSTNAME   Prints the name of this PC.
-IPCONFIG   Displays the IP configuration. Add /all for details.
+IPCONFIG   Displays the IP configuration. /all, /release, /renew.
+NETSH      Sets the IP address (netsh interface ip set address ...).
 PING       Tests a connection. Options: -t (until stopped), -n count.
 TRACERT    Traces the route to an address.
 VER        Displays the Windows version.
@@ -31,8 +35,8 @@ CLS        Clears the screen.
 EXIT       Closes the command prompt.
 HELP       Lists these commands.
 HOSTNAME   Prints the name of this laptop.
-IPCONFIG   Displays the wireless IP configuration. Add /all for details.
-NETSH      Manages Wi-Fi (netsh wlan show networks | interfaces | connect | disconnect).
+IPCONFIG   Displays the wireless IP configuration. /all, /release, /renew.
+NETSH      Manages Wi-Fi (netsh wlan ...) and the IP address (netsh interface ip ...).
 PING       Tests a connection. Options: -t (until stopped), -n count.
 TRACERT    Traces the route to an address.
 VER        Displays the Windows version.
@@ -44,6 +48,13 @@ Usage:
   netsh wlan connect name=<ssid> [key=<passphrase>]
   netsh wlan disconnect
   netsh wlan radio on|off
+`
+const NETSH_IP_USAGE = (adapter: string) => `
+Usage:
+  netsh interface ip set address "${adapter}" static <ip> <mask> [<gateway>]
+  netsh interface ip set address "${adapter}" dhcp
+  netsh interface ip set dns "${adapter}" static <dns-server>
+  netsh interface ip show config
 `
 const PING_USAGE = `
 Usage: ping [-t] [-n count] target_name
@@ -139,9 +150,19 @@ export class CmdSession {
     this.append('')
   }
 
+  private get adapter() {
+    return this.isLaptop ? 'Wi-Fi' : 'Ethernet0'
+  }
+
   private netsh(args: string[]): string {
-    if (!this.isLaptop) return '\nThere is no wireless interface on the system.\n'
-    if (args[0]?.toLowerCase() !== 'wlan') return NETSH_USAGE
+    const ctx = args[0]?.toLowerCase()
+    if ((ctx === 'interface' || ctx === 'int') && ['ip', 'ipv4'].includes(args[1]?.toLowerCase() ?? '')) {
+      return this.netshIp(args.slice(2))
+    }
+    if (!this.isLaptop) {
+      return ctx === 'wlan' ? '\nThere is no wireless interface on the system.\n' : NETSH_IP_USAGE(this.adapter)
+    }
+    if (ctx !== 'wlan') return NETSH_USAGE + NETSH_IP_USAGE(this.adapter).slice(1)
     const action = args[1]?.toLowerCase()
     const laptopState = this.lab.wireless.laptops[this.host]
     if (!laptopState) return '\nThere is no wireless interface on the system.\n'
@@ -228,6 +249,85 @@ export class CmdSession {
     return NETSH_USAGE
   }
 
+  /** `netsh interface ip ...`: static or DHCP addressing for this host's adapter. */
+  private netshIp(args: string[]): string {
+    const usage = NETSH_IP_USAGE(this.adapter)
+    const verb = args[0]?.toLowerCase()
+    if (verb === 'show') {
+      if (!['config', 'addresses', 'address'].includes(args[1]?.toLowerCase() ?? '')) return usage
+      return this.showIpConfig()
+    }
+    if (verb !== 'set') return usage
+    const what = args[1]?.toLowerCase()
+    if (what !== 'address' && what !== 'dns') return usage
+
+    // Accept both positional and key=value forms, e.g. name="Ethernet0" source=static addr=... mask=...
+    const named: Record<string, string> = {}
+    const positional: string[] = []
+    for (const raw of args.slice(2)) {
+      const tok = raw.replace(/^["']|["']$/g, '')
+      const eq = tok.indexOf('=')
+      if (eq > 0) named[tok.slice(0, eq).toLowerCase()] = tok.slice(eq + 1).replace(/^["']|["']$/g, '')
+      else positional.push(tok)
+    }
+    const iface = named.name ?? positional.shift()
+    if (!iface) return usage
+    if (iface.toLowerCase() !== this.adapter.toLowerCase()) return '\nThe filename, directory name, or volume label syntax is incorrect.\n'
+    const source = (named.source ?? positional.shift() ?? '').toLowerCase()
+    const host = this.lab.hosts[this.host]
+    if (!host) return usage
+
+    if (what === 'address') {
+      if (source === 'dhcp') {
+        if (host.ipMode === 'dhcp') return '\nDHCP is already enabled on this interface.\n'
+        setHostDhcp(this.lab, this.host)
+        this.onNetwork()
+        return '\n'
+      }
+      if (source !== 'static') return usage
+      const ip = named.addr ?? named.address ?? positional[0] ?? ''
+      const mask = named.mask ?? positional[1] ?? ''
+      const gateway = named.gateway ?? positional[2] ?? ''
+      const settings = { ip, mask, gateway: gateway.toLowerCase() === 'none' ? '' : gateway, dns: host.staticConfig.dns }
+      const err = validateStaticSettings(settings)
+      if (err) return `\n${err}\n`
+      setHostStatic(this.lab, this.host, settings)
+      this.onNetwork()
+      return '\n'
+    }
+
+    // set dns
+    if (source === 'dhcp') {
+      if (host.ipMode !== 'dhcp') return '\nDNS from DHCP needs the address to come from DHCP too ("set address ... dhcp").\n'
+      renewHostLease(this.lab, this.host)
+      this.onNetwork()
+      return '\n'
+    }
+    if (source !== 'static') return usage
+    const dns = named.addr ?? named.address ?? positional[0] ?? ''
+    if (!isValidIPv4(dns) && dns.toLowerCase() !== 'none') return '\nEnter a valid DNS server address.\n'
+    const value = dns.toLowerCase() === 'none' ? '' : dns
+    host.staticConfig.dns = value
+    host.dns = value
+    this.onNetwork()
+    return '\n'
+  }
+
+  private showIpConfig(): string {
+    const h = this.info
+    const dhcp = h.ipMode === 'dhcp'
+    const out = ['', `Configuration for interface "${this.adapter}"`, `    DHCP enabled:                         ${dhcp ? 'Yes' : 'No'}`]
+    if (h.ip !== '0.0.0.0') {
+      out.push(
+        `    IP Address:                           ${h.ip}`,
+        `    Subnet Prefix:                        ${computeNetworkAddr(h.ip, h.mask)}/${maskToCidr(h.mask)} (mask ${h.mask})`,
+      )
+    }
+    if (h.gateway) out.push(`    Default Gateway:                      ${h.gateway}`)
+    out.push(`    ${dhcp ? 'DNS servers configured through DHCP' : 'Statically Configured DNS Servers'}:  ${h.dns || 'None'}`)
+    return [...out, ''].join('\n')
+  }
+
   private ipconfig(args: string[]): string {
     const opt = args[0]?.toLowerCase().replace(/^-/, '/')
     if (args.length > 1 || (opt && !['/all', '/release', '/renew'].includes(opt))) {
@@ -237,9 +337,18 @@ export class CmdSession {
     const adapter = isLaptop ? 'Wi-Fi' : 'Ethernet0'
     const up = this.linkUp()
     if (opt === '/release' || opt === '/renew') {
-      return up
-        ? `\nWindows IP Configuration\n\nThe operation failed as no adapter is in the state permissible for\nthis operation.\n(This ${isLaptop ? 'laptop' : 'PC'} uses a static address, not DHCP.)\n`
-        : `\nWindows IP Configuration\n\nNo operation can be performed on ${adapter} while it has its media\ndisconnected.\n`
+      if (!up) return `\nWindows IP Configuration\n\nNo operation can be performed on ${adapter} while it has its media\ndisconnected.\n`
+      if (this.info.ipMode !== 'dhcp') {
+        return `\nWindows IP Configuration\n\nThe operation failed as no adapter is in the state permissible for\nthis operation.\n(This ${isLaptop ? 'laptop' : 'PC'} uses a static address. Switch it to DHCP first.)\n`
+      }
+      let note = ''
+      if (opt === '/release') {
+        releaseHostLease(this.lab, this.host)
+      } else if (renewHostLease(this.lab, this.host) === 'no-server') {
+        note = `An error occurred while renewing interface ${adapter} : unable to contact your DHCP server. Request has timed out.\n`
+      }
+      this.onNetwork()
+      return (note ? `\n${note}` : '') + this.ipconfig([])
     }
     const all = opt === '/all'
     const hostInfo = this.info
@@ -252,11 +361,17 @@ export class CmdSession {
       out.push(
         row('Description', isLaptop ? 'Intel(R) Wi-Fi 6E AX211 160MHz' : 'Intel(R) Gigabit Network Connection'),
         row('Physical Address', hostInfo.mac),
-        row('DHCP Enabled', 'No'),
+        row('DHCP Enabled', hostInfo.ipMode === 'dhcp' ? 'Yes' : 'No'),
+        row('Autoconfiguration Enabled', 'Yes'),
       )
     }
     if (up) {
-      out.push(row('IPv4 Address', hostInfo.ip), row('Subnet Mask', hostInfo.mask), row('Default Gateway', hostInfo.gateway))
+      const apipa = hostInfo.ip.startsWith('169.254.')
+      if (hostInfo.ip !== '0.0.0.0') {
+        out.push(row(apipa ? 'Autoconfiguration IPv4 Address' : 'IPv4 Address', hostInfo.ip), row('Subnet Mask', hostInfo.mask))
+      }
+      out.push(row('Default Gateway', hostInfo.gateway))
+      if (all && hostInfo.dhcpServer) out.push(row('DHCP Server', hostInfo.dhcpServer))
       if (all) out.push(row('DNS Servers', hostInfo.dns))
     }
     return [...out, ''].join('\n')

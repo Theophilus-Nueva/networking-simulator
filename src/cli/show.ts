@@ -1,3 +1,4 @@
+import { dhcpBindings } from '../network/dhcp'
 import { collectHubEndpoints, deviceKindOf, findPort, getPhysicalPeer, isPortLinkUp } from '../network/topology'
 import type { DevId, Lab } from '../network/types'
 import { buildRunningConfig } from './running-config'
@@ -134,9 +135,32 @@ export function executeShowCommand(lab: Lab, devId: DevId, args: string[]) {
 
     if (ipSub === 'dhcp') {
       if (cfg.type !== 'router') return '% Invalid input detected at \'^\' marker.';
-      const pools = Object.entries(cfg.dhcpPools);
-      if (!pools.length) return 'No DHCP pools configured.';
+      const what = matchAbbrev(args[2], ['binding', 'conflict', 'pool']);
+      if (!args[2]) return '% Incomplete command.';
+      if (what === 'binding') {
+        const out = [
+          'Bindings from all pools not associated with VRF:',
+          'IP address          Client-ID/              Lease expiration        Type       State      Interface',
+          '                    Hardware address/',
+          '                    User name',
+        ];
+        for (const b of dhcpBindings(lab, devId)) {
+          out.push(
+            b.ip.padEnd(20) + b.clientId.padEnd(24) + formatLeaseDate(b.expires).padEnd(24)
+            + 'Automatic  Active     ' + b.interfaceName,
+          );
+        }
+        return out.join('\n');
+      }
+      if (what === 'conflict') {
+        // Clients never take an address already in use, so the server never logs a conflict.
+        return 'IP address        Detection method   Detection time          VRF';
+      }
+      if (what !== 'pool') return '% Invalid input detected at \'^\' marker.';
+      const pools = Object.entries(cfg.dhcpPools).filter(([name]) => !args[3] || name === args[3]);
+      if (!pools.length) return args[3] ? `% Pool ${args[3]} not found.` : 'No DHCP pools configured.';
       const out: string[] = [];
+      // Same layout as the original prototype (checked line for line by cli-parity.test.ts).
       for (const [name, p] of pools) {
         out.push(`Pool ${name} :`);
         out.push(` Network        : ${p.network || 'unset'} ${p.mask || ''}`);
@@ -465,4 +489,15 @@ export function executeShowCommand(lab: Lab, devId: DevId, args: string[]) {
   }
 
   return '% Invalid input detected at \'^\' marker.';
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** IOS lease-expiration style, e.g. "Dec 11 2026 10:15 AM". */
+function formatLeaseDate(ms: number) {
+  const d = new Date(ms);
+  const h = d.getHours();
+  const hh = String(h % 12 === 0 ? 12 : h % 12).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  return `${MONTHS[d.getMonth()]} ${String(d.getDate()).padStart(2, '0')} ${d.getFullYear()} ${hh}:${mm} ${h < 12 ? 'AM' : 'PM'}`;
 }

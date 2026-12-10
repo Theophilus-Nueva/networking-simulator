@@ -41,6 +41,7 @@ import { buildPhysicalRack, RACK_SLOT_COUNT, type PhysicalRack, type RackMountKi
 import { createSoftStudioEnvironment, installStudioShaders } from './studio-shaders'
 import { setTextureMaxAnisotropy } from './textures'
 import { setVectorTextInvalidator } from './vector-text'
+import { releaseHostLease, setHostStatic, validateStaticSettings } from '../network/dhcp'
 import { buildGhostModel } from './ghost-model'
 import { buildWorkshop } from './workshop'
 
@@ -1595,6 +1596,9 @@ export class LabEngine {
       layout,
       devices,
       extraDevices,
+      hostIp: Object.fromEntries(
+        Object.values(this.session.lab.hosts).map((h) => [h.id, { ipMode: h.ipMode, staticConfig: h.staticConfig }]),
+      ),
       cables: this.cables.map((c): SavedCable => ({
         color: c.color,
         length: c.lengthKey,
@@ -1642,6 +1646,17 @@ export class LabEngine {
 
     for (const [id, cfg] of Object.entries(saved.configs)) {
       if (this.session.lab.devices[id]) this.session.lab.configs[id] = cfg
+    }
+    for (const [id, ipCfg] of Object.entries(saved.hostIp ?? {})) {
+      if (!this.session.lab.hosts[id] || validateStaticSettings(ipCfg.staticConfig)) continue
+      setHostStatic(this.session.lab, id, ipCfg.staticConfig)
+      if (ipCfg.ipMode === 'dhcp') {
+        // Start unaddressed; the lease is taken once the restored cables bring the link up.
+        releaseHostLease(this.session.lab, id)
+        const host = this.session.lab.hosts[id]
+        host.ipMode = 'dhcp'
+        host.dhcpReleased = false
+      }
     }
     if (saved.wireless) {
       this.session.setWireless(saved.wireless)

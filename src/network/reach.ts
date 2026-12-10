@@ -49,6 +49,11 @@ export interface LanNeighbor {
   routerId?: string
 }
 
+/** Every address on a host's own LAN segment (wired PC or associated wireless laptop). */
+export function hostLanNeighbors(lab: Lab, hostId: string): LanNeighbor[] {
+  return hostInfo(lab, hostId).kind === 'laptop' ? laptopNeighbors(lab, hostId) : pcNeighbors(lab, hostId)
+}
+
 function apSwitchContext(lab: Lab, apId: string): { switchId: string; swPort: PortConfig } | null {
   const apEth = findPort(lab, apId, 'Eth0')
   if (!apEth?.peer || !isPortLinkUp(lab, apEth)) return null

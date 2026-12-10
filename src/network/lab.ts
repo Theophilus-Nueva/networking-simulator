@@ -174,6 +174,7 @@ export function createHostIdentity(id: string, kind: 'pc' | 'laptop', index: num
       dns: '8.8.8.8',
       mac: `00-01-97-5A-3C-${h}`,
       ciscoMac: index === 1 ? '0050.56C0.0008' : `0001.975A.3C${h}`,
+      ...staticHostFields(`192.168.1.${oct}`),
     }
   }
   const oct = 19 + index // LAPTOP1 = .20, LAPTOP2 = .21, LAPTOP3 = .22
@@ -188,6 +189,18 @@ export function createHostIdentity(id: string, kind: 'pc' | 'laptop', index: num
     dns: '8.8.8.8',
     mac: `00-0C-29-8E-4B-${h}`,
     ciscoMac: `000C.298E.4B${h}`,
+    ...staticHostFields(`192.168.1.${oct}`),
+  }
+}
+
+/** Default static addressing fields shared by every new host. */
+function staticHostFields(ip: string): Pick<HostIdentity, 'ipMode' | 'staticConfig' | 'dhcpServer' | 'dhcpLeasedAt' | 'dhcpReleased'> {
+  return {
+    ipMode: 'static',
+    staticConfig: { ip, mask: '255.255.255.0', gateway: '192.168.1.1', dns: '8.8.8.8' },
+    dhcpServer: '',
+    dhcpLeasedAt: 0,
+    dhcpReleased: false,
   }
 }
 

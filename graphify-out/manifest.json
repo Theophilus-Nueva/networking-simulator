@@ -54,9 +54,9 @@
     "semantic_hash": ""
   },
   "src/cli/show.ts": {
-    "mtime": 1796609855.3816013,
-    "seen": 1796610302.739709,
-    "ast_hash": "8831e80383497ac4935b38d88805ba05",
+    "mtime": 1796868855.5012941,
+    "seen": 1796869038.218306,
+    "ast_hash": "f06ef9b5bfb92d5919816127d309652a",
     "semantic_hash": ""
   },
   "src/cli/utils.ts": {
@@ -66,9 +66,9 @@
     "semantic_hash": ""
   },
   "src/lab.ts": {
-    "mtime": 1796347576.7390804,
-    "seen": 1796348079.252565,
-    "ast_hash": "1a65bffb21fe2eb79c600043d39f9b5b",
+    "mtime": 1796868163.3100212,
+    "seen": 1796868440.131944,
+    "ast_hash": "f018bd240c43e6571d5d2b7443cfc0e8",
     "semantic_hash": ""
   },
   "src/main.tsx": {
@@ -78,21 +78,21 @@
     "semantic_hash": ""
   },
   "src/network/lab.ts": {
-    "mtime": 1796785905.8729687,
-    "seen": 1796789208.182014,
-    "ast_hash": "96e24284d2b5536c472316dc766d9890",
+    "mtime": 1796868768.2027528,
+    "seen": 1796869038.218314,
+    "ast_hash": "0a84801691343d66fc88d2978eddcf1a",
     "semantic_hash": ""
   },
   "src/network/topology.ts": {
-    "mtime": 1796609841.3108509,
-    "seen": 1796610302.739721,
-    "ast_hash": "3efdfae942a9fe0d48aabf349928228c",
+    "mtime": 1796868021.6648898,
+    "seen": 1796868440.131951,
+    "ast_hash": "df9a14b80696ad57922dffc99ce11136",
     "semantic_hash": ""
   },
   "src/network/types.ts": {
-    "mtime": 1796609841.1141794,
-    "seen": 1796610302.739725,
-    "ast_hash": "df243702c7133761f24b082870466598",
+    "mtime": 1796868768.2024088,
+    "seen": 1796869038.218318,
+    "ast_hash": "69006c62ee07dc133194739e7019a7cd",
     "semantic_hash": ""
   },
   "src/physics/cable.ts": {
@@ -132,9 +132,9 @@
     "semantic_hash": ""
   },
   "src/scene/engine.ts": {
-    "mtime": 1796867033.911127,
-    "seen": 1796867664.879061,
-    "ast_hash": "80a95e9aaa9c9a2e23359b85b34e180a",
+    "mtime": 1796868104.5339036,
+    "seen": 1796868440.131965,
+    "ast_hash": "d3f10851dee25e03c09e1dc46ed9bc4f",
     "semantic_hash": ""
   },
   "src/scene/textures.ts": {
@@ -144,9 +144,9 @@
     "semantic_hash": ""
   },
   "src/store/save.ts": {
-    "mtime": 1796609908.837596,
-    "seen": 1796610302.739755,
-    "ast_hash": "e2abb43cba8d6bdd39ca526463e28a3c",
+    "mtime": 1796868104.5333738,
+    "seen": 1796868440.131979,
+    "ast_hash": "2dd3aee5b5eaa3570e5fd60310c73bf2",
     "semantic_hash": ""
   },
   "src/store/ui.ts": {
@@ -258,15 +258,15 @@
     "semantic_hash": ""
   },
   "src/cli/cmd.ts": {
-    "mtime": 1796558976.1778553,
-    "seen": 1796559352.5240588,
-    "ast_hash": "3a3fcf0d12fa5b4a44d9887107d0825e",
+    "mtime": 1796868163.3104892,
+    "seen": 1796868440.1319308,
+    "ast_hash": "403add52cf93c916c0dd8f3ff875cbc5",
     "semantic_hash": ""
   },
   "src/network/reach.ts": {
-    "mtime": 1796609841.4544358,
-    "seen": 1796610302.7397199,
-    "ast_hash": "7bb58458f5af9612bf9c35cf45306486",
+    "mtime": 1796867969.0554864,
+    "seen": 1796868440.1319501,
+    "ast_hash": "31a47d36b21c55463f297f466071a1cd",
     "semantic_hash": ""
   },
   "src/test/cmd.test.ts": {
@@ -372,9 +372,9 @@
     "semantic_hash": ""
   },
   "src/ui/WindowsDesktop.tsx": {
-    "mtime": 1796526631.8729079,
-    "seen": 1796526894.9240801,
-    "ast_hash": "0d7910d9b05ad4bfdf106f09d1b81ce7",
+    "mtime": 1796868505.1526527,
+    "seen": 1796869038.218362,
+    "ast_hash": "525aa4c6a509903e33c9b09cafac381c",
     "semantic_hash": ""
   },
   "src/ui/windows-meta.ts": {
@@ -417,6 +417,18 @@
     "mtime": 1796865060.6028776,
     "seen": 1796865759.307006,
     "ast_hash": "68ee39fa169bf3900498f25ccf7b560a",
+    "semantic_hash": ""
+  },
+  "src/network/dhcp.ts": {
+    "mtime": 1796868855.5014048,
+    "seen": 1796869038.218313,
+    "ast_hash": "59f2189afcc52c77a943582ab7823b5f",
+    "semantic_hash": ""
+  },
+  "src/test/dhcp.test.ts": {
+    "mtime": 1796868855.501677,
+    "seen": 1796869038.218347,
+    "ast_hash": "0ba2816696038168eb359f51098e60fa",
     "semantic_hash": ""
   },
   "package-lock.json": {

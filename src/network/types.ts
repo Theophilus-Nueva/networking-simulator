@@ -17,7 +17,20 @@ export interface HostIdentity {
   dns: string
   mac: string
   ciscoMac: string
+  /** 'static' uses the typed addresses; 'dhcp' leases them from a router DHCP pool on the host's LAN. */
+  ipMode: HostIpMode
+  /** The typed static settings, kept while on DHCP so switching back restores them. */
+  staticConfig: HostIpSettings
+  /** Address of the DHCP server that issued the current lease, or '' when there is no lease. */
+  dhcpServer: string
+  /** When the current DHCP lease was obtained (ms since epoch), or 0 without a lease. */
+  dhcpLeasedAt: number
+  /** Set by `ipconfig /release`; the host stays unaddressed until the next renew. */
+  dhcpReleased: boolean
 }
+
+export type HostIpMode = 'static' | 'dhcp'
+export interface HostIpSettings { ip: string; mask: string; gateway: string; dns: string }
 
 export interface DeviceInstance {
   id: string

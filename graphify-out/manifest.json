@@ -126,15 +126,15 @@
     "semantic_hash": ""
   },
   "src/scene/devices.ts": {
-    "mtime": 1796844611.1452775,
-    "seen": 1796844615.2518988,
-    "ast_hash": "f346ff25cde10efc52364362814739e2",
+    "mtime": 1796867470.0440683,
+    "seen": 1796867664.8790588,
+    "ast_hash": "2944c0268013cb0bcc5315d117eb1732",
     "semantic_hash": ""
   },
   "src/scene/engine.ts": {
-    "mtime": 1796865596.3795488,
-    "seen": 1796865759.307004,
-    "ast_hash": "8a05be0eb4051a317622fda484bd6d41",
+    "mtime": 1796867033.911127,
+    "seen": 1796867664.879061,
+    "ast_hash": "80a95e9aaa9c9a2e23359b85b34e180a",
     "semantic_hash": ""
   },
   "src/scene/textures.ts": {
@@ -348,9 +348,9 @@
     "semantic_hash": ""
   },
   "src/scene/rack-mesh.ts": {
-    "mtime": 1796865089.6377878,
-    "seen": 1796865759.307009,
-    "ast_hash": "b52b37c4782cf9d51bd213daa43a722f",
+    "mtime": 1796866060.8223078,
+    "seen": 1796867664.879068,
+    "ast_hash": "6f48906d771d048257e0feff982a0137",
     "semantic_hash": ""
   },
   "src/ui/RackPanel.tsx": {

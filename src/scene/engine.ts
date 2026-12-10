@@ -72,9 +72,9 @@ const PDU_CURSOR_SVG = [
 const PDU_CURSOR = `url("data:image/svg+xml,${encodeURIComponent(PDU_CURSOR_SVG)}") 7 7, crosshair`
 
 const LEDS: Record<LedState, [color: number, emissive: number, intensity: number]> = {
-  down: [0xef4444, 0xdc2626, 1.6],
-  console: [0x38bdf8, 0x0284c7, 1.8],
-  up: [0x10b981, 0x059669, 1.8],
+  down: [0xf01c2c, 0xd00a1c, 1.6],
+  console: [0x0aa6f5, 0x0070e0, 1.8],
+  up: [0x007a24, 0x007a1f, 1.15],
   pending: [0xf59e0b, 0xd97706, 1.1],
   off: [0x94a3b8, 0x000000, 0],
 }

@@ -1,17 +1,17 @@
 # Graph Report - theo-network-simulator  (2026-12-10)
 
 ## Corpus Check
-- 67 files · ~96,957 words
+- 67 files · ~97,013 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 3 file(s) not represented in the graph (top: (none) 2, .css 1)
 
 ## Summary
-- 926 nodes · 2713 edges · 33 communities (28 shown, 5 thin omitted)
+- 926 nodes · 2712 edges · 33 communities (28 shown, 5 thin omitted)
 - Extraction: 97% EXTRACTED · 3% INFERRED · 0% AMBIGUOUS · INFERRED: 76 edges (avg confidence: 0.86)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `c84c5ec7`
+- Built from commit: `7a3672f5`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -60,7 +60,7 @@
 7. `useUi` - 28 edges
 8. `isPortLinkUp()` - 27 edges
 9. `CableBody` - 25 edges
-10. `activeLaptopAssociation()` - 23 edges
+10. `showToast()` - 23 edges
 
 ## Surprising Connections (you probably didn't know these)
 - `CabinetBay` --references--> `DeviceKind`  [EXTRACTED]
@@ -69,10 +69,10 @@
   src/ui/Toolbar.tsx → src/network/types.ts
 - `index.html Application Entry Point` --implements--> `Network Lab Simulator`  [INFERRED]
   index.html → README.md
-- `buildPlug()` --calls--> `getOutlineMaterial()`  [EXTRACTED]
-  src/scene/cable-view.ts → src/scene/batch.ts
-- `buildWorkshop()` --calls--> `StaticBatch`  [EXTRACTED]
-  src/scene/workshop.ts → src/scene/batch.ts
+- `CableView` --references--> `PortView`  [EXTRACTED]
+  src/scene/cable-view.ts → src/scene/devices.ts
+- `PortView` --references--> `LabPort`  [EXTRACTED]
+  src/scene/devices.ts → src/network/types.ts
 
 ## Import Cycles
 - None detected.
@@ -110,7 +110,7 @@ Cohesion: 0.07
 Nodes (40): BANNER, CmdHost, CmdSession, CONSOLE_ONLY, echoText(), hopRow(), hopTime(), LAPTOP_COMMANDS (+32 more)
 
 ### Community 8 - "rack-mesh.ts"
-Cohesion: 0.12
+Cohesion: 0.11
 Nodes (22): troika-three-text@^0.54.0, troika-three-text, CABINET_POS, CabinetBay, PhysicalCabinet, SHELF_SPECS, buildDeviceDisplayModel(), DevicePose (+14 more)
 
 ### Community 9 - "App TypeScript Config"

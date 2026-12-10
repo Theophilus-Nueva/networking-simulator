@@ -158,7 +158,7 @@ const edgeCapMat = std(0x2d3748, 0.58, 0)
 const brassPin = metal(0xf59e0b, 0.3)
 const ciscoTeal = std(0x0284c7, 0.3, 0)
 const foot = std(0x64748b, 0.9)
-const pwrLed = new MeshStandardMaterial({ color: 0x10b981, emissive: 0x10b981, emissiveIntensity: 1.6 })
+const pwrLed = new MeshStandardMaterial({ color: 0x22b45a, emissive: 0x179a48, emissiveIntensity: 1.2 })
 const skyLed = new MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 1.2 })
 const offLedMat = std(0x94a3b8, 0.25)
 const offScreenMat = std(0x0b1220, 0.35, 0)
@@ -187,7 +187,7 @@ function getGlowAssets() {
       })
     glowAssets = {
       tex,
-      pwrMat: mk(0x10b981, 0.36),
+      pwrMat: mk(0x179a48, 0.36),
       skyMat: mk(0x38bdf8, 0.38),
       ringMat: mk(0x38bdf8, 0.44),
     }
@@ -425,7 +425,7 @@ function assembleDevice(opts: {
       return
     }
 
-    const led = new MeshStandardMaterial({ color: 0x94a3b8, emissive: 0x000000, emissiveIntensity: 0, roughness: 0.25 })
+    const led = new MeshStandardMaterial({ color: 0x94a3b8, emissive: 0x000000, emissiveIntensity: 0, roughness: 0.9 })
     disposables.push(led)
     const ledMesh = new Mesh(portOpts?.side ? sideLedGeo : banked ? bankedLedGeo : ledGeo, led)
     if (portOpts?.side) ledMesh.position.set(0.165 * sideDir, 0, 0.004).applyMatrix4(g.matrixWorld)
@@ -818,10 +818,14 @@ function assembleDevice(opts: {
     part(bodyGroup, box(1.52, 0.12, 0.024), silverFace, [2.98, 3.36, 2.092])
     addVent(bodyGroup, 1.36, 0.90, [2.98, 2.52, 2.095], [0, 0, 0], 8, true)
     part(bodyGroup, new CylinderGeometry(0.095, 0.095, 0.035, 18), white, [2.98, 3.74, 2.10]).rotation.x = Math.PI / 2
-    part(bodyGroup, new RingGeometry(0.072, 0.10, 18), interactive ? new MeshBasicMaterial({ color: 0x38bdf8, side: DoubleSide }) : offLedMat, [2.98, 3.74, 2.12])
+    const pwrRingMat = interactive ? new MeshBasicMaterial({ color: 0x38bdf8, side: DoubleSide }) : offLedMat
+    part(bodyGroup, new RingGeometry(0.072, 0.10, 18), pwrRingMat, [2.98, 3.74, 2.124])
+    // Power (IEC 5009) symbol on the button face: open arc with a gap at the top, plus a vertical stroke.
+    const gap = (70 * Math.PI) / 180
+    part(bodyGroup, new RingGeometry(0.034, 0.046, 24, 1, Math.PI / 2 + gap / 2, Math.PI * 2 - gap), pwrRingMat, [2.98, 3.74, 2.13])
+    part(bodyGroup, new PlaneGeometry(0.012, 0.05), pwrRingMat, [2.98, 3.764, 2.13])
     part(bodyGroup, new SphereGeometry(0.022, 8, 8), ledPwr, [3.26, 3.74, 2.10])
     if (glowAssetsLocal) {
-      addStaticGlow(glowAssetsLocal.ringMat, [2.98, 3.74, 2.130], 0.48)
       addStaticGlow(glowAssetsLocal.pwrMat, [3.26, 3.74, 2.116], 0.18)
     }
     for (const ax of [2.42, 2.58]) {

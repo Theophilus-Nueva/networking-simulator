@@ -126,15 +126,15 @@
     "semantic_hash": ""
   },
   "src/scene/devices.ts": {
-    "mtime": 1796901304.9583163,
-    "seen": 1796901404.3560839,
-    "ast_hash": "dc0bb6f309c53aa323249bb5687327e7",
+    "mtime": 1796902975.0128894,
+    "seen": 1796903025.6693451,
+    "ast_hash": "35067b269baca54484fbe52348a761da",
     "semantic_hash": ""
   },
   "src/scene/engine.ts": {
-    "mtime": 1796901212.4151824,
-    "seen": 1796901404.356085,
-    "ast_hash": "71fd5b4650402f72c16a6fb3ba60cf1e",
+    "mtime": 1796902975.0125847,
+    "seen": 1796903025.669347,
+    "ast_hash": "f4909df44aec1195e66d51f9ad507d22",
     "semantic_hash": ""
   },
   "src/scene/textures.ts": {
@@ -390,15 +390,15 @@
     "semantic_hash": ""
   },
   "src/scene/packet-pulse.ts": {
-    "mtime": 1796878692.1564753,
-    "seen": 1796878783.627311,
-    "ast_hash": "dc3f8d7a367dafd546409e8176b71988",
+    "mtime": 1796903161.0662608,
+    "seen": 1796904002.158307,
+    "ast_hash": "2c996d5c7523da43b75aa119b3575658",
     "semantic_hash": ""
   },
   "src/scene/packet-sound.ts": {
-    "mtime": 1796873658.8475006,
-    "seen": 1796873844.343374,
-    "ast_hash": "3e9ee8cb0bd5c82fa8ca4f9b04ed519a",
+    "mtime": 1796902470.183959,
+    "seen": 1796903025.669357,
+    "ast_hash": "1dc952a8c1638c3fc67028eb3b7757db",
     "semantic_hash": ""
   },
   "src/scene/orbit-camera.ts": {

@@ -35,8 +35,8 @@ import {
   applyShellEnvironment,
 } from './devices'
 import { OrbitCamera } from './orbit-camera'
-import { PacketPulseSystem, type PulseHop, pulseHopDuration } from './packet-pulse'
-import { playCablePlug, playCableUnplug, playUsbPlug, unlockPacketAudio } from './packet-sound'
+import { PacketPulseSystem, type PulseHop, pulseHopDuration, pulsePathDuration } from './packet-pulse'
+import { playCablePlug, playCableUnplug, playDevicePlace, playRackMount, playUsbPlug, unlockPacketAudio } from './packet-sound'
 import { buildPhysicalRack, RACK_SLOT_COUNT, type PhysicalRack, type RackMountKind } from './rack-mesh'
 import { createSoftStudioEnvironment, installStudioShaders } from './studio-shaders'
 import { setTextureMaxAnisotropy } from './textures'
@@ -486,7 +486,7 @@ export class LabEngine {
   }
 
   /** Spawns an additional equipment unit from the cabinet onto the 3D workbench. */
-  spawnDevice(kind: DeviceKind, dropAt?: { clientX: number; clientY: number }): string | null {
+  spawnDevice(kind: DeviceKind, dropAt?: { clientX: number; clientY: number }, quiet = false): string | null {
     const allCount = Object.keys(this.session.lab.devices).length
     if (allCount >= MAX_DEVICES) {
       showToast(`Workbench limit reached (${MAX_DEVICES} devices)`)
@@ -535,6 +535,7 @@ export class LabEngine {
     useUi.setState((s) => ({ devicesRev: s.devicesRev + 1 }))
     this.networkChanged()
     const host = this.session.lab.hosts[instance.id]
+    if (!quiet) playDevicePlace()
     showToast(host ? `Added ${instance.label} (${host.ip})` : `Added ${instance.label}`)
     return instance.id
   }
@@ -662,6 +663,7 @@ export class LabEngine {
     this.syncRackDisplay()
     useUi.setState((s) => ({ devicesRev: s.devicesRev + 1 }))
     this.scheduleSave()
+    playRackMount()
     showToast(`Mounted ${inst.label} in Rack (${slot + 1}U)`)
     return true
   }
@@ -672,6 +674,7 @@ export class LabEngine {
     if (!inst || this.isDeviceInRack(id) === null) return false
     const spot = this.findOpenSpot(inst.kind)
     this.moveDevice(id, spot.x, spot.z, 0)
+    playDevicePlace()
     this.syncRackDisplay()
     useUi.setState((s) => ({ devicesRev: s.devicesRev + 1 }))
     this.scheduleSave()
@@ -686,7 +689,7 @@ export class LabEngine {
       showToast(`Server rack is full (${RACK_SLOT_COUNT} / ${RACK_SLOT_COUNT} U)`)
       return null
     }
-    const id = this.spawnDevice(kind)
+    const id = this.spawnDevice(kind, undefined, true)
     if (!id) return null
     this.mountInRack(id, slot)
     return id
@@ -1388,6 +1391,15 @@ export class LabEngine {
     for (const lapId of Object.keys(lab.wireless.laptops)) {
       const assoc = activeLaptopAssociation(lab, lapId)
       if (!assoc) continue
+      const curve = this.hw.getWifiCurve(assoc.apId, lapId)
+      if (curve) {
+        // Ride the same dotted arc the scene draws between the AP and the laptop.
+        const apPos = curve.v0.clone()
+        const lapPos = curve.v2.clone()
+        addEdge(lapId, assoc.apId, { kind: 'air', fromPos: lapPos, toPos: apPos, curve, reverse: true })
+        addEdge(assoc.apId, lapId, { kind: 'air', fromPos: apPos.clone(), toPos: lapPos.clone(), curve, reverse: false })
+        continue
+      }
       const lp = this.hw.getDevicePose(lapId)
       const ap = this.hw.getDevicePose(assoc.apId)
       const lapPos = new Vector3(lp.x, (lp.y ?? 0) + 1.0, lp.z)
@@ -1429,15 +1441,15 @@ export class LabEngine {
   private spawnHubFloods(hops: PulseHop[], kind: TrafficKind, baseDelay: number) {
     const { lab } = this.session
     const portById = new Map(lab.ports.map((p) => [p.id, p]))
-    const stepDur = pulseHopDuration(kind)
+    let arriveDelay = baseDelay
     for (let i = 0; i < hops.length; i++) {
       const hop = hops[i]
+      arriveDelay += pulseHopDuration(hop, kind)
       if (hop.kind !== 'cable') continue
       const hubId = hop.toPort.deviceId
       if (lab.devices[hubId]?.kind !== 'hub') continue
       const nextHop = hops[i + 1]
       const nextCable = nextHop?.kind === 'cable' ? nextHop.cable : null
-      const arriveDelay = baseDelay + (i + 1) * stepDur
       for (const cable of this.cables) {
         if (cable.body.isConsole || cable === hop.cable || cable === nextCable) continue
         const [p0, p1] = cable.ports
@@ -1478,9 +1490,9 @@ export class LabEngine {
       const returnHops: PulseHop[] = [...hops].reverse().map((h) =>
         h.kind === 'cable'
           ? { kind: 'cable', cable: h.cable, reverse: !h.reverse, fromPort: h.toPort, toPort: h.fromPort }
-          : { kind: 'air', fromPos: h.toPos.clone(), toPos: h.fromPos.clone() },
+          : { kind: 'air', fromPos: h.toPos.clone(), toPos: h.fromPos.clone(), curve: h.curve, reverse: !h.reverse },
       )
-      const returnDelay = baseDelay + hops.length * pulseHopDuration(e.kind) + 0.04
+      const returnDelay = baseDelay + pulsePathDuration(hops, e.kind) + 0.04
       this.spawnHubFloods(returnHops, returnKind, returnDelay)
     }
     this.invalidate()
@@ -2656,6 +2668,7 @@ export class LabEngine {
           return
         }
       }
+      playDevicePlace()
       this.syncRackDisplay()
       useUi.setState((s) => ({ devicesRev: s.devicesRev + 1 }))
       this.scheduleSave()

@@ -112,6 +112,7 @@ export interface Hardware {
   getScreenMesh: (id: string) => Mesh<PlaneGeometry, MeshBasicMaterial> | undefined
   setStatusLed: (id: string, color: number, emissive: number, intensity: number) => void
   syncWifiLinks: (associations: { laptopId: string; apId: string }[]) => void
+  getWifiCurve: (apId: string, laptopId: string) => QuadraticBezierCurve3 | null
   setDevicePose: (dev: MovableDeviceId, pose: DevicePose) => void
   getDevicePose: (dev: MovableDeviceId) => DevicePose
   setDeviceVisible: (id: string, visible: boolean) => void
@@ -1019,16 +1020,24 @@ export function buildHardware(
   const waveMat = new MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.65 })
   const activeArcs: WifiArcEntry[] = []
 
-  const updateArcGeometry = (entry: WifiArcEntry) => {
-    const apRec = records.get(entry.apId)
-    const lapRec = records.get(entry.laptopId)
-    if (!apRec?.wifiTopLocal || !lapRec?.wifiTopLocal) return
+  /** The arc a Wi-Fi link is drawn along, from the AP's antenna top to the laptop's lid top. */
+  const wifiCurve = (apId: string, laptopId: string): QuadraticBezierCurve3 | null => {
+    const apRec = records.get(apId)
+    const lapRec = records.get(laptopId)
+    if (!apRec?.wifiTopLocal || !lapRec?.wifiTopLocal) return null
     const apTop = apRec.wifiTopLocal.clone().applyMatrix4(apRec.root.matrixWorld)
     const laptopTop = lapRec.wifiTopLocal.clone().applyMatrix4(lapRec.root.matrixWorld)
     const mid = apTop.clone().lerp(laptopTop, 0.5)
     mid.y = Math.max(apTop.y, laptopTop.y) + 2.65
     mid.z -= 1.2
-    const curve = new QuadraticBezierCurve3(apTop, mid, laptopTop)
+    return new QuadraticBezierCurve3(apTop, mid, laptopTop)
+  }
+
+  const updateArcGeometry = (entry: WifiArcEntry) => {
+    const curve = wifiCurve(entry.apId, entry.laptopId)
+    if (!curve) return
+    const apRec = records.get(entry.apId)!
+    const apTop = curve.v0
     for (let i = 0; i < entry.dots.length; i++) {
       entry.dots[i].position.copy(curve.getPoint((i + 1) / (entry.dots.length + 1)))
     }
@@ -1223,6 +1232,7 @@ export function buildHardware(
       if (rec.statusGlow) syncGlow(rec.statusGlow.mat, rec.statusGlow.mesh, emissive || color, intensity)
     },
     syncWifiLinks,
+    getWifiCurve: wifiCurve,
     setDevicePose,
     getDevicePose: (dev) => ({ ...(records.get(dev)?.pose ?? { x: 0, z: 0, rotY: 0 }) }),
     setDeviceVisible: (id, visible) => {

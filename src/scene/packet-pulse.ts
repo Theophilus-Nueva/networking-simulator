@@ -1,12 +1,14 @@
-import { Group, Mesh, MeshBasicMaterial, type Scene, SphereGeometry, Vector3 } from 'three'
+import { Group, Mesh, MeshBasicMaterial, type QuadraticBezierCurve3, type Scene, SphereGeometry, TorusGeometry, Vector3 } from 'three'
 import type { TrafficKind } from '../network/traffic'
+import { CABLE_LENGTH } from '../physics/constants'
 import type { CableView } from './cable-view'
 import { type PortView, setPortLed } from './devices'
 import { playPacketArrive, playPacketSend } from './packet-sound'
 
 export type PulseHop =
   | { kind: 'cable'; cable: CableView; reverse: boolean; fromPort: PortView; toPort: PortView }
-  | { kind: 'air'; fromPos: Vector3; toPos: Vector3 }
+  /** `curve` is the drawn Wi-Fi arc (AP -> laptop); `reverse` runs it laptop -> AP. */
+  | { kind: 'air'; fromPos: Vector3; toPos: Vector3; curve?: QuadraticBezierCurve3; reverse?: boolean }
 
 interface BeadVisual {
   core: Mesh<SphereGeometry, MeshBasicMaterial>
@@ -14,6 +16,8 @@ interface BeadVisual {
   aura: Mesh<SphereGeometry, MeshBasicMaterial>
   tail1: Mesh<SphereGeometry, MeshBasicMaterial>
   tail2: Mesh<SphereGeometry, MeshBasicMaterial>
+  /** Radio wavefront rings, shown only while the packet is in the air. */
+  waves: Mesh<TorusGeometry, MeshBasicMaterial>[]
 }
 
 interface PulseStyle {
@@ -52,7 +56,22 @@ interface PortBlink {
 const MAX_BEADS = 28
 const BLINK_DURATION = 0.32
 
-export const pulseHopDuration = (kind: TrafficKind): number => PULSE_STYLE[kind].hopDuration
+/** A 2.8 m cable takes one style `hopDuration` (1.4x the old speed); this sets the constant bead speed. */
+const REFERENCE_HOP_LENGTH = CABLE_LENGTH * 1.4
+/** Shortest hop time, so a bead on a very short cable is still visible. */
+const MIN_HOP_DURATION = 0.14
+
+/** Length of a hop in scene units: the cable's own length, or a straight line for air. */
+export const hopLength = (hop: PulseHop): number =>
+  hop.kind === 'air' ? (hop.curve ? hop.curve.getLength() : hop.fromPos.distanceTo(hop.toPos)) : hop.cable.body.length
+
+/** Seconds for one hop: every bead of a kind moves at the same speed, whatever the cable length. */
+export const pulseHopDuration = (hop: PulseHop, kind: TrafficKind): number =>
+  Math.max(MIN_HOP_DURATION, (hopLength(hop) / REFERENCE_HOP_LENGTH) * PULSE_STYLE[kind].hopDuration)
+
+/** Seconds for a bead to cross every hop in order. */
+export const pulsePathDuration = (hops: PulseHop[], kind: TrafficKind): number =>
+  hops.reduce((sum, h) => sum + pulseHopDuration(h, kind), 0)
 
 const PULSE_STYLE: Record<TrafficKind, PulseStyle> = {
   'icmp-req': {
@@ -157,6 +176,10 @@ const sampleHopPoint = (hop: PulseHop, progress: number, out: Vector3) => {
     sampleCablePoint(hop.cable.body.pos, hop.reverse ? 1 - clamped : clamped, out)
     return
   }
+  if (hop.curve) {
+    hop.curve.getPointAt(hop.reverse ? 1 - clamped : clamped, out)
+    return
+  }
   out.lerpVectors(hop.fromPos, hop.toPos, clamped)
   out.y += Math.sin(clamped * Math.PI) * 1.4
 }
@@ -169,12 +192,15 @@ export class PacketPulseSystem {
   private readonly pulses: ActivePulse[] = []
   private readonly blinks = new Map<string, PortBlink>()
   private readonly tmp = new Vector3()
+  private readonly ahead = new Vector3()
+  private clock = 0
   private warmupMesh: Mesh<SphereGeometry, MeshBasicMaterial> | null = null
 
   totalEmitted = 0
 
   constructor(scene: Scene) {
     const sphereGeo = new SphereGeometry(1, 12, 10)
+    const waveGeo = new TorusGeometry(1, 0.06, 6, 28)
 
     for (let i = 0; i < MAX_BEADS; i++) {
       const core = new Mesh(sphereGeo, new MeshBasicMaterial({ color: 0x38bdf8 }))
@@ -194,9 +220,14 @@ export class PacketPulseSystem {
         sphereGeo,
         new MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.68, depthWrite: false }),
       )
+      const waves = [0, 1, 2].map(() => {
+        const w = new Mesh(waveGeo, new MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0, depthWrite: false }))
+        w.visible = false
+        return w
+      })
       core.visible = halo.visible = aura.visible = tail1.visible = tail2.visible = false
-      this.group.add(aura, halo, tail2, tail1, core)
-      const visual: BeadVisual = { core, halo, aura, tail1, tail2 }
+      this.group.add(aura, halo, tail2, tail1, core, ...waves)
+      const visual: BeadVisual = { core, halo, aura, tail1, tail2, waves }
       this.beads.push(visual)
       this.freeBeads.push(visual)
     }
@@ -259,9 +290,11 @@ export class PacketPulseSystem {
               kind: 'air',
               fromPos: h.toPos.clone(),
               toPos: h.fromPos.clone(),
+              curve: h.curve,
+              reverse: !h.reverse,
             },
       )
-      const returnDelay = delay + hops.length * PULSE_STYLE[kind].hopDuration + 0.04
+      const returnDelay = delay + pulsePathDuration(hops, kind) + 0.04
       const returnKind = opts.returnKind ?? 'icmp-rep'
       this.totalEmitted++
       this.pulses.push({
@@ -286,18 +319,19 @@ export class PacketPulseSystem {
     restorePortLed: (p: PortView) => void,
   ): boolean {
     const safeDt = Math.min(Math.max(dt, 0), 0.05)
+    this.clock += safeDt
 
     for (let i = this.pulses.length - 1; i >= 0; i--) {
       const p = this.pulses[i]
       const style = PULSE_STYLE[p.kind]
+      let step = safeDt
       if (p.delay > 0) {
         p.delay -= safeDt
         if (p.delay > 0) continue
-        p.t += -p.delay / style.hopDuration
+        step = -p.delay
         p.delay = 0
-      } else {
-        p.t += safeDt / style.hopDuration
       }
+      if (p.hopIndex < p.hops.length) p.t += step / pulseHopDuration(p.hops[p.hopIndex], p.kind)
 
       // Advance across completed hops
       let dropped = false
@@ -315,8 +349,10 @@ export class PacketPulseSystem {
         if (p.t < 1) break
         if (hop.kind === 'cable') this.blinkPort(hop.toPort, style.core)
         playPacketArrive(p.kind, p.hopIndex === p.hops.length - 1)
+        // Carry the leftover time (not fraction) into the next hop so speed stays constant.
+        const leftover = (p.t - 1) * pulseHopDuration(hop, p.kind)
         p.hopIndex++
-        p.t -= 1
+        p.t = p.hopIndex < p.hops.length ? leftover / pulseHopDuration(p.hops[p.hopIndex], p.kind) : 0
         p.startedHop = false
       }
 
@@ -352,6 +388,9 @@ export class PacketPulseSystem {
       b.aura.visible = style.auraScale > 0
       b.tail1.visible = p.t > 0.055
       b.tail2.visible = p.t > 0.11
+
+      if (hop.kind === 'air') this.styleWireless(b, hop, p.t, style)
+      else for (const w of b.waves) w.visible = false
     }
 
     for (const [id, blink] of this.blinks) {
@@ -378,6 +417,30 @@ export class PacketPulseSystem {
     this.blinks.clear()
     for (const b of this.beads) {
       b.core.visible = b.halo.visible = b.aura.visible = b.tail1.visible = b.tail2.visible = false
+      for (const w of b.waves) w.visible = false
+    }
+  }
+
+  /**
+   * In the air a packet is the same bead as on a cable, minus its tails, plus wavefront
+   * rings that face the direction of travel and swell then fade behind it.
+   */
+  private styleWireless(b: BeadVisual, hop: PulseHop, t: number, style: PulseStyle) {
+    // Core, halo and aura keep exactly the size they have on a cable; only the tails go.
+    b.tail1.visible = b.tail2.visible = false
+
+    sampleHopPoint(hop, t + 0.02, this.ahead)
+    const here = b.core.position
+    for (let i = 0; i < b.waves.length; i++) {
+      const w = b.waves[i]
+      const phase = (this.clock * 2.6 + i / b.waves.length) % 1
+      sampleHopPoint(hop, t - phase * 0.07, w.position)
+      w.lookAt(this.ahead.x + w.position.x - here.x, this.ahead.y + w.position.y - here.y, this.ahead.z + w.position.z - here.z)
+      w.scale.setScalar(style.coreScale * (1.1 + phase * 1.6))
+      w.material.color.setHex(style.aura)
+      w.material.opacity = 0.75 * (1 - phase) * Math.min(1, t * 12)
+      w.renderOrder = (style.priority ? 5 : 3) + 1
+      w.visible = true
     }
   }
 
@@ -418,6 +481,7 @@ export class PacketPulseSystem {
     const b = p.bead
     p.bead = null
     b.core.visible = b.halo.visible = b.aura.visible = b.tail1.visible = b.tail2.visible = false
+    for (const w of b.waves) w.visible = false
     this.freeBeads.push(b)
   }
 }

@@ -27,7 +27,7 @@ const CATEGORY_GROUPS: Record<'end-devices' | 'network' | 'wireless', { heading:
     heading: 'End Devices',
     items: [
       { kind: 'pc', title: 'Desktop PC', spec: 'Eth0 · USB Console', accent: 'bg-slate-800 text-white' },
-      { kind: 'laptop', title: 'Wireless Laptop', spec: 'Wi-Fi 6E · USB Console', accent: 'bg-sky-600 text-white' },
+      { kind: 'laptop', title: 'Wireless Laptop', spec: 'Wi-Fi 6E · Eth0 · USB Console', accent: 'bg-sky-600 text-white' },
     ],
   },
   network: {

@@ -383,6 +383,12 @@ function assembleDevice(opts: {
       part(g, box(0.24, 0.092, 0.01), usbShell, [0, 0, 0.001])
       part(g, box(0.2, 0.064, 0.012), recess, [0, 0, 0.004])
       part(g, box(0.175, 0.018, 0.01), std(0x0284c7, 0.35, 0), [0, 0.013, 0.007])
+    } else if (portOpts?.side) {
+      // Low-profile flush RJ45 on a thin chassis edge: dark recess, no metal shield.
+      part(g, box(0.2, 0.1, 0.01), usbShell, [0, 0, 0.001])
+      part(g, box(0.17, 0.072, 0.012), recess, [0, -0.004, 0.004])
+      part(g, box(0.06, 0.018, 0.012), recess, [0, -0.044, 0.004])
+      for (let i = -3; i <= 3; i++) part(g, box(0.008, 0.02, 0.006), brassPin, [i * 0.018, 0.018, 0.008])
     } else if (usb) {
       part(g, box(0.3, 0.145, 0.08), usbShell, [0, 0, 0])
       part(g, box(0.245, 0.095, 0.086), recess, [0, 0, 0.008])
@@ -875,6 +881,7 @@ function assembleDevice(opts: {
     const hinge = part(bodyGroup, new CylinderGeometry(0.052, 0.052, 2.82, 12), metal(0x475569, 0.4), [0, 0.23, -1.16])
     hinge.rotation.z = Math.PI / 2
     addPort('USB', bodyGroup, 1.75, 0.115, -0.24, { rotY: Math.PI / 2, side: 'right' })
+    addPort('Eth0', bodyGroup, 1.75, 0.115, -0.84, { rotY: Math.PI / 2, side: 'right' })
     addNameplate(-1.12, 0.216, 0.90, -Math.PI / 2, 0.86, 0.22)
 
     const lid = new Group()

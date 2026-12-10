@@ -46,7 +46,7 @@ export function createPortsForDevice(deviceId: string, kind: DeviceKind, index: 
     case 'pc':
       return [port(`${pre}-eth0`, deviceId, 'Eth0', 'ethernet'), port(`${pre}-usb`, deviceId, 'USB', 'usb-console')]
     case 'laptop':
-      return [port(`${pre}-usb`, deviceId, 'USB', 'usb-console')]
+      return [port(`${pre}-eth0`, deviceId, 'Eth0', 'ethernet'), port(`${pre}-usb`, deviceId, 'USB', 'usb-console')]
     case 'switch':
       return [
         ...Array.from({ length: 8 }, (_, i) => port(`${pre}-fa0-${i + 1}`, deviceId, `Fa0/${i + 1}`, 'ethernet')),

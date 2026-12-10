@@ -111,7 +111,7 @@ export function runExecCommand(lab: Lab, devId: DevId, fullCmd: string) {
         if (!p.adminUp || !sameNet(p.ip, target, p.mask)) continue;
         const link = findPort(lab, devId, p.name);
         if (!link?.peer || !isPortLinkUp(lab, link)) continue;
-        if (lab.devices[link.peer.deviceId]?.kind === 'pc') {
+        if (['pc', 'laptop'].includes(lab.devices[link.peer.deviceId]?.kind ?? '')) {
           const h = hostInfo(lab, link.peer.deviceId);
           if (h.ip === target && sameNet(p.ip, h.ip, h.mask)) reachable = true;
         } else if (lab.devices[link.peer.deviceId]?.kind === 'switch') {

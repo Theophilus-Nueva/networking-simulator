@@ -38,8 +38,13 @@ export function pcLinkUp(lab: Lab, hostId = 'pc'): boolean {
   return isPortLinkUp(lab, eth)
 }
 
+/** True when the laptop's LAN port is cabled to a live peer; wired takes priority over Wi-Fi. */
+export function laptopWired(lab: Lab, hostId = 'laptop'): boolean {
+  return pcLinkUp(lab, hostId)
+}
+
 export function laptopLinkUp(lab: Lab, hostId = 'laptop'): boolean {
-  return activeLaptopAssociation(lab, hostId) !== undefined
+  return laptopWired(lab, hostId) || activeLaptopAssociation(lab, hostId) !== undefined
 }
 
 export interface LanNeighbor {
@@ -113,7 +118,7 @@ export function switchVlanNeighbors(
           const rCfg = lab.configs[peer.deviceId].ports[peer.portName]
           if (isValidIPv4(rCfg.ip)) add({ ip: rCfg.ip, mask: rCfg.mask, dev: 'router', routerId: peer.deviceId })
         }
-      } else if (peerKind === 'pc') {
+      } else if (peerKind === 'pc' || peerKind === 'laptop') {
         const pcVlan = swPortCfg.mode === 'access' ? swPortCfg.vlan : swPortCfg.nativeVlan
         if (pcVlan === vlan) {
           const h = hostInfo(lab, peer.deviceId)
@@ -136,7 +141,7 @@ export function switchVlanNeighbors(
           if (ek === 'router' && vlanAllowedOnSwitchPort(swPortCfg, vlan)) {
             const rCfg = lab.configs[ep.deviceId].ports[ep.portName]
             if (isValidIPv4(rCfg.ip)) add({ ip: rCfg.ip, mask: rCfg.mask, dev: 'router', routerId: ep.deviceId })
-          } else if (ek === 'pc') {
+          } else if (ek === 'pc' || ek === 'laptop') {
             const pcVlan = swPortCfg.mode === 'access' ? swPortCfg.vlan : swPortCfg.nativeVlan
             if (pcVlan === vlan) {
               const h = hostInfo(lab, ep.deviceId)
@@ -175,7 +180,7 @@ export function hubNeighbors(lab: Lab, hubId: string, excludeDeviceId?: string):
   for (const ep of collectHubEndpoints(lab, hubId)) {
     if (ep.deviceId === excludeDeviceId) continue
     const ek = deviceKindOf(lab, ep.deviceId)
-    if (ek === 'pc') {
+    if (ek === 'pc' || ek === 'laptop') {
       const h = hostInfo(lab, ep.deviceId)
       add({ ip: h.ip, mask: h.mask, dev: 'host' })
     } else if (ek === 'router') {
@@ -214,7 +219,7 @@ function pcNeighbors(lab: Lab, hostId = 'pc'): LanNeighbor[] {
     const rCfg = lab.configs[peer.deviceId].ports[peer.portName]
     return isValidIPv4(rCfg.ip) ? [{ ip: rCfg.ip, mask: rCfg.mask, dev: 'router', routerId: peer.deviceId }] : []
   }
-  if (peerKind === 'pc') {
+  if (peerKind === 'pc' || peerKind === 'laptop') {
     const h = hostInfo(lab, peer.deviceId)
     return [{ ip: h.ip, mask: h.mask, dev: 'host' }]
   }
@@ -246,6 +251,7 @@ function pcNeighbors(lab: Lab, hostId = 'pc'): LanNeighbor[] {
 
 /** Every address sharing the wireless laptop's LAN segment (via its associated AP). */
 function laptopNeighbors(lab: Lab, hostId = 'laptop'): LanNeighbor[] {
+  if (laptopWired(lab, hostId)) return pcNeighbors(lab, hostId)
   const assoc = activeLaptopAssociation(lab, hostId)
   if (!assoc) return []
   const apEth = findPort(lab, assoc.apId, 'Eth0')
@@ -263,7 +269,7 @@ function laptopNeighbors(lab: Lab, hostId = 'laptop'): LanNeighbor[] {
     for (const port of lab.ports) {
       if (port.deviceId !== assoc.wlcId || port.portType !== 'ethernet' || !port.peer || !isPortLinkUp(lab, port)) continue
       const pk = deviceKindOf(lab, port.peer.deviceId)
-      if (pk === 'pc') {
+      if (pk === 'pc' || pk === 'laptop') {
         const h = hostInfo(lab, port.peer.deviceId)
         add({ ip: h.ip, mask: h.mask, dev: 'host' })
       } else if (pk === 'switch') {
@@ -296,7 +302,7 @@ function wlcNeighbors(lab: Lab, wlcId = 'wlc'): LanNeighbor[] {
     if (port.deviceId !== wlcId || port.portType !== 'ethernet' || !port.peer || !isPortLinkUp(lab, port)) continue
     const peer = port.peer
     const pk = deviceKindOf(lab, peer.deviceId)
-    if (pk === 'pc') {
+    if (pk === 'pc' || pk === 'laptop') {
       const h = hostInfo(lab, peer.deviceId)
       add({ ip: h.ip, mask: h.mask, dev: 'host' })
     } else if (pk === 'ap') {
@@ -346,6 +352,7 @@ export function pingFromPc(lab: Lab, target: string, hostId = 'pc'): Echo {
 
 /** Sends one ICMP echo from any wireless laptop through its associated AP into the wired LAN. */
 export function pingFromLaptop(lab: Lab, target: string, hostId = 'laptop'): Echo {
+  if (laptopWired(lab, hostId)) return pingFromPc(lab, target, hostId)
   const self = hostInfo(lab, hostId)
   if (target.startsWith('127.')) return { kind: 'reply', from: target, ttl: 128, ms: 0, hops: [target] }
   if (!laptopLinkUp(lab, hostId)) return { kind: 'failed', hops: [] }

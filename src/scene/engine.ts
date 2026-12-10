@@ -1092,7 +1092,7 @@ export class LabEngine {
       if (!link?.peer || !isPortLinkUp(lab, link)) continue
       const peerId = link.peer.deviceId
       const peerKind = lab.devices[peerId]?.kind
-      if (peerKind === 'pc') {
+      if (peerKind === 'pc' || peerKind === 'laptop') {
         const h = hostInfo(lab, peerId)
         if (h.ip === target && sameNet(p.ip, h.ip, h.mask)) return true
       }

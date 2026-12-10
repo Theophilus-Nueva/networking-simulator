@@ -130,3 +130,18 @@ describe('router DHCP show commands', () => {
     expect(show(cli, 'show ip dhcp')).toBe('% Incomplete command.')
   })
 })
+
+describe('Wired laptop', () => {
+  it('leases over its LAN port and pings the PC and gateway without Wi-Fi', () => {
+    const { cli, pc } = setup(true, [...LAN, { console: false, ends: ['laptop-eth0', 'sw-fa0-2'] }])
+    setHostDhcp(cli.lab, 'pc')
+    expect(setHostDhcp(cli.lab, 'laptop')).toBe('ok')
+    expect(cli.lab.hosts.laptop.ip).toBe('192.168.1.12')
+    const lap = new CmdSession(cli.lab, 'laptop')
+    lap.execute('ping 192.168.1.1')
+    vi.advanceTimersByTime(20_000)
+    lap.execute(`ping ${pc().ip}`)
+    vi.advanceTimersByTime(20_000)
+    expect(lap.lines.join('\n').match(/\(0% loss\)/g)?.length).toBe(2)
+  })
+})

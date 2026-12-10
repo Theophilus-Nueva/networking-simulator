@@ -19,7 +19,24 @@ export function buildRunningConfig(lab: Lab, devId: DevId) {
   if (cfg.enableSecret) out.push(`enable secret 5 $1$mERr$9cTjUIEqNGurQiFU.ZeCi1`);
   if (cfg.enablePassword) out.push(`enable password ${cfg.servicePasswordEncryption ? '7 0822455D0A16' : cfg.enablePassword}`);
   if (!cfg.ipDomainLookup) out.push('no ip domain-lookup');
+  if (cfg.domainName) out.push(`ip domain-name ${cfg.domainName}`);
   out.push('!');
+
+  const users = Object.entries(cfg.users);
+  for (const [name, u] of users) {
+    const priv = u.privilege !== 1 ? ` privilege ${u.privilege}` : '';
+    const pw = u.secret
+      ? `secret 5 ${md5CryptLike(u.password)}`
+      : `password ${cfg.servicePasswordEncryption ? '7 0822455D0A16' : `0 ${u.password}`}`;
+    out.push(`username ${name}${priv} ${pw}`);
+  }
+  if (users.length) out.push('!');
+
+  const ssh: string[] = [];
+  if (cfg.sshVersion) ssh.push(`ip ssh version ${cfg.sshVersion}`);
+  if (cfg.sshTimeout !== 120) ssh.push(`ip ssh time-out ${cfg.sshTimeout}`);
+  if (cfg.sshRetries !== 3) ssh.push(`ip ssh authentication-retries ${cfg.sshRetries}`);
+  if (ssh.length) out.push(...ssh, '!');
 
   if (cfg.type === 'router') {
     for (const ex of cfg.dhcpExcluded) {
@@ -99,10 +116,23 @@ export function buildRunningConfig(lab: Lab, devId: DevId) {
     if (lCfg.execTimeout !== '10 0') out.push(` exec-timeout ${lCfg.execTimeout}`);
     if (lCfg.password) out.push(` password ${cfg.servicePasswordEncryption ? '7 0822455D0A16' : lCfg.password}`);
     if (lCfg.loggingSync) out.push(' logging synchronous');
-    if (lCfg.login) out.push(' login');
+    if (lCfg.login) out.push(lCfg.loginLocal ? ' login local' : ' login');
     if (lCfg.transportInput !== 'all') out.push(` transport input ${lCfg.transportInput}`);
   }
   out.push('!');
   out.push('end');
   return out.join('\n');
+}
+
+/** A stable stand-in for an IOS type 5 (MD5-crypt) hash, so each secret shows its own string. */
+function md5CryptLike(password: string) {
+  const abc = './0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+  let h = 2166136261;
+  let out = '';
+  for (let i = 0; i < 26; i++) {
+    h ^= password.charCodeAt(i % Math.max(1, password.length)) + i * 31;
+    h = Math.imul(h, 16777619) >>> 0;
+    out += abc[h % 64];
+  }
+  return '$1$' + out.slice(0, 4) + '$' + out.slice(4);
 }

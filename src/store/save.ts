@@ -62,8 +62,17 @@ function validWlan(wl: unknown): boolean {
   )
 }
 
+/** Gives configs saved before a field existed (SSH settings, `login local`) its default value. */
+function backfillCliConfig(tpl: DeviceConfigs[string], cfg: DeviceConfigs[string]) {
+  const rec = cfg as unknown as Record<string, unknown>
+  for (const [key, value] of Object.entries(tpl)) if (rec[key] === undefined) rec[key] = structuredClone(value)
+  for (const l of Object.values(cfg.lines ?? {})) if (l && typeof l.loginLocal !== 'boolean') l.loginLocal = false
+  if (cfg.startupSnapshot && typeof cfg.startupSnapshot === 'object') backfillCliConfig(tpl, cfg.startupSnapshot)
+}
+
 function validCliConfig(tpl: DeviceConfigs[string], cfg: DeviceConfigs[string] | undefined): boolean {
   if (!cfg || typeof cfg !== 'object') return false
+  backfillCliConfig(tpl, cfg)
   for (const name of Object.keys(tpl.ports)) if (!cfg.ports?.[name]) return false
   for (const [key, value] of Object.entries(tpl)) {
     const got = cfg[key as keyof typeof cfg]

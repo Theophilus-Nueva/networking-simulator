@@ -511,8 +511,11 @@ function Screen({ device, app, visible }: { device: FocusDevice; app: 'terminal'
   const isLaptop = inst?.kind === 'laptop' || device.startsWith('laptop')
   const { cli, cmd: hostCmd } = getHostSessions(device)
   const shell = isCmd ? hostCmd : cli
-  const { connectedDevice, awaitingConfirm, awaitingPassword: password } = cli.consoleState
-  const awaitingPassword = isCmd ? null : password
+  // While the command prompt holds an SSH/Telnet login, IOS keys (?, Ctrl+Z) go to that remote CLI.
+  const ios = isCmd ? hostCmd.remoteCli : cli
+  const { connectedDevice, awaitingPassword: password } = cli.consoleState
+  const awaitingConfirm = ios?.consoleState.awaitingConfirm ?? null
+  const awaitingPassword = isCmd ? (hostCmd.hideInput ? 'remote' : null) : password
   const enabled = isCmd || connectedDevice !== null
 
   useEffect(() => {
@@ -538,10 +541,10 @@ function Screen({ device, app, visible }: { device: FocusDevice; app: 'terminal'
     const { value } = e.currentTarget
     const ctrl = e.ctrlKey ? e.key.toLowerCase() : ''
     if (e.key === 'Tab') setValue(shell.complete(value))
-    else if (!isCmd && e.key === '?' && !awaitingPassword && !awaitingConfirm) cli.execute(value.trim() ? `${value} ?` : '?')
-    else if (!isCmd && ctrl === 'z') {
+    else if (ios && e.key === '?' && !awaitingPassword && !awaitingConfirm) ios.execute(value.trim() ? `${value} ?` : '?')
+    else if (ios && ctrl === 'z') {
       setValue('')
-      cli.endConfig()
+      ios.endConfig()
     } else if (ctrl === 'c') {
       shell.interrupt(value)
       setValue('')

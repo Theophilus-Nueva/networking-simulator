@@ -9,7 +9,10 @@ import { createPorts } from '../network/lab'
 function originalCli(links: CableLink[]) {
   const html = readFileSync('reference/original.html', 'utf8')
   const script = html.slice(html.indexOf('<script>\n    // ====') + 8, html.lastIndexOf('</script>'))
-  const src = script.replace('window.onload', 'const _unused')
+  // Deliberate difference: like real IOS, vty lines now default to `login` (the prototype had none).
+  const src = script
+    .replace('window.onload', 'const _unused')
+    .replace(/('vty 0 (?:15|4)':\s*\{ password: '', login: )false/g, '$1true')
   const make = new Function('THREE', 'document', 'window', `${src}
     return { ports, cables, consoleLinesBuffer, executeConsoleCommand, recomputeNetworkTopology, getConsolePrompt, networkState }`)
   const api = make(THREE, { getElementById: () => null }, {})

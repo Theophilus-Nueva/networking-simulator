@@ -3,9 +3,9 @@ import {
   createPorts, createWirelessState, eraseStartup, reloadDevice, saveStartup,
 } from '../network/lab'
 import { recomputeTopology } from '../network/topology'
-import type { CableLink, ConsoleState, DeviceConfigs, Lab, WirelessState } from '../network/types'
+import type { CableLink, ConsoleState, DeviceConfigs, Lab, VtyLogin, WirelessState } from '../network/types'
 import {
-  runDhcpConfigCommand, runGlobalConfigCommand, runInterfaceConfigCommand, runLineConfigCommand,
+  generateRsaKeys, runDhcpConfigCommand, runGlobalConfigCommand, runInterfaceConfigCommand, runLineConfigCommand,
   runVlanConfigCommand,
 } from './config-modes'
 import { runExecCommand } from './exec'
@@ -20,13 +20,16 @@ const CONFIGURED = '%SYS-5-CONFIG_I: Configured from console by console'
 const COMPLETIONS: Record<string, string[]> = {
   user: ['enable', 'show', 'ping', 'traceroute', 'exit'],
   priv: ['show', 'configure', 'copy', 'write', 'erase', 'reload', 'ping', 'traceroute', 'clear', 'disable', 'exit'],
-  config: ['hostname', 'interface', 'vlan', 'line', 'ip', 'enable', 'service', 'banner', 'access-list', 'no', 'do', 'exit', 'end'],
+  config: ['hostname', 'interface', 'vlan', 'line', 'ip', 'enable', 'service', 'banner', 'access-list', 'username', 'crypto', 'no', 'do', 'exit', 'end'],
   if: ['shutdown', 'description', 'ip', 'switchport', 'duplex', 'speed', 'no', 'do', 'exit', 'end'],
   vlan: ['name', 'exit', 'end'],
   line: ['password', 'login', 'logging', 'exec-timeout', 'transport', 'exit', 'end'],
   dhcp: ['network', 'default-router', 'dns-server', 'domain-name', 'exit', 'end'],
 }
 COMPLETIONS['if-range'] = COMPLETIONS.if
+
+/** Every open CLI per lab, so a reload can reach the other sessions on the same device. */
+const labSessions = new WeakMap<Lab, Set<CliSession>>()
 
 /** The serial console plus the network it configures. Knows nothing about the DOM or 3D scene. */
 export class CliSession {
@@ -37,6 +40,8 @@ export class CliSession {
   onTerminal: () => void = () => {}
   /** Links, port states or device configs may have changed. */
   onNetwork: () => void = () => {}
+  /** A remote (vty) login ended: `exit`, `logout` or `reload`. */
+  onLogout: () => void = () => {}
 
   private readonly peers: CliSession[] = []
 
@@ -44,10 +49,32 @@ export class CliSession {
     sharedLab?: Lab,
     readonly host: string = 'pc',
     private readonly pinnedDevice?: string,
+    vty?: VtyLogin,
   ) {
     this.lab = sharedLab ?? createLab()
     this.consoleState = !pinnedDevice && host === 'pc' ? this.lab.console : createConsoleState()
+    if (vty) this.consoleState.vty = vty
+    let all = labSessions.get(this.lab)
+    if (!all) labSessions.set(this.lab, (all = new Set()))
+    all.add(this)
     if (sharedLab) this.syncConnection()
+  }
+
+  /** Stops this session hearing about reloads (its window or connection is gone). */
+  detach() {
+    labSessions.get(this.lab)?.delete(this)
+  }
+
+  /** Another session reloaded `devId`: remote logins drop, consoles see the reboot and log in again. */
+  private deviceReloaded(devId: string, bootText: string) {
+    if (this.consoleState.connectedDevice !== devId) return
+    if (this.consoleState.vty) {
+      this.onLogout()
+      return
+    }
+    this.append(bootText)
+    this.startLogin()
+    this.onTerminal()
   }
 
   /** Links a peer console session sharing the same lab so topology updates sync both terminals. */
@@ -109,6 +136,7 @@ export class CliSession {
     if (this.lab.devices[dev]?.kind === 'wlc') return wlcPrompt(this.lab, dev)
     if (awaitingPassword) return 'Password: '
     if (awaitingConfirm === 'copy') return 'Destination filename [startup-config]? '
+    if (awaitingConfirm === 'rsa') return 'How many bits in the modulus [512]: '
     if (awaitingConfirm === 'reload') return 'Proceed with reload? [confirm]'
     if (awaitingConfirm === 'erase') return 'Erasing the nvram filesystem will remove all configuration files! Continue? [confirm]'
     const cfg = this.lab.configs[dev]
@@ -171,6 +199,12 @@ export class CliSession {
       const kind = con.awaitingConfirm
       this.append(`${this.prompt}${rawInput}`)
       con.awaitingConfirm = null
+      if (kind === 'rsa') {
+        const bits = rawInput.trim() ? Number(rawInput.trim()) : 512
+        if (!Number.isInteger(bits) || bits < 360 || bits > 4096) this.append('% Invalid input detected at \'^\' marker.')
+        else this.append(generateRsaKeys(cfg, bits))
+        return
+      }
       const low = rawInput.trim().toLowerCase()
       if (!['', 'y', 'yes'].includes(low) && !(kind === 'copy' && low === 'startup-config')) return
       if (kind === 'copy') {
@@ -181,10 +215,15 @@ export class CliSession {
         this.append('Erase of nvram: complete')
         this.onNetwork()
       } else {
-        this.append(`System Bootstrap, Version ${cfg.iosVersion}\nReloading...`)
+        const bootText = `System Bootstrap, Version ${cfg.iosVersion}\nReloading...`
+        this.append(bootText)
         reloadDevice(lab, devId)
         this.recompute()
-        this.startLogin()
+        for (const other of [...(labSessions.get(lab) ?? [])]) {
+          if (other !== this) other.deviceReloaded(devId, bootText)
+        }
+        if (con.vty) this.onLogout()
+        else this.startLogin()
       }
       return
     }
@@ -218,6 +257,19 @@ export class CliSession {
     }
 
     const isExec = con.mode === 'user' || con.mode === 'priv'
+    if (con.vty && isExec && !isNo) {
+      const word = tokens[0].toLowerCase()
+      if (word.length >= 2 && ['exit', 'logout', 'quit'].some((q) => q.startsWith(word))) {
+        this.onLogout()
+        return
+      }
+      const userCmds = ['enable', 'show', 'exit', 'logout', 'ping', 'traceroute', 'terminal']
+      if (con.mode === 'user' && matchAbbrev(word, userCmds) === 'enable' && !cfg.enableSecret && !cfg.enablePassword) {
+        // Over a vty line IOS refuses `enable` until an enable password or secret exists.
+        this.append('% No password set')
+        return
+      }
+    }
     if (!isNo && !isExec && all[0].toLowerCase() === 'do') {
       const saved = con.mode
       con.mode = 'priv'
@@ -300,6 +352,8 @@ export class CliSession {
   }
 
   private append(text: string) {
+    const vty = this.consoleState.vty
+    if (vty) text = text.replaceAll(CONFIGURED, `%SYS-5-CONFIG_I: Configured from console by ${vty.user || `vty${vty.line}`} on vty${vty.line} (${vty.from})`)
     this.lines.push(...text.split('\n'))
     if (this.lines.length > MAX_LINES) this.lines.splice(0, this.lines.length - MAX_LINES)
   }
@@ -338,6 +392,11 @@ export class CliSession {
     }
     const cfg = this.lab.configs[con.connectedDevice]
     if (!cfg) return
+    if (con.vty) {
+      // The remote client already showed the banner and checked the password.
+      if ((cfg.users[con.vty.user]?.privilege ?? 1) === 15) con.mode = 'priv'
+      return
+    }
     if (cfg.bannerMotd) this.append(`${cfg.bannerMotd}\n`)
     const line = cfg.lines['console 0']
     if (line.login && line.password) {

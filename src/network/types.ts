@@ -121,7 +121,17 @@ export interface PortConfig {
 }
 
 export interface SviConfig { name: string; adminUp: boolean; ip: string; mask: string; description: string }
-export interface LineConfig { password: string; login: boolean; loggingSync: boolean; execTimeout: string; transportInput: string }
+export interface LineConfig {
+  password: string
+  login: boolean
+  /** `login local`: ask for a username and check it against the `username` list. */
+  loginLocal: boolean
+  loggingSync: boolean
+  execTimeout: string
+  transportInput: string
+}
+/** One `username` entry in the device's local user database. */
+export interface LocalUser { password: string; secret: boolean; privilege: number }
 export interface DhcpPool { network: string; mask: string; defaultRouter: string; dnsServer: string; domainName: string }
 
 export interface DeviceConfig {
@@ -147,6 +157,14 @@ export interface DeviceConfig {
   dhcpExcluded: string[]
   dhcpPools: Record<string, DhcpPool>
   acls: Record<number, string[]>
+  users: Record<string, LocalUser>
+  domainName: string
+  /** Size of the RSA key pair, 0 when there is none. SSH needs one. */
+  rsaKeyBits: number
+  /** `ip ssh version`: 0 means the default (1.99, accepting both). */
+  sshVersion: number
+  sshTimeout: number
+  sshRetries: number
   /** Text shown by `show startup-config`. */
   startupConfig: string | null
   /** Structured copy restored by `reload`. */
@@ -175,6 +193,9 @@ export interface NetworkState {
   laptopConnectedIds: Record<string, boolean>
 }
 
+/** Who is logged in over a vty line, as `show users` and `show ssh` report it. */
+export interface VtyLogin { proto: 'ssh' | 'telnet'; user: string; from: string; line: number }
+
 export interface ConsoleState {
   connectedDevice: ConsoleDevId | null
   mode: CliMode
@@ -183,7 +204,9 @@ export interface ConsoleState {
   selectedLine: string | null
   selectedDhcpPool: string | null
   awaitingPassword: null | 'console' | 'enable'
-  awaitingConfirm: null | 'reload' | 'erase' | 'copy'
+  awaitingConfirm: null | 'reload' | 'erase' | 'copy' | 'rsa'
+  /** Set when this session is a remote SSH or Telnet login rather than the serial console. */
+  vty?: VtyLogin
   history: string[]
   historyIndex: number
 }

@@ -1,4 +1,5 @@
 import { dhcpBindings } from '../network/dhcp'
+import { vtyLogins } from '../network/vty'
 import { collectHubEndpoints, deviceKindOf, findPort, getPhysicalPeer, isPortLinkUp } from '../network/topology'
 import type { DevId, Lab } from '../network/types'
 import { buildRunningConfig } from './running-config'
@@ -11,7 +12,7 @@ export function executeShowCommand(lab: Lab, devId: DevId, args: string[]) {
   const subList = [
     'running-config', 'startup-config', 'version', 'ip', 'interfaces', 'vlan',
     'mac', 'spanning-tree', 'port-security', 'cdp', 'arp', 'access-lists',
-    'clock', 'history',
+    'clock', 'history', 'ssh', 'users',
   ];
   const sub = matchAbbrev(args[0], subList);
   if (sub === '__AMBIGUOUS__') return `% Ambiguous command:  "show ${args.join(' ')}"`;
@@ -46,6 +47,36 @@ export function executeShowCommand(lab: Lab, devId: DevId, args: string[]) {
     return now.toUTCString().replace('GMT', 'UTC');
   }
 
+  if (sub === 'ssh') {
+    const ssh = vtyLogins(lab, devId).filter((v) => v.proto === 'ssh');
+    const out: string[] = [];
+    if (ssh.length) {
+      out.push('Connection Version Mode Encryption  Hmac         State                 Username');
+      for (const v of ssh) {
+        const ver = cfg.sshVersion === 1 ? '1.5' : '2.0';
+        for (const mode of ['IN', 'OUT']) {
+          out.push(`${String(v.line).padEnd(11)}${ver.padEnd(8)}${mode.padEnd(5)}aes256-cbc  hmac-sha1    Session started       ${v.user}`);
+        }
+      }
+    } else {
+      out.push('%No SSHv2 server connections running.');
+    }
+    out.push('%No SSHv1 server connections running.');
+    return out.join('\n');
+  }
+
+  if (sub === 'users') {
+    const here = lab.console.vty;
+    const out = ['    Line       User       Host(s)              Idle       Location'];
+    out.push(`${here ? ' ' : '*'}  0 con 0                idle                 00:00:00`);
+    for (const v of vtyLogins(lab, devId)) {
+      const mark = here && here.line === v.line ? '*' : ' ';
+      out.push(`${mark}${String(v.line + 2).padStart(3)} vty ${String(v.line).padEnd(6)}${v.user.padEnd(11)}idle                 00:00:00 ${v.from}`);
+    }
+    out.push('', '  Interface    User               Mode         Idle     Peer Address');
+    return out.join('\n');
+  }
+
   if (sub === 'history') {
     return lab.console.history.slice(-15).map(h => `  ${h}`).join('\n');
   }
@@ -64,8 +95,26 @@ export function executeShowCommand(lab: Lab, devId: DevId, args: string[]) {
 
   if (sub === 'ip') {
     if (args.length < 2) return '% Incomplete command.';
-    const ipSub = matchAbbrev(args[1], ['interface', 'route', 'dhcp', 'arp']);
+    const ipSub = matchAbbrev(args[1], ['interface', 'route', 'dhcp', 'arp', 'ssh']);
     if (!ipSub || ipSub === '__AMBIGUOUS__') return '% Invalid input detected at \'^\' marker.';
+
+    if (ipSub === 'ssh') {
+      const timing = `Authentication timeout: ${cfg.sshTimeout} secs; Authentication retries: ${cfg.sshRetries}`;
+      const version = cfg.sshVersion === 2 ? '2.0' : cfg.sshVersion === 1 ? '1.5' : '1.99';
+      if (!cfg.rsaKeyBits) {
+        return [
+          `SSH Disabled - version ${version}`,
+          '%Please create RSA keys to enable SSH (and of atleast 768 bits for SSH v2).',
+          timing,
+        ].join('\n');
+      }
+      return [
+        `SSH Enabled - version ${version}`,
+        timing,
+        `Minimum expected Diffie Hellman key size : 1024 bits`,
+        `IOS Keys in SECSH format(ssh-rsa, base64 encoded): ${cfg.rsaKeyBits} bits`,
+      ].join('\n');
+    }
 
     if (ipSub === 'interface') {
       const header = 'Interface              IP-Address      OK? Method Status                Protocol';

@@ -8,6 +8,8 @@ import {
   activeLaptopWlan, AP_WIFI_BSSID_PREFIX, connectLaptopWifi, disconnectLaptopWifi, rssiToPercent,
   scanWifiNetworks, setLaptopRadio,
 } from '../network/wireless'
+import { deviceOwningIp, RemoteSession, type RemoteProto } from './remote'
+import type { CliSession } from './session'
 import { computeNetworkAddr, isValidIPv4, maskToCidr } from './utils'
 
 export type CmdHost = string
@@ -15,8 +17,8 @@ export type CmdHost = string
 const MAX_LINES = 400
 const PROMPT = 'C:\\>'
 const BANNER = ['Microsoft Windows [Version 10.0.19045]', '']
-const PC_COMMANDS = ['cls', 'exit', 'help', 'hostname', 'ipconfig', 'netsh', 'ping', 'tracert', 'ver']
-const LAPTOP_COMMANDS = ['cls', 'exit', 'help', 'hostname', 'ipconfig', 'netsh', 'ping', 'tracert', 'ver']
+const PC_COMMANDS = ['cls', 'exit', 'help', 'hostname', 'ipconfig', 'netsh', 'ping', 'ssh', 'telnet', 'tracert', 'ver']
+const LAPTOP_COMMANDS = PC_COMMANDS
 const CONSOLE_ONLY = ['enable', 'en', 'configure', 'conf', 'show', 'sh', 'interface']
 
 const HELP_PC = `
@@ -27,6 +29,8 @@ HOSTNAME   Prints the name of this PC.
 IPCONFIG   Displays the IP configuration. /all, /release, /renew.
 NETSH      Sets the IP address (netsh interface ip set address ...).
 PING       Tests a connection. Options: -t (until stopped), -n count.
+SSH        Logs in to a router or switch securely: ssh -l <user> <address>.
+TELNET     Logs in to a router or switch: telnet <address>.
 TRACERT    Traces the route to an address.
 VER        Displays the Windows version.
 `
@@ -38,8 +42,13 @@ HOSTNAME   Prints the name of this laptop.
 IPCONFIG   Displays the wireless IP configuration. /all, /release, /renew.
 NETSH      Manages Wi-Fi (netsh wlan ...) and the IP address (netsh interface ip ...).
 PING       Tests a connection. Options: -t (until stopped), -n count.
+SSH        Logs in to a router or switch securely: ssh -l <user> <address>.
+TELNET     Logs in to a router or switch: telnet <address>.
 TRACERT    Traces the route to an address.
 VER        Displays the Windows version.
+`
+const SSH_USAGE = `Usage: ssh -l <username> <address>
+       ssh <username>@<address>
 `
 const NETSH_USAGE = `
 Usage:
@@ -83,6 +92,8 @@ export class CmdSession {
   private timer: ReturnType<typeof setTimeout> | undefined
   /** Set while a command is still printing. Called on Ctrl+C. */
   private stop: (() => void) | null = null
+  /** An open SSH or Telnet login: typed lines go to it instead of to Windows. */
+  private remote: RemoteSession | null = null
 
   constructor(private readonly lab: Lab, readonly host: CmdHost = 'pc') {}
 
@@ -107,10 +118,23 @@ export class CmdSession {
   }
 
   get prompt() {
-    return this.busy ? '' : PROMPT
+    if (this.busy) return ''
+    return this.remote ? this.remote.prompt : PROMPT
+  }
+
+  /** The router or switch CLI of an open SSH/Telnet login, once past the password. */
+  get remoteCli(): CliSession | null {
+    return this.remote?.stage === 'shell' ? this.remote.cli : null
+  }
+
+  /** True while the remote end is asking for a password. */
+  get hideInput(): boolean {
+    return this.remote?.hideInput ?? false
   }
 
   reset() {
+    this.remote?.dispose()
+    this.remote = null
     clearTimeout(this.timer)
     this.stop = null
     this.history.length = this.historyIndex = 0
@@ -119,6 +143,11 @@ export class CmdSession {
 
   execute(raw: string) {
     if (this.busy) return
+    if (this.remote) {
+      this.remote.input(raw)
+      this.onTerminal()
+      return
+    }
     this.append(PROMPT + raw)
     const text = raw.trim()
     if (text) {
@@ -136,6 +165,8 @@ export class CmdSession {
       case 'tracert': return this.tracert(args)
       case 'ipconfig': return this.append(this.ipconfig(args))
       case 'netsh': return this.append(this.netsh(args))
+      case 'ssh': return this.ssh(args)
+      case 'telnet': return this.telnet(args)
       case 'hostname': return this.append(`${this.info.hostname}\n`)
       case 'ver': return this.append(`\n${BANNER[0]}\n`)
       case 'help':
@@ -516,12 +547,14 @@ export class CmdSession {
 
   /** Ctrl+C: stop the running command, or abandon the typed line. */
   interrupt(typed: string) {
-    if (this.stop) this.stop()
+    if (this.remote) this.remote.interrupt(typed)
+    else if (this.stop) this.stop()
     else this.append(`${PROMPT}${typed}^C`)
     this.onTerminal()
   }
 
   complete(value: string): string {
+    if (this.remote) return this.remoteCli?.complete(value) ?? value
     const low = value.trim().toLowerCase()
     const list = this.isLaptop ? LAPTOP_COMMANDS : PC_COMMANDS
     const hits = low ? list.filter((c) => c.startsWith(low)) : []
@@ -529,10 +562,62 @@ export class CmdSession {
   }
 
   historyStep(dir: -1 | 1): string | null {
+    if (this.remote) return this.remoteCli?.historyStep(dir) ?? null
     const next = this.historyIndex + dir
     if (next < 0) return null
     this.historyIndex = Math.min(next, this.history.length)
     return this.history[this.historyIndex] ?? ''
+  }
+
+  private ssh(args: string[]) {
+    let user = ''
+    let target = ''
+    let port = '22'
+    for (let i = 0; i < args.length; i++) {
+      const a = args[i]
+      if (a === '-l') user = args[++i] ?? ''
+      else if (a === '-p') port = args[++i] ?? ''
+      else if (a.startsWith('-')) return this.append(SSH_USAGE)
+      else if (a.includes('@')) {
+        const at = a.lastIndexOf('@')
+        user = a.slice(0, at)
+        target = a.slice(at + 1)
+      } else target = a
+    }
+    if (!user || !target) return this.append(SSH_USAGE)
+    this.connect('ssh', target, user, port !== '22')
+  }
+
+  private telnet(args: string[]) {
+    const [target, port] = args
+    if (!target) return this.append('Usage: telnet <address> [port]\n')
+    this.connect('telnet', target, '', port !== undefined && port !== '23')
+  }
+
+  /** Opens an SSH/Telnet session after the same reachability check `ping` makes. */
+  private connect(proto: RemoteProto, target: string, user: string, wrongPort: boolean) {
+    if (!isValidIPv4(target)) return this.append(`% Unrecognized host or address: ${target}\n`)
+    const reached = this.sendPing(target).kind === 'reply'
+    const devId = reached ? deviceOwningIp(this.lab, target) : null
+    if (!reached || !devId || wrongPort) {
+      if (proto === 'telnet') this.append(`Trying ${target} ...`)
+      this.append(reached ? '% Connection refused by remote host\n' : '% Connection timed out; remote host not responding\n')
+      return
+    }
+    const remote = RemoteSession.connect(this.lab, devId, proto, target, this.info.ip, user, {
+      write: (text) => this.append(text),
+      closed: () => {
+        this.remote = null
+        this.append('')
+        // A reload elsewhere can end the session between keystrokes; redraw the window.
+        this.onTerminal()
+      },
+      network: () => this.onNetwork(),
+      terminal: () => this.onTerminal(),
+      reachable: (ip) => this.sendPing(ip).kind === 'reply',
+    })
+    if (remote) this.remote = remote
+    else this.append('')
   }
 
   private append(text: string) {

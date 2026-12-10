@@ -1,11 +1,14 @@
-import type { DevId, Lab, PortConfig } from '../network/types'
+import type { DevId, DeviceConfig, Lab, PortConfig } from '../network/types'
 import { isValidIPv4, matchAbbrev, parseInterfaceRange, resolveInterfaceName } from './utils'
 
 export function runGlobalConfigCommand(lab: Lab, devId: DevId, isNo: boolean, tokens: string[], rawCmd: string) {
   const cfg = lab.configs[devId];
-  const cmds = ['hostname', 'interface', 'vlan', 'line', 'ip', 'enable', 'service', 'banner', 'access-list', 'exit', 'end'];
+  const cmds = ['hostname', 'interface', 'vlan', 'line', 'ip', 'enable', 'service', 'banner', 'access-list', 'username', 'crypto', 'exit', 'end'];
   const verb = matchAbbrev(tokens[0], cmds);
   if (!verb || verb === '__AMBIGUOUS__') return '% Invalid input detected at \'^\' marker.';
+
+  if (verb === 'username') return runUsernameCommand(cfg, isNo, tokens);
+  if (verb === 'crypto') return runCryptoCommand(lab, cfg, isNo, tokens);
 
   if (verb === 'exit' || verb === 'end') {
     lab.console.mode = 'priv';
@@ -125,8 +128,16 @@ export function runGlobalConfigCommand(lab: Lab, devId: DevId, isNo: boolean, to
 
   if (verb === 'ip') {
     if (tokens.length < 2) return '% Incomplete command.';
-    const sub = matchAbbrev(tokens[1], ['default-gateway', 'route', 'dhcp', 'domain-lookup']);
+    const sub = matchAbbrev(tokens[1], ['default-gateway', 'route', 'dhcp', 'domain-lookup', 'domain-name', 'ssh']);
     if (!sub || sub === '__AMBIGUOUS__') return '% Invalid input detected at \'^\' marker.';
+
+    if (sub === 'domain-name') {
+      if (isNo) { cfg.domainName = ''; return ''; }
+      if (!tokens[2]) return '% Incomplete command.';
+      cfg.domainName = tokens[2];
+      return '';
+    }
+    if (sub === 'ssh') return runIpSshCommand(cfg, isNo, tokens.slice(2));
 
     if (sub === 'domain-lookup') {
       cfg.ipDomainLookup = !isNo;
@@ -322,6 +333,9 @@ export function runLineConfigCommand(lab: Lab, devId: DevId, isNo: boolean, toke
   }
   if (verb === 'login') {
     lCfg.login = !isNo;
+    const local = tokens[1] ? matchAbbrev(tokens[1], ['local']) : null;
+    if (tokens[1] && local !== 'local') return '% Invalid input detected at \'^\' marker.';
+    lCfg.loginLocal = !isNo && local === 'local';
     return '';
   }
   if (verb === 'logging' && tokens[1] && tokens[1].toLowerCase().startsWith('sy')) {
@@ -333,7 +347,11 @@ export function runLineConfigCommand(lab: Lab, devId: DevId, isNo: boolean, toke
     return '';
   }
   if (verb === 'transport' && tokens[1] && tokens[1].toLowerCase().startsWith('in')) {
-    lCfg.transportInput = isNo ? 'all' : (tokens.slice(2).join(' ') || 'all');
+    if (isNo) { lCfg.transportInput = 'all'; return ''; }
+    const protos = tokens.slice(2).map((t) => matchAbbrev(t, ['all', 'none', 'ssh', 'telnet']));
+    if (!protos.length) return '% Incomplete command.';
+    if (protos.some((p) => !p || p === '__AMBIGUOUS__')) return '% Invalid input detected at \'^\' marker.';
+    lCfg.transportInput = protos.join(' ');
     return '';
   }
   return '% Invalid input detected at \'^\' marker.';
@@ -366,4 +384,109 @@ export function runDhcpConfigCommand(lab: Lab, devId: DevId, isNo: boolean, toke
     return '';
   }
   return '% Invalid input detected at \'^\' marker.';
+}
+
+/** `username <name> [privilege <0-15>] {secret|password} [0] <password>` and `no username <name>`. */
+function runUsernameCommand(cfg: DeviceConfig, isNo: boolean, tokens: string[]) {
+  const name = tokens[1];
+  if (!name) return '% Incomplete command.';
+  if (isNo) {
+    delete cfg.users[name];
+    return '';
+  }
+  let i = 2;
+  let privilege = 1;
+  if (matchAbbrev(tokens[i], ['privilege']) === 'privilege') {
+    const level = Number(tokens[i + 1]);
+    if (!Number.isInteger(level) || level < 0 || level > 15) return '% Invalid input detected at \'^\' marker.';
+    privilege = level;
+    i += 2;
+  }
+  const kind = matchAbbrev(tokens[i], ['secret', 'password']);
+  if (!kind || kind === '__AMBIGUOUS__') return tokens[i] ? '% Invalid input detected at \'^\' marker.' : '% Incomplete command.';
+  i += 1;
+  if (tokens[i] === '0' && tokens[i + 1]) i += 1;
+  const password = tokens.slice(i).join(' ');
+  if (!password) return '% Incomplete command.';
+  cfg.users[name] = { password, secret: kind === 'secret', privilege };
+  return '';
+}
+
+/** `ip ssh version {1|2}`, `ip ssh time-out <s>`, `ip ssh authentication-retries <n>`. */
+function runIpSshCommand(cfg: DeviceConfig, isNo: boolean, args: string[]) {
+  const opt = matchAbbrev(args[0], ['version', 'time-out', 'authentication-retries']);
+  if (!opt) return args[0] ? '% Invalid input detected at \'^\' marker.' : '% Incomplete command.';
+  if (opt === '__AMBIGUOUS__') return `% Ambiguous command:  "ip ssh ${args.join(' ')}"`;
+  const n = Number(args[1]);
+  if (opt === 'version') {
+    if (isNo) { cfg.sshVersion = 0; return ''; }
+    if (n !== 1 && n !== 2) return args[1] ? '% Invalid input detected at \'^\' marker.' : '% Incomplete command.';
+    if (n === 2 && cfg.rsaKeyBits < 768) {
+      return 'Please create RSA keys (of atleast 768 bits size) to enable SSH v2.';
+    }
+    cfg.sshVersion = n;
+    return '';
+  }
+  if (opt === 'time-out') {
+    if (isNo) { cfg.sshTimeout = 120; return ''; }
+    if (!Number.isInteger(n) || n < 1 || n > 120) return args[1] ? '% Invalid input detected at \'^\' marker.' : '% Incomplete command.';
+    cfg.sshTimeout = n;
+    return '';
+  }
+  if (isNo) { cfg.sshRetries = 3; return ''; }
+  if (!Number.isInteger(n) || n < 0 || n > 5) return args[1] ? '% Invalid input detected at \'^\' marker.' : '% Incomplete command.';
+  cfg.sshRetries = n;
+  return '';
+}
+
+/** The name IOS gives the RSA key pair: hostname.domain. */
+export const rsaKeyName = (cfg: DeviceConfig) => `${cfg.hostname}.${cfg.domainName}`;
+
+/** Creates the key pair and turns the SSH server on. Shared by the inline and prompted forms. */
+export function generateRsaKeys(cfg: DeviceConfig, bits: number) {
+  const hadKeys = cfg.rsaKeyBits > 0;
+  cfg.rsaKeyBits = bits;
+  if (bits < 768 && cfg.sshVersion === 2) cfg.sshVersion = 0;
+  const lines = [
+    `% Generating ${bits} bit RSA keys, keys will be non-exportable...[OK]`,
+  ];
+  if (!hadKeys) lines.push(`%SSH-5-ENABLED: SSH 1.99 has been enabled`);
+  return lines.join('\n');
+}
+
+/** `crypto key generate rsa [general-keys] [modulus <360-4096>]` and `crypto key zeroize rsa`. */
+function runCryptoCommand(lab: Lab, cfg: DeviceConfig, isNo: boolean, tokens: string[]) {
+  if (isNo || matchAbbrev(tokens[1], ['key']) !== 'key') {
+    return tokens[1] ? '% Invalid input detected at \'^\' marker.' : '% Incomplete command.';
+  }
+  const action = matchAbbrev(tokens[2], ['generate', 'zeroize']);
+  if (!action || action === '__AMBIGUOUS__' || matchAbbrev(tokens[3], ['rsa']) !== 'rsa') {
+    return tokens[3] || (tokens[2] && !action) ? '% Invalid input detected at \'^\' marker.' : '% Incomplete command.';
+  }
+  if (action === 'zeroize') {
+    if (!cfg.rsaKeyBits) return '% No Signature RSA Keys found in configuration.';
+    cfg.rsaKeyBits = 0;
+    cfg.sshVersion = 0;
+    return '% All RSA keys will be removed.\n%SSH-5-DISABLED: SSH 1.99 has been disabled';
+  }
+  const defaultName = cfg.type === 'switch' ? 'Switch' : 'Router';
+  if (cfg.hostname === defaultName) return `% Please define a hostname other than ${defaultName}.`;
+  if (!cfg.domainName) return '% Please define a domain-name first.';
+
+  const rest = tokens.slice(4).map((t) => t.toLowerCase());
+  const modIdx = rest.findIndex((t) => 'modulus'.startsWith(t) && t.length >= 2);
+  const intro = `The name for the keys will be: ${rsaKeyName(cfg)}`;
+  if (modIdx === -1) {
+    lab.console.awaitingConfirm = 'rsa';
+    return [
+      intro,
+      'Choose the size of the key modulus in the range of 360 to 4096 for your',
+      '  General Purpose Keys. Choosing a key modulus greater than 512 may take',
+      '  a few minutes.',
+      '',
+    ].join('\n');
+  }
+  const bits = Number(rest[modIdx + 1]);
+  if (!Number.isInteger(bits) || bits < 360 || bits > 4096) return '% Invalid input detected at \'^\' marker.';
+  return `${intro}\n\n${generateRsaKeys(cfg, bits)}`;
 }

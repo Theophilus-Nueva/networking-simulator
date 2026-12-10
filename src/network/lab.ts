@@ -90,11 +90,12 @@ function portConfig(over: Partial<PortConfig> & Pick<PortConfig, 'name' | 'fullN
   }
 }
 
-const line = () => ({ password: '', login: false, loggingSync: false, execTimeout: '10 0', transportInput: 'all' })
+const line = () => ({ password: '', login: false, loginLocal: false, loggingSync: false, execTimeout: '10 0', transportInput: 'all' })
 
 const common = () => ({
   enableSecret: '', enablePassword: '', servicePasswordEncryption: false, ipDomainLookup: true,
   bannerMotd: '', defaultGateway: '', staticRoutes: [], dhcpExcluded: [], dhcpPools: {}, acls: {},
+  users: {}, domainName: '', rsaKeyBits: 0, sshVersion: 0, sshTimeout: 120, sshRetries: 3,
   startupConfig: null, startupSnapshot: null,
 })
 
@@ -125,7 +126,7 @@ export function createSwitchConfig(index = 1): DeviceConfig {
     },
     svis: { 1: { name: 'Vlan1', adminUp: false, ip: 'unassigned', mask: '', description: '' } },
     ports: swPorts,
-    lines: { 'console 0': line(), 'vty 0 15': line() },
+    lines: { 'console 0': line(), 'vty 0 15': { ...line(), login: true } },
   }
 }
 
@@ -152,7 +153,7 @@ export function createRouterConfig(index = 1): DeviceConfig {
       'Gig0/3': gig(3, { adminUp: false }),
     },
     staticRoutes: [{ dest: '0.0.0.0', mask: '0.0.0.0', nextHop: '203.0.113.1' }],
-    lines: { 'console 0': line(), 'vty 0 4': line() },
+    lines: { 'console 0': line(), 'vty 0 4': { ...line(), login: true } },
   }
 }
 

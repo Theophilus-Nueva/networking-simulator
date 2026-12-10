@@ -11,9 +11,9 @@ import type { PortView } from './devices'
 export type CableColor = 'gray' | 'blue' | 'yellow' | 'red' | 'console'
 export const CABLE_COLORS: Record<CableColor, { name: string; hex: number; boot: number }> = {
   gray: { name: 'Dark Gray', hex: 0x16191e, boot: 0x0f1114 },
-  blue: { name: 'Blue', hex: 0x2f7bff, boot: 0x1f5fe0 },
-  yellow: { name: 'Yellow', hex: 0xf2b800, boot: 0xcc9900 },
-  red: { name: 'Red', hex: 0xe11d48, boot: 0xbe123c },
+  blue: { name: 'Blue', hex: 0x2c69d1, boot: 0x1e51b6 },
+  yellow: { name: 'Yellow', hex: 0xca9c0b, boot: 0xaa8209 },
+  red: { name: 'Red', hex: 0xb71d3e, boot: 0x9b1234 },
   console: { name: 'Console', hex: 0x0a56c8, boot: 0x0844a3 },
 }
 
@@ -71,7 +71,7 @@ function cableJacketMat(hex: number, roughness: number): MeshStandardMaterial {
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <opaque_fragment>',
         `float facing = abs( dot( normalize( normal ), normalize( vViewPosition ) ) );
-	outgoingLight *= mix( 0.42, 1.0, smoothstep( 0.0, 0.75, facing ) );
+	outgoingLight *= mix( 0.66, 1.0, smoothstep( 0.0, 0.75, facing ) );
 	#include <opaque_fragment>`,
       )
     }

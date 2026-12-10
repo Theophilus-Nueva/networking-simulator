@@ -41,7 +41,7 @@ export function getCableOutlineMaterial(): MeshBasicMaterial {
       color: 0x1e293b,
       side: BackSide,
       transparent: true,
-      opacity: 0.36,
+      opacity: 0.2,
       depthWrite: false,
     })
     cableOutlineMat.customProgramCacheKey = () => 'cable-outline'

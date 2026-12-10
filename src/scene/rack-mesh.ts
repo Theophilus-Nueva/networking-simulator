@@ -2,9 +2,9 @@ import {
   BoxGeometry, type BufferGeometry, Group, type Material, Mesh,
   MeshBasicMaterial, type Object3D, PlaneGeometry, Quaternion, type Scene, Vector3,
 } from 'three'
-import { Text } from 'troika-three-text'
 import { metal, StaticBatch, std } from './batch'
 import { buildDeviceDisplayModel, type DevicePose, type PanelView } from './devices'
+import { buildGhostModel } from './ghost-model'
 import { createLedGlowTexture } from './textures'
 import { createVectorText } from './vector-text'
 import { WORKSHOP_FLOOR_Y } from './workshop'
@@ -177,44 +177,8 @@ export function buildPhysicalRack(scene: Scene): PhysicalRack {
   }
 
   // Translucent 3D ghost previews showing where a dragged/selected Switch, Router, or Hub will mount
-  const GHOST_OPACITY = 0.44
-  const ghostMatCache = new Map<Material, Material>()
-  const isDecalMat = (mat: Material) =>
-    mat.transparent && 'map' in mat && Boolean((mat as { map?: unknown }).map)
-
-  const toGhostMat = (src: Material): Material => {
-    const cached = ghostMatCache.get(src)
-    if (cached) return cached
-    const clone = src.clone()
-    const isDecal = isDecalMat(src)
-    clone.transparent = true
-    clone.opacity = (src.transparent ? src.opacity : 1) * GHOST_OPACITY
-    clone.depthWrite = !isDecal
-    clone.needsUpdate = true
-    ghostMatCache.set(src, clone)
-    return clone
-  }
-
   const makeGhost = (kind: RackMountKind) => {
-    const { group } = buildDeviceDisplayModel(kind)
-    group.traverse((o) => {
-      if (o instanceof Text) {
-        ;(o as Text & { fillOpacity: number }).fillOpacity = GHOST_OPACITY
-        o.renderOrder = 3
-        return
-      }
-      if (!(o instanceof Mesh)) return
-      o.castShadow = false
-      o.receiveShadow = false
-      const decal = Array.isArray(o.material)
-        ? o.material.some((m) => isDecalMat(m))
-        : isDecalMat(o.material)
-      o.material = Array.isArray(o.material)
-        ? o.material.map((m) => toGhostMat(m))
-        : toGhostMat(o.material)
-      o.renderOrder = decal ? 2 : 1
-    })
-    group.visible = false
+    const group = buildGhostModel(kind)
     root.add(group)
     return group
   }

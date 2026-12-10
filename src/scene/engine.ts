@@ -1,6 +1,6 @@
 import {
-  BoxGeometry, CanvasTexture, Color, ColorManagement, DirectionalLight, EdgesGeometry, Fog,
-  Group, HemisphereLight, LineBasicMaterial, LineSegments, LinearFilter, MathUtils, Mesh,
+  CanvasTexture, Color, ColorManagement, DirectionalLight, Fog,
+  Group, HemisphereLight, LinearFilter, MathUtils, Mesh,
   MeshBasicMaterial, NeutralToneMapping, PCFShadowMap, PerspectiveCamera, Plane, Quaternion, Raycaster, Scene, Sphere,
   SRGBColorSpace, Vector2, Vector3, WebGLRenderer,
 } from 'three'
@@ -41,8 +41,11 @@ import { buildPhysicalRack, RACK_SLOT_COUNT, type PhysicalRack, type RackMountKi
 import { createSoftStudioEnvironment, installStudioShaders } from './studio-shaders'
 import { setTextureMaxAnisotropy } from './textures'
 import { setVectorTextInvalidator } from './vector-text'
+import { buildGhostModel } from './ghost-model'
 import { buildWorkshop } from './workshop'
 
+/** Device kinds left on the workbench after Reset. */
+const RESET_KINDS = new Set<DeviceKind>(['pc', 'switch', 'router'])
 const SNAP_MOUSE = 46 // px from cursor to port
 const SNAP_TOUCH = 60
 const GRAB_RADIUS = 0.3
@@ -74,16 +77,6 @@ const LEDS: Record<LedState, [color: number, emissive: number, intensity: number
   up: [0x10b981, 0x059669, 1.8],
   pending: [0xf59e0b, 0xd97706, 1.1],
   off: [0x94a3b8, 0x000000, 0],
-}
-
-const PLACEMENT_HEIGHTS: Record<DeviceKind, number> = {
-  pc: 4.4,
-  laptop: 1.9,
-  switch: 0.78,
-  router: 0.92,
-  hub: 0.72,
-  wlc: 0.78,
-  ap: 0.56,
 }
 
 const isRackMountable = (kind: DeviceKind): kind is RackMountKind =>
@@ -129,6 +122,7 @@ export class LabEngine {
   private readonly rack: PhysicalRack
   private readonly pulses: PacketPulseSystem
   private readonly placementGhost: Group
+  private readonly placementModels = new Map<DeviceKind, Group>()
   private readonly screens = new Map<string, ScreenSurface>()
 
   private width = 1
@@ -191,7 +185,7 @@ export class LabEngine {
     r.shadowMap.type = PCFShadowMap
     r.shadowMap.autoUpdate = false // refreshed only when a shadow caster moves
     r.toneMapping = NeutralToneMapping
-    r.toneMappingExposure = 0.78
+    r.toneMappingExposure = 0.5
     setTextureMaxAnisotropy(r.capabilities.getMaxAnisotropy())
     container.appendChild(r.domElement)
     scene.environment = createSoftStudioEnvironment(r)
@@ -241,19 +235,9 @@ export class LabEngine {
     this.cabinet = buildPhysicalCabinet(scene)
     this.rack = buildPhysicalRack(scene)
     this.pulses = new PacketPulseSystem(scene)
-    const ghostGeo = new BoxGeometry(1, 1, 1)
-    const ghostFill = new Mesh(
-      ghostGeo,
-      new MeshBasicMaterial({ color: 0x0ea5e9, transparent: true, opacity: 0.24, depthWrite: false }),
-    )
-    const ghostWire = new LineSegments(
-      new EdgesGeometry(ghostGeo),
-      new LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.92 }),
-    )
     this.placementGhost = new Group()
     this.placementGhost.name = 'placement-ghost'
     this.placementGhost.visible = false
-    this.placementGhost.add(ghostFill, ghostWire)
     scene.add(this.placementGhost)
     buildWorkshop(scene)
     this.world.colliders.push(...this.hw.colliders)
@@ -444,7 +428,7 @@ export class LabEngine {
     this.closeConsole()
     for (const id of this.hw.getDeviceIds()) {
       const inst = this.session.lab.devices[id]
-      if (!inst || inst.index > 1) {
+      if (!inst || inst.index > 1 || !RESET_KINDS.has(inst.kind)) {
         this.hw.removeDevice(id)
         this.disposeScreenSurface(id)
       }
@@ -469,6 +453,10 @@ export class LabEngine {
     this.world.colliders.push(...this.hw.colliders)
     for (const dev of Object.keys(DEFAULT_LAYOUT) as (keyof typeof DEFAULT_LAYOUT)[]) {
       this.hw.setDevicePose(dev, DEFAULT_LAYOUT[dev])
+    }
+    // A reset workbench starts with only a PC, a Switch and a Router; everything else goes back to the cabinet.
+    for (const inst of Object.values(this.session.lab.devices)) {
+      if (!RESET_KINDS.has(inst.kind)) this.removeDevice(inst.id)
     }
     this.renderer.shadowMap.needsUpdate = true
     this.spawnStarters()
@@ -1009,16 +997,27 @@ export class LabEngine {
       return
     }
     const fp = DEVICE_FOOTPRINTS[kind]
-    const h = PLACEMENT_HEIGHTS[kind]
     const maxX = DESK_WIDTH / 2 - 0.35 - fp.hx
     const maxZ = DESK_DEPTH / 2 - 0.35 - fp.hz
     const cx = MathUtils.clamp(hit.x + fp.cx, -maxX, maxX)
     const cz = MathUtils.clamp(hit.z + fp.cz, -maxZ, maxZ)
-    this.placementGhost.position.set(cx, h / 2 + 0.02, cz)
-    this.placementGhost.scale.set(fp.hx * 2, h, fp.hz * 2)
+    this.showPlacementModel(kind)
+    // Same pose the device gets when dropped: model origin = footprint centre minus its offset, no rotation.
+    this.placementGhost.position.set(cx - fp.cx, 0, cz - fp.cz)
     this.placementGhost.visible = true
     this.renderer.domElement.style.cursor = 'copy'
     this.invalidate()
+  }
+
+  /** Swaps the placement ghost to a translucent copy of the device model being placed. */
+  private showPlacementModel(kind: DeviceKind) {
+    let model = this.placementModels.get(kind)
+    if (!model) {
+      model = buildGhostModel(kind)
+      this.placementModels.set(kind, model)
+      this.placementGhost.add(model)
+    }
+    for (const [k, m] of this.placementModels) m.visible = k === kind
   }
 
   private handlePlacementClick(kind: DeviceKind, e: PointerEvent) {

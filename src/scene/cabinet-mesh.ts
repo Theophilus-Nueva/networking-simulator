@@ -215,6 +215,9 @@ export function buildPhysicalCabinet(scene: Scene): PhysicalCabinet {
     }
   }
 
+  // The cabinet casts no shadow: at the room edge its shadow was clipped and looked broken.
+  root.traverse((o) => { o.castShadow = false })
+
   return {
     root,
     bays,

@@ -114,15 +114,15 @@
     "semantic_hash": ""
   },
   "src/scene/batch.ts": {
-    "mtime": 1796844171.1876626,
-    "seen": 1796844185.714873,
-    "ast_hash": "59830f1f7f38b3212dbc0bd126d830fd",
+    "mtime": 1796864313.256938,
+    "seen": 1796865759.3070002,
+    "ast_hash": "9d6ac21119f800cfa2ac2d76c067bb82",
     "semantic_hash": ""
   },
   "src/scene/cable-view.ts": {
-    "mtime": 1796844455.3217957,
-    "seen": 1796844460.6494238,
-    "ast_hash": "573aa4e42fcc3562e0228861d9a6299d",
+    "mtime": 1796864474.4260592,
+    "seen": 1796865759.307002,
+    "ast_hash": "8fb1457124bb1fccb075bcd8f1ac7919",
     "semantic_hash": ""
   },
   "src/scene/devices.ts": {
@@ -132,9 +132,9 @@
     "semantic_hash": ""
   },
   "src/scene/engine.ts": {
-    "mtime": 1796844611.1445684,
-    "seen": 1796844615.2519,
-    "ast_hash": "2ca4ee5c9b28896ca6d164e86ebd073c",
+    "mtime": 1796865596.3795488,
+    "seen": 1796865759.307004,
+    "ast_hash": "8a05be0eb4051a317622fda484bd6d41",
     "semantic_hash": ""
   },
   "src/scene/textures.ts": {
@@ -318,9 +318,9 @@
     "semantic_hash": ""
   },
   "src/scene/cabinet-mesh.ts": {
-    "mtime": 1796815843.2691936,
-    "seen": 1796841768.216888,
-    "ast_hash": "9574401830e906e46ee7f8b4770a70c8",
+    "mtime": 1796864746.4072556,
+    "seen": 1796865759.307001,
+    "ast_hash": "cc665cab1113feb45a87501cd0221b74",
     "semantic_hash": ""
   },
   "src/ui/ContextMenu.tsx": {
@@ -348,9 +348,9 @@
     "semantic_hash": ""
   },
   "src/scene/rack-mesh.ts": {
-    "mtime": 1796816828.8869174,
-    "seen": 1796841768.216894,
-    "ast_hash": "f1670d8a0bc0f0986360b5403b9a9d24",
+    "mtime": 1796865089.6377878,
+    "seen": 1796865759.307009,
+    "ast_hash": "b52b37c4782cf9d51bd213daa43a722f",
     "semantic_hash": ""
   },
   "src/ui/RackPanel.tsx": {
@@ -360,9 +360,9 @@
     "semantic_hash": ""
   },
   "src/scene/vector-text.ts": {
-    "mtime": 1796608633.4396346,
-    "seen": 1796608975.887094,
-    "ast_hash": "bb73d6c2cfe6c8343a62293c0f441174",
+    "mtime": 1796864904.4429371,
+    "seen": 1796865759.3070111,
+    "ast_hash": "15a1473a2b759b4f4638f18765fb5039",
     "semantic_hash": ""
   },
   "src/types/troika-three-text.d.ts": {
@@ -411,6 +411,12 @@
     "mtime": 1796842131.5325613,
     "seen": 1796842162.63828,
     "ast_hash": "83cc7fbca26c49955c80f5c071189d0d",
+    "semantic_hash": ""
+  },
+  "src/scene/ghost-model.ts": {
+    "mtime": 1796865060.6028776,
+    "seen": 1796865759.307006,
+    "ast_hash": "68ee39fa169bf3900498f25ccf7b560a",
     "semantic_hash": ""
   },
   "package-lock.json": {

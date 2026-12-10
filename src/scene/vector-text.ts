@@ -1,6 +1,9 @@
 import monoFontUrl from '@fontsource/jetbrains-mono/files/jetbrains-mono-latin-600-normal.woff?url'
-import type { Matrix4 } from 'three'
+import { MeshBasicMaterial, type Matrix4 } from 'three'
 import { Text } from 'troika-three-text'
+
+/** Unlit, un-tone-mapped label ink, so exposure and studio lighting can't wash the text out. */
+const textInk = new MeshBasicMaterial({ toneMapped: false })
 
 export interface VectorTextOptions {
   text: string
@@ -30,7 +33,8 @@ export function createVectorText(opts: VectorTextOptions): Text {
   t.text = opts.text
   t.font = monoFontUrl
   t.fontSize = opts.fontSize
-  t.color = opts.color ?? (opts.blue ? 0x0284c7 : 0x475569)
+  t.material = textInk
+  t.color = opts.color ?? (opts.blue ? 0x075985 : 0x0b0f17)
   t.anchorX = opts.anchorX ?? 'center'
   t.anchorY = opts.anchorY ?? 'middle'
   t.textAlign = opts.textAlign ?? (t.anchorX === 'left' ? 'left' : t.anchorX === 'right' ? 'right' : 'center')

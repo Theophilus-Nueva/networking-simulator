@@ -132,9 +132,9 @@
     "semantic_hash": ""
   },
   "src/scene/engine.ts": {
-    "mtime": 1796878692.1573813,
-    "seen": 1796878783.627297,
-    "ast_hash": "701b4ce78723a043e85f1c440560fed5",
+    "mtime": 1796893370.9138384,
+    "seen": 1796893439.9909708,
+    "ast_hash": "6ca21343a1c83eae476cc353144a26e5",
     "semantic_hash": ""
   },
   "src/scene/textures.ts": {
@@ -150,9 +150,9 @@
     "semantic_hash": ""
   },
   "src/store/ui.ts": {
-    "mtime": 1796701346.4577048,
-    "seen": 1796702064.256468,
-    "ast_hash": "5cfc1970338de7303786b457c1aa93a1",
+    "mtime": 1796893370.9135427,
+    "seen": 1796893439.990995,
+    "ast_hash": "a6e314cd2d2582073d88b57cddc85eb2",
     "semantic_hash": ""
   },
   "src/test/cli-parity.test.ts": {
@@ -174,9 +174,9 @@
     "semantic_hash": ""
   },
   "src/ui/Terminal.tsx": {
-    "mtime": 1796874287.9753888,
-    "seen": 1796874495.153326,
-    "ast_hash": "684ae0adad7a329e7a25237af45342da",
+    "mtime": 1796893370.9143054,
+    "seen": 1796893439.9910212,
+    "ast_hash": "dd1e21ae5e00c0288963b9ddda15cd20",
     "semantic_hash": ""
   },
   "src/ui/Toast.tsx": {
@@ -378,9 +378,9 @@
     "semantic_hash": ""
   },
   "src/ui/windows-meta.ts": {
-    "mtime": 1796526631.7743335,
-    "seen": 1796526894.9240818,
-    "ast_hash": "495be2f7d7facf9b11954ee142ab62d4",
+    "mtime": 1796892020.8705354,
+    "seen": 1796892124.580659,
+    "ast_hash": "973d931d2051798aef032b6143d6466e",
     "semantic_hash": ""
   },
   "src/network/traffic.ts": {

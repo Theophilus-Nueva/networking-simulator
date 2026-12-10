@@ -62,3 +62,20 @@ body {
 @supports not selector(::-webkit-scrollbar) {
   .mac-scroll { scrollbar-width: thin; scrollbar-color: rgba(15, 23, 42, 0.25) transparent; }
 }
+
+@keyframes startIn {
+  from { transform: translateY(0.8em); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+
+/* Desktop windows shrink into the taskbar and grow back out of it. Separate scale/translate keep a dragged window's transform. */
+@keyframes winMinimize {
+  to { scale: 0.35; translate: 0 45%; opacity: 0; }
+}
+@keyframes winRestore {
+  from { scale: 0.6; translate: 0 25%; opacity: 0; }
+}
+/* Closing: the window drops back slightly and fades where it stands, with no movement toward the taskbar. */
+@keyframes winClose {
+  to { scale: 0.92; opacity: 0; filter: blur(1px); }
+}

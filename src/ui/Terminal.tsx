@@ -9,6 +9,7 @@ import { APP_META, type DesktopAppId, WINDOWS_WALLPAPER_STYLE } from './windows-
 import { WlcBrowser } from './WlcBrowser'
 
 const FADE_MS = 150
+const MINIMIZE_MS = 110
 
 const formatClock = () => new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 
@@ -39,6 +40,10 @@ function TerminalView({ rect, visible }: { rect: Rect; visible: boolean }) {
   const [maximized, setMaximized] = useState(true)
   const [winOffset, setWinOffset] = useState({ x: 0, y: 0 })
   const [startOpen, setStartOpen] = useState(false)
+  /** The animation the active window plays on its way out: shrink to the taskbar, or close in place. */
+  const [leaving, setLeaving] = useState<'minimize' | 'close' | null>(null)
+  const minimizeTimer = useRef(0)
+  useEffect(() => () => window.clearTimeout(minimizeTimer.current), [])
   const [startQuery, setStartQuery] = useState('')
   const [clockText, setClockText] = useState(formatClock)
   const workspaceRef = useRef<HTMLDivElement>(null)
@@ -92,6 +97,8 @@ function TerminalView({ rect, visible }: { rect: Rect; visible: boolean }) {
   const label = `${prefix}${isLaptop ? lapLabels[laptopApp] : pcLabels[app]}`
 
   const setActiveApp = (next: PcApp | LaptopApp) => {
+    window.clearTimeout(minimizeTimer.current)
+    setLeaving(null)
     setStartOpen(false)
     if (next !== 'desktop') {
       setOpenApps((prev) => {
@@ -105,7 +112,27 @@ function TerminalView({ rect, visible }: { rect: Rect; visible: boolean }) {
     else useUi.setState({ app: next as PcApp })
   }
 
+  /** Shrinks the window toward the taskbar, then hides it. */
   const minimizeActive = () => {
+    leave('minimize', hideActive)
+  }
+
+  /** Plays an exit animation on the active window, then runs `done`. Skips the animation for reduced motion. */
+  const leave = (kind: 'minimize' | 'close', done: () => void) => {
+    if (activeApp === 'desktop' || leaving) return
+    setStartOpen(false)
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      done()
+      return
+    }
+    setLeaving(kind)
+    minimizeTimer.current = window.setTimeout(() => {
+      setLeaving(null)
+      done()
+    }, MINIMIZE_MS)
+  }
+
+  const hideActive = () => {
     if (activeApp !== 'desktop') {
       setOpenApps((prev) => {
         if (prev.has(activeApp)) return prev
@@ -119,7 +146,9 @@ function TerminalView({ rect, visible }: { rect: Rect; visible: boolean }) {
     else useUi.setState({ app: 'desktop' })
   }
 
-  const closeActive = () => {
+  const closeActive = () => leave('close', removeActive)
+
+  const removeActive = () => {
     if (activeApp !== 'desktop') {
       setOpenApps((prev) => {
         const copy = new Set(prev)
@@ -175,6 +204,12 @@ function TerminalView({ rect, visible }: { rect: Rect; visible: boolean }) {
     return m.label.toLowerCase().includes(q) || m.shortLabel.toLowerCase().includes(q)
   })
 
+  const showDesktopItems = activeApp === 'desktop' || !maximized
+  const railBtn = (active: boolean) =>
+    `relative w-[2.3em] h-[2.3em] grid place-items-center rounded-[0.6em] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[#f0b24a] ${
+      active ? 'bg-white/14' : 'hover:bg-white/9'
+    }`
+
   return (
     <section
       aria-label={label}
@@ -187,62 +222,136 @@ function TerminalView({ rect, visible }: { rect: Rect; visible: boolean }) {
         height: rect.height,
         fontSize: rect.fontSize,
       }}
-      className={`fixed z-30 flex flex-col overflow-hidden transition-opacity duration-150 select-none ${shown && visible ? 'opacity-100' : 'opacity-0'}`}
+      className={`fixed z-30 flex flex-col overflow-hidden transition-opacity duration-150 select-none font-[Segoe_UI_Variable,Segoe_UI,system-ui,sans-serif] ${shown && visible ? 'opacity-100' : 'opacity-0'}`}
     >
-      {/* Windows Desktop Workspace */}
-      <div ref={workspaceRef} className="relative flex-1 min-h-0 overflow-hidden">
-        {/* Desktop Shortcut Icons (visible on Desktop or behind restored windows) */}
-        {(activeApp === 'desktop' || !maximized) && (
-          <div className="p-[0.85em] grid grid-cols-1 gap-[0.55em] w-[5.9em] font-sans">
-            {apps.map((id) => {
-              const m = APP_META[id]
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  aria-label={`Desktop: ${m.label}`}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => setActiveApp(id)}
-                  className="group flex flex-col items-center gap-[0.28em] px-[0.35em] py-[0.42em] rounded-[0.45em] hover:bg-white/14 active:bg-white/20 text-white transition-colors cursor-pointer"
-                >
-                  <AppIcon app={id} className="w-[2.05em] h-[2.05em] drop-shadow-md group-hover:scale-105 transition-transform" />
-                  <span className="text-[0.72em] leading-[1.15] text-center font-medium text-white/95 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
-                    {m.label}
-                  </span>
-                </button>
-              )
-            })}
-          </div>
+      {/* Bottom taskbar: Start, programs, then link status, clock, show desktop */}
+      <nav
+        aria-label="Taskbar"
+        className="order-last h-[2.75em] shrink-0 z-40 flex items-center px-[0.5em] gap-[0.3em] bg-[#0b1622]/88 backdrop-blur-md border-t border-white/10 text-slate-100"
+      >
+        <button
+          type="button"
+          aria-label="Start"
+          aria-expanded={startOpen}
+          title="Start"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            setStartOpen((was) => !was)
+            setStartQuery('')
+          }}
+          className={railBtn(startOpen)}
+        >
+          <WindowsStartIcon className="w-[1.15em] h-[1.15em]" />
+        </button>
+        <span aria-hidden="true" className="w-px h-[1.4em] bg-white/15 mx-[0.2em]" />
+
+        <div role="group" aria-label="Programs" className="flex items-center gap-[0.25em]">
+          {apps.map((id) => {
+            const m = APP_META[id]
+            const isActive = activeApp === id
+            const isOpen = runningApps.has(id)
+            return (
+              <button
+                key={id}
+                type="button"
+                aria-label={m.label}
+                title={m.label}
+                aria-pressed={isActive}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => (isActive ? minimizeActive() : setActiveApp(id))}
+                className={railBtn(isActive)}
+              >
+                <AppIcon app={id} className="w-[1.25em] h-[1.25em]" />
+                {isOpen && (
+                  <span
+                    aria-hidden="true"
+                    className={`absolute -bottom-[0.18em] left-1/2 -translate-x-1/2 h-[0.18em] rounded-full transition-all ${
+                      isActive ? 'w-[1.2em] bg-[#f0b24a]' : 'w-[0.45em] bg-slate-400/80'
+                    }`}
+                  />
+                )}
+              </button>
+            )
+          })}
+        </div>
+
+        <div className="ml-auto flex items-center gap-[0.4em]">
+          <button
+            type="button"
+            aria-label="Network status"
+            title={isConnected ? 'Network connected' : 'Network disconnected'}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => setActiveApp(isLaptop ? 'wifi' : 'network')}
+            className={`${railBtn(false)} text-slate-200`}
+          >
+            <TrayNetworkIcon isLaptop={isLaptop} connected={isConnected} className="w-[1.05em] h-[1.05em]" />
+          </button>
+          <span className="text-[0.72em] text-slate-300 tabular-nums leading-none px-[0.2em]">
+            {clockText}
+          </span>
+          <button
+            type="button"
+            aria-label="Show desktop"
+            title="Show desktop"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={minimizeActive}
+            className="w-[0.42em] h-[1.6em] rounded-full bg-white/12 hover:bg-white/30 transition-colors cursor-pointer"
+          />
+        </div>
+      </nav>
+
+      {/* Workspace */}
+      <div ref={workspaceRef} className="relative flex-1 min-w-0 overflow-hidden">
+        {showDesktopItems && (
+            <div className="absolute left-[0.9em] top-[0.9em] grid grid-flow-col grid-rows-[repeat(4,auto)] gap-[0.4em]">
+              {apps.map((id) => {
+                const m = APP_META[id]
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-label={`Desktop: ${m.label}`}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => setActiveApp(id)}
+                    className="w-[5.2em] flex flex-col items-center gap-[0.3em] px-[0.3em] py-[0.45em] rounded-[0.5em] hover:bg-white/12 active:bg-white/18 text-white transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[#f0b24a]"
+                  >
+                    <AppIcon app={id} className="w-[2em] h-[2em] drop-shadow-md" />
+                    <span className="text-[0.72em] leading-[1.15] text-center font-medium drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
+                      {m.label}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
         )}
 
-        {/* Active Application Window */}
+        {/* Active application window */}
         {activeMeta && activeApp !== 'desktop' && (
           <div
             style={
               maximized
                 ? undefined
                 : {
-                    left: '7%',
-                    top: '7%',
+                    left: '6%',
+                    top: '6%',
                     width: '86%',
-                    height: '86%',
+                    height: '84%',
                     transform: `translate(${winOffset.x}px, ${winOffset.y}px)`,
                   }
             }
             className={`absolute flex flex-col overflow-hidden ${
-              maximized ? 'inset-0' : 'rounded-[0.65em] shadow-2xl ring-1 ring-black/35'
-            }`}
+              maximized ? 'inset-0' : 'rounded-[0.7em] shadow-[0_1.2em_3em_rgba(2,8,20,0.6)] ring-1 ring-black/40'
+            } ${leaving === 'minimize' ? 'pointer-events-none animate-[winMinimize_110ms_ease-in_forwards]' : leaving === 'close' ? 'pointer-events-none animate-[winClose_110ms_ease-in_forwards]' : 'motion-safe:animate-[winRestore_110ms_ease-out]'}`}
           >
-            {/* Windows Title Bar */}
             <div
               onPointerDown={onTitlePointerDown}
               onDoubleClick={toggleMaximized}
-              className={`h-[2.05em] shrink-0 flex items-center justify-between pl-[0.65em] font-sans select-none ${
+              className={`h-[2.05em] shrink-0 flex items-center justify-between pl-[0.7em] select-none ${
                 maximized ? '' : 'cursor-grab active:cursor-grabbing'
               } ${
                 activeMeta.dark
-                  ? 'bg-[#1c1e24] text-zinc-100 border-b border-white/10'
-                  : 'bg-[#eef2f8] text-slate-800 border-b border-slate-200/90'
+                  ? 'bg-[#17202b] text-zinc-100 border-b border-white/8'
+                  : 'bg-[#e9eef3] text-slate-800 border-b border-slate-300/70'
               }`}
             >
               <div className="flex items-center gap-[0.45em] min-w-0">
@@ -251,7 +360,7 @@ function TerminalView({ rect, visible }: { rect: Rect; visible: boolean }) {
                 {inst && inst.index >= 2 && (
                   <span
                     className={`text-[0.7em] px-[0.45em] py-[0.06em] rounded font-medium shrink-0 ${
-                      activeMeta.dark ? 'bg-zinc-800 text-zinc-300' : 'bg-white/80 text-slate-600'
+                      activeMeta.dark ? 'bg-white/10 text-zinc-300' : 'bg-white/80 text-slate-600'
                     }`}
                   >
                     {inst.label}
@@ -260,52 +369,39 @@ function TerminalView({ rect, visible }: { rect: Rect; visible: boolean }) {
               </div>
 
               <div className="flex items-stretch h-full shrink-0">
-                <button
-                  type="button"
-                  aria-label="Minimize window"
-                  title="Minimize"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={minimizeActive}
-                  className={`w-[2.4em] grid place-items-center text-[0.78em] transition-colors cursor-pointer ${
-                    activeMeta.dark ? 'hover:bg-white/10 text-zinc-300' : 'hover:bg-slate-200/80 text-slate-600'
-                  }`}
-                >
-                  <svg viewBox="0 0 12 12" className="w-[0.85em] h-[0.85em]" aria-hidden="true">
-                    <line x1="2" y1="6" x2="10" y2="6" stroke="currentColor" strokeWidth="1.2" />
-                  </svg>
-                </button>
-                <button
-                  type="button"
-                  aria-label={maximized ? 'Restore window' : 'Maximize window'}
-                  title={maximized ? 'Restore Down' : 'Maximize'}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={toggleMaximized}
-                  className={`w-[2.4em] grid place-items-center text-[0.78em] transition-colors cursor-pointer ${
-                    activeMeta.dark ? 'hover:bg-white/10 text-zinc-300' : 'hover:bg-slate-200/80 text-slate-600'
-                  }`}
-                >
-                  {maximized ? (
-                    <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.1" className="w-[0.85em] h-[0.85em]" aria-hidden="true">
-                      <rect x="2" y="3.8" width="6.2" height="6.2" />
-                      <path d="M4 3.8V2h6v6H8.2" />
+                {(([
+                  ['Minimize window', 'Minimize', minimizeActive, <line key="m" x1="2" y1="6" x2="10" y2="6" />],
+                  maximized
+                    ? ['Restore window', 'Restore Down', toggleMaximized, <g key="r"><rect x="2" y="3.8" width="6.2" height="6.2" /><path d="M4 3.8V2h6v6H8.2" /></g>]
+                    : ['Maximize window', 'Maximize', toggleMaximized, <rect key="x" x="2" y="2" width="8" height="8" />],
+                ]) as [string, string, () => void, React.ReactNode][]).map(([aria, title, onClick, glyph]) => (
+                  <button
+                    key={aria}
+                    type="button"
+                    aria-label={aria}
+                    title={title}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={onClick}
+                    className={`w-[2.4em] grid place-items-center transition-colors cursor-pointer ${
+                      activeMeta.dark ? 'hover:bg-white/10 text-zinc-300' : 'hover:bg-slate-300/60 text-slate-600'
+                    }`}
+                  >
+                    <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.15" className="w-[0.66em] h-[0.66em]" aria-hidden="true">
+                      {glyph}
                     </svg>
-                  ) : (
-                    <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.1" className="w-[0.85em] h-[0.85em]" aria-hidden="true">
-                      <rect x="2" y="2" width="8" height="8" />
-                    </svg>
-                  )}
-                </button>
+                  </button>
+                ))}
                 <button
                   type="button"
                   aria-label="Close window"
                   title="Close"
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={closeActive}
-                  className={`w-[2.5em] grid place-items-center text-[0.78em] transition-colors cursor-pointer hover:bg-[#e81123] hover:text-white ${
+                  className={`w-[2.5em] grid place-items-center transition-colors cursor-pointer hover:bg-[#d92c2c] hover:text-white ${
                     activeMeta.dark ? 'text-zinc-300' : 'text-slate-600'
                   }`}
                 >
-                  <svg viewBox="0 0 12 12" stroke="currentColor" strokeWidth="1.25" className="w-[0.85em] h-[0.85em]" aria-hidden="true">
+                  <svg viewBox="0 0 12 12" stroke="currentColor" strokeWidth="1.25" className="w-[0.66em] h-[0.66em]" aria-hidden="true">
                     <line x1="2.5" y1="2.5" x2="9.5" y2="9.5" />
                     <line x1="9.5" y1="2.5" x2="2.5" y2="9.5" />
                   </svg>
@@ -313,7 +409,6 @@ function TerminalView({ rect, visible }: { rect: Rect; visible: boolean }) {
               </div>
             </div>
 
-            {/* Application Content Body */}
             <div className={`flex-1 min-h-0 flex flex-col overflow-hidden ${activeMeta.dark ? 'bg-black' : 'bg-[#f4f5f7]'}`}>
               {activeApp === 'wifi' ? (
                 <WifiPanel device={focusDevice} />
@@ -328,176 +423,100 @@ function TerminalView({ rect, visible }: { rect: Rect; visible: boolean }) {
           </div>
         )}
 
-        {/* Windows 11 Start Menu Overlay */}
+        {/* Start panel: rises from the taskbar */}
         {startOpen && (
           <>
-            <div
-              className="absolute inset-0 z-20"
-              onClick={() => setStartOpen(false)}
-              aria-hidden="true"
-            />
+            <div className="absolute inset-0 z-20" onClick={() => setStartOpen(false)} aria-hidden="true" />
             <div
               role="dialog"
               aria-label="Start menu"
-              className="absolute bottom-[0.55em] left-1/2 -translate-x-1/2 z-30 w-[23em] max-w-[92%] rounded-[0.75em] bg-[#161e2e]/95 backdrop-blur-xl border border-white/15 shadow-2xl text-white p-[0.95em] font-sans flex flex-col gap-[0.8em]"
+              className="absolute left-[0.5em] bottom-[0.5em] z-30 w-[17em] max-w-[85%] max-h-[calc(100%-1em)] rounded-[0.75em] bg-[#0f1d2c] border border-white/12 shadow-[0_1em_2.5em_rgba(2,8,20,0.55)] text-white flex flex-col motion-safe:animate-[startIn_140ms_ease-out]"
             >
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  if (filteredStartApps[0]) setActiveApp(filteredStartApps[0])
-                }}
-              >
-                <input
-                  ref={startSearchRef}
-                  type="text"
-                  value={startQuery}
-                  onChange={(e) => setStartQuery(e.target.value)}
-                  placeholder="Type here to search apps"
-                  aria-label="Search apps"
-                  className="w-full rounded-[0.5em] bg-[#0c1220] border border-white/15 px-[0.75em] py-[0.42em] text-[0.82em] text-white placeholder:text-slate-400 focus:outline-none focus:border-sky-400"
-                />
-              </form>
-
-              <div>
-                <div className="text-[0.72em] font-semibold uppercase tracking-wider text-slate-400 px-[0.25em] mb-[0.45em]">
-                  Pinned
-                </div>
-                {filteredStartApps.length === 0 ? (
-                  <div className="text-[0.8em] text-slate-400 py-[1em] text-center">No matching apps</div>
-                ) : (
-                  <div className="grid grid-cols-3 gap-[0.45em]">
-                    {filteredStartApps.map((id) => {
-                      const m = APP_META[id]
-                      return (
-                        <button
-                          key={id}
-                          type="button"
-                          aria-label={`Launch ${m.label}`}
-                          onClick={() => setActiveApp(id)}
-                          className="flex flex-col items-center gap-[0.3em] px-[0.4em] py-[0.55em] rounded-[0.5em] hover:bg-white/10 active:bg-white/15 transition-colors cursor-pointer"
-                        >
-                          <AppIcon app={id} className="w-[1.85em] h-[1.85em]" />
-                          <span className="text-[0.74em] text-slate-100 text-center leading-tight">{m.label}</span>
-                        </button>
-                      )
-                    })}
+              <div className="px-[1em] pt-[1em] pb-[0.8em] border-b border-white/10">
+                <div className="flex items-center gap-[0.6em]">
+                  <span className="w-[2.1em] h-[2.1em] rounded-[0.55em] bg-[#f0b24a]/18 text-[#f0b24a] font-semibold grid place-items-center shrink-0">
+                    {host.hostname.slice(0, 1).toUpperCase()}
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-[0.92em] font-semibold truncate">{host.hostname}</div>
+                    <div className="text-[0.72em] text-slate-400 font-mono truncate">
+                      {host.ip === '0.0.0.0' ? 'No address' : host.ip}
+                    </div>
                   </div>
+                </div>
+                <form
+                  className="mt-[0.8em]"
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    if (filteredStartApps[0]) setActiveApp(filteredStartApps[0])
+                  }}
+                >
+                  <input
+                    ref={startSearchRef}
+                    type="text"
+                    value={startQuery}
+                    onChange={(e) => setStartQuery(e.target.value)}
+                    placeholder="Search apps"
+                    aria-label="Search apps"
+                    className="w-full rounded-[0.5em] bg-black/30 border border-white/12 px-[0.7em] py-[0.4em] text-[0.8em] text-white placeholder:text-slate-500 focus:outline-none focus:border-[#f0b24a]"
+                  />
+                </form>
+              </div>
+
+              <div className="flex-1 min-h-0 overflow-y-auto mac-scroll px-[0.5em] py-[0.5em]">
+                {filteredStartApps.length === 0 ? (
+                  <div className="text-[0.8em] text-slate-400 py-[1em] text-center">No app matches “{startQuery}”</div>
+                ) : (
+                  filteredStartApps.map((id) => {
+                    const m = APP_META[id]
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        aria-label={`Launch ${m.label}`}
+                        onClick={() => setActiveApp(id)}
+                        className="w-full flex items-center gap-[0.7em] px-[0.6em] py-[0.5em] rounded-[0.5em] hover:bg-white/9 active:bg-white/14 text-left transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[#f0b24a]"
+                      >
+                        <AppIcon app={id} className="w-[1.6em] h-[1.6em] shrink-0" />
+                        <span className="min-w-0">
+                          <span className="block text-[0.84em] font-medium leading-tight">{m.label}</span>
+                          <span className="block text-[0.7em] text-slate-400 leading-tight truncate">{APP_HINT[id]}</span>
+                        </span>
+                      </button>
+                    )
+                  })
                 )}
               </div>
 
-              <div className="pt-[0.65em] border-t border-white/10 flex items-center justify-between gap-[0.5em] text-[0.76em]">
-                <div className="flex items-center gap-[0.45em] min-w-0">
-                  <span className="w-[1.65em] h-[1.65em] rounded-full bg-sky-500/25 text-sky-300 font-semibold grid place-items-center shrink-0">
-                    {host.hostname.slice(0, 1)}
-                  </span>
-                  <span className="text-slate-200 truncate">{host.hostname} · {host.ip}</span>
-                </div>
+              <div className="px-[0.5em] py-[0.5em] border-t border-white/10">
                 <button
                   type="button"
                   aria-label="Exit screen"
                   title="Step back from screen"
                   onClick={() => getEngine()?.closeConsole()}
-                  className="p-[0.38em] rounded-[0.42em] hover:bg-white/10 text-slate-300 hover:text-white transition-colors cursor-pointer shrink-0"
+                  className="w-full flex items-center gap-[0.6em] px-[0.6em] py-[0.45em] rounded-[0.5em] hover:bg-white/9 text-slate-300 hover:text-white transition-colors cursor-pointer text-[0.8em]"
                 >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-[1.1em] h-[1.1em]" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-[1.2em] h-[1.2em]" aria-hidden="true">
                     <path d="M12 2v10" />
                     <path d="M18.4 6.6a9 9 0 1 1-12.77.04" />
                   </svg>
+                  Step back from {isLaptop ? 'laptop' : 'PC'}
                 </button>
               </div>
             </div>
           </>
         )}
       </div>
-
-      {/* Windows 11 Taskbar */}
-      <div className="h-[2.45em] shrink-0 z-30 flex items-center justify-between px-[0.55em] bg-[#0f172a]/92 backdrop-blur-md border-t border-white/12 text-slate-100 font-sans">
-        {/* Left: Host Pill */}
-        <div className="hidden sm:flex items-center gap-[0.35em] px-[0.45em] py-[0.2em] rounded-[0.38em] bg-white/6 text-[0.72em] text-slate-300">
-          <span className={`w-[0.45em] h-[0.45em] rounded-full ${isConnected ? 'bg-emerald-400' : 'bg-slate-400'}`} />
-          <span className="font-medium truncate max-w-[7em]">{inst?.label ?? host.hostname}</span>
-        </div>
-
-        {/* Center: Start + Taskbar Programs */}
-        <div className="flex items-center gap-[0.22em] mx-auto">
-          <button
-            type="button"
-            aria-label="Start"
-            aria-expanded={startOpen}
-            title="Start"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => {
-              setStartOpen((was) => !was)
-              setStartQuery('')
-            }}
-            className={`p-[0.42em] rounded-[0.42em] transition-colors cursor-pointer ${
-              startOpen ? 'bg-white/16' : 'hover:bg-white/10'
-            }`}
-          >
-            <WindowsStartIcon className="w-[1.05em] h-[1.05em]" />
-          </button>
-
-          <div role="group" aria-label="Programs" className="flex items-center gap-[0.18em]">
-            {apps.map((id) => {
-              const m = APP_META[id]
-              const isActive = activeApp === id
-              const isOpen = runningApps.has(id)
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  aria-label={m.label}
-                  title={m.label}
-                  aria-pressed={isActive}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => setActiveApp(id)}
-                  className={`relative flex items-center gap-[0.38em] px-[0.55em] py-[0.32em] rounded-[0.42em] transition-colors cursor-pointer ${
-                    isActive
-                      ? 'bg-white/14 text-white'
-                      : 'text-slate-300 hover:bg-white/10 hover:text-white'
-                  }`}
-                >
-                  <AppIcon app={id} className="w-[1.05em] h-[1.05em] shrink-0" />
-                  <span className="text-[0.74em] font-medium leading-none">{m.shortLabel}</span>
-                  {isOpen && (
-                    <span
-                      aria-hidden="true"
-                      className={`absolute bottom-[0.1em] left-1/2 -translate-x-1/2 h-[0.14em] rounded-full transition-all ${
-                        isActive ? 'w-[1.15em] bg-sky-400' : 'w-[0.42em] bg-slate-400/75'
-                      }`}
-                    />
-                  )}
-                </button>
-              )
-            })}
-          </div>
-        </div>
-
-        {/* Right: System Tray + Show Desktop */}
-        <div className="flex items-center gap-[0.42em]">
-          <button
-            type="button"
-            aria-label="Network status"
-            title={isConnected ? 'Network connected' : 'Network disconnected'}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => setActiveApp(isLaptop ? 'wifi' : 'network')}
-            className="p-[0.35em] rounded-[0.38em] hover:bg-white/10 text-slate-200 transition-colors cursor-pointer"
-          >
-            <TrayNetworkIcon isLaptop={isLaptop} connected={isConnected} className="w-[0.95em] h-[0.95em]" />
-          </button>
-          <span className="text-[0.7em] text-slate-200 tabular-nums leading-none pr-[0.15em]">{clockText}</span>
-          <button
-            type="button"
-            aria-label="Show desktop"
-            title="Show desktop"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={minimizeActive}
-            className="w-[0.42em] h-[1.45em] border-l border-white/20 hover:bg-white/15 rounded-r-[0.2em] transition-colors cursor-pointer"
-          />
-        </div>
-      </div>
     </section>
   )
+}
+
+const APP_HINT: Record<DesktopAppId, string> = {
+  wifi: 'Join a wireless network',
+  terminal: 'Console cable to a router or switch',
+  cmd: 'ping, ipconfig, ssh, telnet',
+  browser: 'Wireless controller web page',
+  network: 'Address, gateway and DHCP settings',
 }
 
 function Screen({ device, app, visible }: { device: FocusDevice; app: 'terminal' | 'cmd'; visible: boolean }) {

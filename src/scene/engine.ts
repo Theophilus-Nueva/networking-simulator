@@ -1,6 +1,6 @@
 import {
   CanvasTexture, Color, ColorManagement, DirectionalLight, Fog,
-  Group, HemisphereLight, LinearFilter, MathUtils, Mesh,
+  Group, HemisphereLight, LinearFilter, MathUtils,
   MeshBasicMaterial, NeutralToneMapping, PCFShadowMap, PerspectiveCamera, Plane, Quaternion, Raycaster, Scene, Sphere,
   SRGBColorSpace, Vector2, Vector3, WebGLRenderer,
 } from 'three'

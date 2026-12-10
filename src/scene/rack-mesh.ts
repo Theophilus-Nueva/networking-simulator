@@ -3,7 +3,7 @@ import {
   MeshBasicMaterial, type Object3D, PlaneGeometry, Quaternion, type Scene, Vector3,
 } from 'three'
 import { metal, StaticBatch, std } from './batch'
-import { buildDeviceDisplayModel, type DevicePose, type PanelView } from './devices'
+import { type DevicePose, type PanelView } from './devices'
 import { buildGhostModel } from './ghost-model'
 import { createLedGlowTexture } from './textures'
 import { createVectorText } from './vector-text'

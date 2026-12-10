@@ -21,14 +21,14 @@ import type { DeviceKind } from '../network/types'
 import { activeLaptopAssociation, rssiToPercent, scanWifiNetworks } from '../network/wireless'
 import { CableBody, type Vec3 } from '../physics/cable'
 import {
-  CABLE_LENGTHS, type CableLengthKey, DESK_DEPTH, DESK_WIDTH, FIXED_DT, MAX_CABLES, MAX_STEPS_PER_FRAME, NODES,
+  CABLE_LENGTHS, type CableLengthKey, DESK_DEPTH, DESK_WIDTH, FIXED_DT, MAX_CABLES, MAX_STEPS_PER_FRAME,
   PLUG_RADIUS,
 } from '../physics/constants'
 import { CableWorld } from '../physics/world'
 import { clearSavedLab, loadLab, saveLab, type SavedCable, type SavedExtraDevice } from '../store/save'
 import { type FocusDevice, type LaptopApp, type PcApp, type PortFocusDevice, showToast, useUi } from '../store/ui'
 import { buildPhysicalCabinet, type PhysicalCabinet } from './cabinet-mesh'
-import { CABLE_COLORS, CableView, HANDLE_NODE, type CableColor } from './cable-view'
+import { CABLE_COLORS, CableView, handleNode, type CableColor } from './cable-view'
 import {
   buildHardware, DEFAULT_LAYOUT, DEVICE_FOOTPRINTS, type DeviceLayout, type DevicePose, type Hardware,
   type MovableDeviceId, type PortView, setPortLed,
@@ -1687,9 +1687,10 @@ export class LabEngine {
       if (!Object.hasOwn(CABLE_COLORS, s.color)) continue
       const lengthKey: CableLengthKey = s.length === 'short' || s.length === 'long' ? s.length : 'default'
       const cable = this.spawn(s.color as CableColor, { x: -4, y: PLUG_RADIUS, z: 2.15 }, { x: 4, y: PLUG_RADIUS, z: 2.15 }, lengthKey)
-      if (Array.isArray(s.pos) && s.pos.length === NODES * 3 && s.pos.every(Number.isFinite)) {
-        cable.body.pos.set(s.pos)
-        cable.body.prev.set(s.pos)
+      const pos = Array.isArray(s.pos) && s.pos.every(Number.isFinite) ? resampleNodes(s.pos, cable.body.n) : null
+      if (pos) {
+        cable.body.pos.set(pos)
+        cable.body.prev.set(pos)
       }
       for (const end of [0, 1] as const) {
         const port = this.hw.ports.find((p) => p.id === s.ends?.[end])
@@ -2393,7 +2394,7 @@ export class LabEngine {
     let bestSq = Infinity
     for (const cable of this.cables) {
       const { pos } = cable.body
-      for (let node = 2; node <= NODES - 3; node++) {
+      for (let node = 2; node <= cable.body.n - 3; node++) {
         this.wireSphere.center.fromArray(pos, node * 3)
         if (!ray.intersectSphere(this.wireSphere, this.v)) continue
         const sq = this.v.distanceToSquared(ray.origin)
@@ -2676,7 +2677,7 @@ export class LabEngine {
       cable.body.wake()
       this.drag = { kind: 'plug', cable, end, hover: null, pointerId: e.pointerId, touch: e.pointerType === 'touch' }
       this.controls.enabled = false
-      const tip = this.v.fromArray(cable.body.pos, end === 0 ? 0 : (NODES - 1) * 3)
+      const tip = this.v.fromArray(cable.body.pos, end === 0 ? 0 : cable.body.last)
       Object.assign(this.world.drag, { x: tip.x, y: tip.y, z: tip.z })
       this.dragPlane.setFromNormalAndCoplanarPoint(this.camera.getWorldDirection(new Vector3()).negate(), tip)
       this.highlight(cable.portType(end))
@@ -3160,8 +3161,8 @@ export class LabEngine {
         p = this.v.set(pose.x, y, pose.z)
       }
     } else if ('handle' in what) {
-      const node = what.node ?? HANDLE_NODE
-      p = this.v.fromArray(this.cables[what.handle].body.pos, node * 3)
+      const body = this.cables[what.handle].body
+      p = this.v.fromArray(body.pos, (what.node ?? handleNode(body)) * 3)
     } else {
       p = this.v.set(0, 0, 0.14).applyQuaternion(this.cables[what.cable].plugs[what.end].quaternion).add(this.cables[what.cable].plugs[what.end].position)
     }
@@ -3173,4 +3174,18 @@ export class LabEngine {
     const { calls, triangles } = this.renderer.info.render
     return { frames: this.frames, calls, triangles, awake: this.world.awake, scale: this.scale, geometries: this.renderer.info.memory.geometries }
   }
+}
+
+/** Fits saved cable node positions to a cable's node count (older saves used a fixed 32). */
+function resampleNodes(src: number[], nodes: number): Float64Array | null {
+  const from = src.length / 3
+  if (!Number.isInteger(from) || from < 2) return null
+  const out = new Float64Array(nodes * 3)
+  for (let i = 0; i < nodes; i++) {
+    const f = (i / (nodes - 1)) * (from - 1)
+    const a = Math.min(from - 2, Math.floor(f))
+    const t = f - a
+    for (let k = 0; k < 3; k++) out[i * 3 + k] = src[a * 3 + k] * (1 - t) + src[(a + 1) * 3 + k] * t
+  }
+  return out
 }

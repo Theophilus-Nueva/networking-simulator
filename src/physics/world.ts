@@ -1,5 +1,5 @@
 import type { CableBody, Collider, Vec3 } from './cable'
-import { CONSTRAINT_ITERS, FIXED_DT, NODES } from './constants'
+import { CONSTRAINT_ITERS, FIXED_DT } from './constants'
 
 const SLEEP_WINDOW = 30 // steps (0.25 s)
 const SLEEP_WINDOWS = 2
@@ -47,7 +47,7 @@ export class CableWorld {
 }
 
 function nodeWeight(c: CableBody, idx: number, bary: number, pin0: boolean, pinN: boolean): number {
-  if (c.asleep || (idx === 0 && pin0) || (idx === NODES - 1 && pinN) || idx === c.dragNode) return 0
+  if (c.asleep || (idx === 0 && pin0) || (idx === c.n - 1 && pinN) || idx === c.dragNode) return 0
   return bary
 }
 
@@ -91,7 +91,7 @@ function collidePair(A: CableBody, B: CableBody, same: boolean, indexA: number, 
   const pinB0 = B.pinned(0)
   const pinB1 = B.pinned(1)
 
-  for (let i = 0; i < NODES - 1; i++) {
+  for (let i = 0; i < A.n - 1; i++) {
     const o0 = i * 3
     const o1 = o0 + 3
     const p0x = p[o0], p0y = p[o0 + 1], p0z = p[o0 + 2]
@@ -112,7 +112,7 @@ function collidePair(A: CableBody, B: CableBody, same: boolean, indexA: number, 
     const d1z = p1z - p0z
     const a = d1x * d1x + d1y * d1y + d1z * d1z
 
-    for (let j = same ? i + 3 : 0; j < NODES - 1; j++) {
+    for (let j = same ? i + 3 : 0; j < B.n - 1; j++) {
       const u0 = j * 3
       const u1 = u0 + 3
       const q0x = q[u0], q0y = q[u0 + 1], q0z = q[u0 + 2]

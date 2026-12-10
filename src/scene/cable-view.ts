@@ -4,7 +4,7 @@ import {
 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { CableBody } from '../physics/cable'
-import { CABLE_RADIUS, type CableLengthKey, NODES, PLUG_RADIUS } from '../physics/constants'
+import { CABLE_RADIUS, type CableLengthKey, PLUG_RADIUS } from '../physics/constants'
 import { getCableOutlineMaterial, getOutlineMaterial, metal, std, tint } from './batch'
 import type { PortView } from './devices'
 
@@ -19,9 +19,9 @@ export const CABLE_COLORS: Record<CableColor, { name: string; hex: number; boot:
 
 const RAD = 12
 const RING = RAD + 1
-const LAST = NODES - 1
 /** Default midpoint node index along a cable. */
-export const HANDLE_NODE = Math.floor(NODES / 2)
+/** The middle node, where a cable's grab handle sits. */
+export const handleNode = (body: CableBody) => Math.floor(body.n / 2)
 
 // ---------------------------------------------------------------------------
 // Plug parts. Geometry and materials are shared by every plug, so spawning and
@@ -170,17 +170,23 @@ function crossSection(con: boolean) {
 const roundSection = once(() => crossSection(false))
 const ribbonSection = once(() => crossSection(true))
 
-const tubeIndex = once(() => {
+/** Triangle indices for a tube of `nodes` rings, shared by every cable with that many nodes. */
+const tubeIndices = new Map<number, Uint16Array>()
+function tubeIndex(nodes: number) {
+  const cached = tubeIndices.get(nodes)
+  if (cached) return cached
   const idx: number[] = []
-  for (let i = 0; i < LAST; i++) {
+  for (let i = 0; i < nodes - 1; i++) {
     for (let j = 0; j < RAD; j++) {
       const a = i * RING + j
       const b = a + RING
       idx.push(a, a + 1, b, b, a + 1, b + 1)
     }
   }
-  return new Uint16Array(idx)
-})
+  const out = new Uint16Array(idx)
+  tubeIndices.set(nodes, out)
+  return out
+}
 
 const UP = new Vector3(0, 1, 0)
 const tangent = new Vector3()
@@ -201,8 +207,8 @@ export class CableView {
   readonly plugs: [Group, Group]
   readonly ports: [PortView | null, PortView | null] = [null, null]
   private readonly outline: Mesh<BufferGeometry, MeshBasicMaterial>
-  private readonly positions = new Float32Array(NODES * RING * 3)
-  private readonly normals = new Float32Array(NODES * RING * 3)
+  private readonly positions: Float32Array
+  private readonly normals: Float32Array
 
   constructor(
     readonly color: CableColor,
@@ -210,10 +216,12 @@ export class CableView {
     private scene: Scene,
     readonly lengthKey: CableLengthKey = 'default',
   ) {
+    this.positions = new Float32Array(body.n * RING * 3)
+    this.normals = new Float32Array(body.n * RING * 3)
     const geo = new BufferGeometry()
     geo.setAttribute('position', new BufferAttribute(this.positions, 3).setUsage(35048))
     geo.setAttribute('normal', new BufferAttribute(this.normals, 3).setUsage(35048))
-    geo.setIndex(new BufferAttribute(tubeIndex(), 1))
+    geo.setIndex(new BufferAttribute(tubeIndex(body.n), 1))
     this.tube = new Mesh(geo, cableJacketMat(CABLE_COLORS[color].hex, body.isConsole ? 0.44 : 0.58))
     this.tube.castShadow = this.tube.receiveShadow = true
     this.tube.frustumCulled = false
@@ -243,8 +251,9 @@ export class CableView {
     if (Math.abs(prevT.y) > 0.92) up.set(0, 0, 1)
     up.addScaledVector(prevT, -up.dot(prevT)).normalize()
 
-    for (let i = 0; i < NODES; i++) {
-      this.segment(Math.max(0, i - 1), Math.min(LAST, i + 1), tangent)
+    const last = this.body.n - 1
+    for (let i = 0; i <= last; i++) {
+      this.segment(Math.max(0, i - 1), Math.min(last, i + 1), tangent)
       if (i > 0) {
         up.applyQuaternion(quat.setFromUnitVectors(prevT, tangent))
         // Level the flat ribbon against world up so it lies flat on the desk.
@@ -283,7 +292,8 @@ export class CableView {
   private placePlug(end: 0 | 1, hover: PortView | null) {
     const { body } = this
     const plug = this.plugs[end]
-    const o = end === 0 ? 0 : LAST
+    const last = body.n - 1
+    const o = end === 0 ? 0 : last
     const port = this.ports[end]
     const worldUp = tmp.copy(UP)
     plug.position.fromArray(body.pos, o * 3)
@@ -294,7 +304,7 @@ export class CableView {
     } else if (hover && body.dragEnd === end) {
       dir.copy(hover.worldNormal).negate()
     } else {
-      this.segment(end === 0 ? 1 : LAST - 1, o, dir)
+      this.segment(end === 0 ? 1 : last - 1, o, dir)
       // Keep a resting plug mostly level on the desk.
       if (plug.position.y <= PLUG_RADIUS + 0.03 && body.dragEnd !== end) {
         dir.y *= 0.25

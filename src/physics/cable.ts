@@ -1,5 +1,5 @@
 import {
-  CABLE_LENGTH, CABLE_RADIUS, CONSTRAINT_ITERS, DESK_DEPTH, DESK_WIDTH, GRAVITY, NODES, PLUG_RADIUS,
+  CABLE_LENGTH, CABLE_RADIUS, CONSTRAINT_ITERS, DESK_DEPTH, DESK_WIDTH, GRAVITY, nodeCount, PLUG_RADIUS,
 } from './constants'
 
 const BOUND_X_MIN = -26.8
@@ -14,12 +14,14 @@ export interface Anchor { pos: Vec3; normal: Vec3 }
 /** Oriented box. `m` is the row-major world-to-local rotation. */
 export interface Collider { c: Vec3; h: Vec3; m: number[]; reach: Vec3 }
 
-const N = NODES
-const LAST = (N - 1) * 3
 
 export class CableBody {
-  readonly pos = new Float64Array(N * 3)
-  readonly prev = new Float64Array(N * 3)
+  /** Node count: proportional to the cable's length, so every cable has the same node spacing. */
+  readonly n: number
+  /** Offset of the last node's x in `pos`. */
+  readonly last: number
+  readonly pos: Float64Array
+  readonly prev: Float64Array
   readonly anchors: [Anchor | null, Anchor | null] = [null, null]
   readonly anchorDist: [number, number]
   readonly radius: number
@@ -35,20 +37,31 @@ export class CableBody {
   quietWindows = 0
   /** Sleep windows since the user last disturbed this cable. */
   age = 0
-  readonly snapshot = new Float64Array(N * 3)
+  readonly snapshot: Float64Array
   readonly segLen: number
   private readonly k2: number
   private readonly k3: number
+  /** Hop counts of the bend links: they span ~1.4 and ~2.3 units of cable. */
+  private readonly bendNear: number
+  private readonly bendFar: number
 
   constructor(readonly isConsole: boolean, start: Vec3, end: Vec3, readonly length = CABLE_LENGTH) {
-    this.segLen = length / (N - 1)
+    this.n = nodeCount(length)
+    this.last = (this.n - 1) * 3
+    this.pos = new Float64Array(this.n * 3)
+    this.prev = new Float64Array(this.n * 3)
+    this.snapshot = new Float64Array(this.n * 3)
+    this.segLen = length / (this.n - 1)
+    this.bendNear = Math.max(2, Math.round(1.39 / this.segLen))
+    this.bendFar = Math.max(this.bendNear + 1, Math.round(2.3 / this.segLen))
     this.radius = isConsole ? 0.021 : CABLE_RADIUS
     this.anchorDist = isConsole ? [0.32, 0.23] : [0.23, 0.23]
-    this.k2 = (isConsole ? 0.24 : 0.42) / CONSTRAINT_ITERS
-    this.k3 = (isConsole ? 0.12 : 0.22) / CONSTRAINT_ITERS
+    // Bending stiffness: how hard two- and three-hop neighbours resist folding toward each other.
+    this.k2 = (isConsole ? 0.4 : 0.75) / CONSTRAINT_ITERS
+    this.k3 = (isConsole ? 0.22 : 0.45) / CONSTRAINT_ITERS
     // Lay out initial nodes with length-appropriate slack so cables start untensioned.
-    for (let i = 0; i < N; i++) {
-      const t = i / (N - 1)
+    for (let i = 0; i < this.n; i++) {
+      const t = i / (this.n - 1)
       const o = i * 3
       const rawZ = length > CABLE_LENGTH
         ? start.z + (end.z - start.z) * t + Math.sin(t * Math.PI * 2) * 2.1 + Math.sin(t * Math.PI) * 0.8
@@ -67,7 +80,7 @@ export class CableBody {
   }
 
   nodeRadius(i: number) {
-    return i === 0 || i === N - 1 ? PLUG_RADIUS : this.radius
+    return i === 0 || i === this.n - 1 ? PLUG_RADIUS : this.radius
   }
 
   pinned(end: 0 | 1) {
@@ -91,8 +104,8 @@ export class CableBody {
     this.anchors[end] = anchor
     this.seat(end)
     // Settle the strain-relief node straight out of the socket and kill whip momentum.
-    const o = end === 0 ? 0 : LAST
-    const n = end === 0 ? 3 : LAST - 3
+    const o = end === 0 ? 0 : this.last
+    const n = end === 0 ? 3 : this.last - 3
     const { pos, prev } = this
     pos[n] = pos[o] + anchor.normal.x * this.segLen
     pos[n + 1] = pos[o + 1] + anchor.normal.y * this.segLen
@@ -112,7 +125,7 @@ export class CableBody {
 
   /** Drops an end's velocity. */
   stillEnd(end: 0 | 1) {
-    this.stillNode(end === 0 ? 0 : N - 1)
+    this.stillNode(end === 0 ? 0 : this.n - 1)
   }
 
   /** Drops any node's velocity. */
@@ -124,7 +137,7 @@ export class CableBody {
   private seat(end: 0 | 1) {
     const { pos: p, normal: n } = this.anchors[end]!
     const d = this.anchorDist[end]
-    const o = end === 0 ? 0 : LAST
+    const o = end === 0 ? 0 : this.last
     this.pos[o] = p.x + n.x * d
     this.pos[o + 1] = p.y + n.y * d
     this.pos[o + 2] = p.z + n.z * d
@@ -136,9 +149,9 @@ export class CableBody {
     const g = GRAVITY * dt * dt
     const pin0 = this.pinned(0)
     const pinN = this.pinned(1)
-    for (let i = 0; i < N; i++) {
+    for (let i = 0; i < this.n; i++) {
       const o = i * 3
-      if ((i === 0 && pin0) || (i === N - 1 && pinN) || i === this.dragNode) {
+      if ((i === 0 && pin0) || (i === this.n - 1 && pinN) || i === this.dragNode) {
         // Keep prev synced so releasing a held end or handle never flings the cable.
         prev[o] = pos[o]
         prev[o + 1] = pos[o + 1]
@@ -176,8 +189,8 @@ export class CableBody {
       const a = this.anchors[end]
       if (!a) continue
       this.seat(end)
-      const o = end === 0 ? 0 : LAST
-      const n = end === 0 ? 3 : LAST - 3
+      const o = end === 0 ? 0 : this.last
+      const n = end === 0 ? 3 : this.last - 3
       pos[n] += (pos[o] + a.normal.x * this.segLen - pos[n]) * 0.45
       pos[n + 1] += (pos[o + 1] + a.normal.y * this.segLen - pos[n + 1]) * 0.45
       pos[n + 2] += (pos[o + 2] + a.normal.z * this.segLen - pos[n + 2]) * 0.45
@@ -185,11 +198,11 @@ export class CableBody {
 
     if (this.dragEnd !== -1) {
       const end = this.dragEnd
-      const o = end === 0 ? 0 : LAST
+      const o = end === 0 ? 0 : this.last
       let { x, y, z } = drag
       if (this.anchors[end === 0 ? 1 : 0]) {
         // Respect physical reach when the other end is plugged in.
-        const q = end === 0 ? LAST : 0
+        const q = end === 0 ? this.last : 0
         const dx = x - pos[q]
         const dy = y - pos[q + 1]
         const dz = z - pos[q + 2]
@@ -214,8 +227,8 @@ export class CableBody {
       let { x, y, z } = drag
       const clampAnchor = (anchorEnd: 0 | 1) => {
         if (!this.anchors[anchorEnd]) return
-        const q = anchorEnd === 0 ? 0 : LAST
-        const hops = anchorEnd === 0 ? idx : N - 1 - idx
+        const q = anchorEnd === 0 ? 0 : this.last
+        const hops = anchorEnd === 0 ? idx : this.n - 1 - idx
         const reach = hops * this.segLen * 0.97
         const dx = x - pos[q]
         const dy = y - pos[q + 1]
@@ -241,12 +254,13 @@ export class CableBody {
 
     // Alternating sweep direction reduces bias.
     const forward = iter % 2 === 0
-    for (let s = 0; s < N - 1; s++) this.link(forward ? s : N - 2 - s, 1, this.segLen, 1, false, pin0, pinN)
-    // Two- and three-hop links only push outward, which gives bending stiffness.
-    for (let i = 0; i < N - 2; i++) this.link(i, 2, this.segLen * 2, this.k2, true, pin0, pinN)
-    for (let i = 0; i < N - 3; i++) this.link(i, 3, this.segLen * 3, this.k3, true, pin0, pinN)
+    for (let s = 0; s < this.n - 1; s++) this.link(forward ? s : this.n - 2 - s, 1, this.segLen, 1, false, pin0, pinN)
+    // Longer-range links only push outward, which gives bending stiffness. Their hop counts are
+    // chosen so they span about the same length of cable whatever the node count.
+    for (let i = 0; i < this.n - this.bendNear; i++) this.link(i, this.bendNear, this.segLen * this.bendNear, this.k2, true, pin0, pinN)
+    for (let i = 0; i < this.n - this.bendFar; i++) this.link(i, this.bendFar, this.segLen * this.bendFar, this.k3, true, pin0, pinN)
 
-    for (let i = pin0 ? 1 : 0, e = pinN ? N - 1 : N; i < e; i++) this.collide(i, colliders)
+    for (let i = pin0 ? 1 : 0, e = pinN ? this.n - 1 : this.n; i < e; i++) this.collide(i, colliders)
   }
 
   private link(i: number, hop: number, rest: number, k: number, onlyShort: boolean, pin0: boolean, pinN: boolean) {
@@ -261,7 +275,7 @@ export class CableBody {
     const dist = Math.sqrt(sq) || 1e-6
     const diff = ((dist - rest) / dist) * k
     const pa = (i === 0 && pin0) || i === this.dragNode
-    const pb = (i + hop === N - 1 && pinN) || i + hop === this.dragNode
+    const pb = (i + hop === this.n - 1 && pinN) || i + hop === this.dragNode
     const wa = pa ? 0 : pb ? diff : diff * 0.5
     const wb = pb ? 0 : pa ? diff : diff * 0.5
     pos[a] += dx * wa

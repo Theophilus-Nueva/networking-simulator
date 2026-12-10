@@ -1,5 +1,10 @@
-export const NODES = 32
 export const CABLE_LENGTH = 21.6
+/** Nodes per unit of cable length: 48 nodes on the default 2 m cable. */
+const NODES_PER_UNIT = 47 / CABLE_LENGTH
+/** How many nodes a cable of this length simulates: the same spacing on every cable. */
+export const nodeCount = (length: number) => Math.max(8, Math.round(length * NODES_PER_UNIT) + 1)
+/** Node count of the default-length cable. */
+export const NODES = nodeCount(CABLE_LENGTH)
 export const SEGMENT_LEN = CABLE_LENGTH / (NODES - 1)
 
 export type CableLengthKey = 'short' | 'default' | 'long'

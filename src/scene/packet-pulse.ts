@@ -1,6 +1,5 @@
 import { Group, Mesh, MeshBasicMaterial, type Scene, SphereGeometry, Vector3 } from 'three'
 import type { TrafficKind } from '../network/traffic'
-import { NODES } from '../physics/constants'
 import type { CableView } from './cable-view'
 import { type PortView, setPortLed } from './devices'
 import { playPacketArrive, playPacketSend } from './packet-sound'
@@ -139,8 +138,9 @@ const PULSE_STYLE: Record<TrafficKind, PulseStyle> = {
 }
 
 const sampleCablePoint = (pos: Float64Array, frac: number, out: Vector3) => {
-  const f = Math.max(0, Math.min(1, frac)) * (NODES - 1)
-  const i0 = Math.min(NODES - 2, Math.floor(f))
+  const nodes = pos.length / 3
+  const f = Math.max(0, Math.min(1, frac)) * (nodes - 1)
+  const i0 = Math.min(nodes - 2, Math.floor(f))
   const alpha = f - i0
   const o0 = i0 * 3
   const o1 = (i0 + 1) * 3

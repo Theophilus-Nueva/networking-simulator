@@ -36,7 +36,7 @@ import {
 } from './devices'
 import { OrbitCamera } from './orbit-camera'
 import { PacketPulseSystem, type PulseHop, pulseHopDuration } from './packet-pulse'
-import { playCablePlug, playCableUnplug, unlockPacketAudio } from './packet-sound'
+import { playCablePlug, playCableUnplug, playUsbPlug, unlockPacketAudio } from './packet-sound'
 import { buildPhysicalRack, RACK_SLOT_COUNT, type PhysicalRack, type RackMountKind } from './rack-mesh'
 import { createSoftStudioEnvironment, installStudioShaders } from './studio-shaders'
 import { setTextureMaxAnisotropy } from './textures'
@@ -215,7 +215,7 @@ export class LabEngine {
     key.position.set(8.5, 15.5, 9.5)
     key.castShadow = true
     key.shadow.mapSize.set(4096, 4096)
-    Object.assign(key.shadow.camera, { near: 4, far: 64, left: -30, right: 41, top: 22, bottom: -22 })
+    Object.assign(key.shadow.camera, { near: 4, far: 64, left: -30, right: 41, top: 31, bottom: -22 })
     key.shadow.radius = 1.8
     key.shadow.intensity = 1.0
     key.shadow.bias = -0.00012
@@ -3013,7 +3013,8 @@ export class LabEngine {
       if (d.kind === 'plug' && d.hover && !d.hover.occupied && e.type === 'pointerup') {
         d.cable.body.dragEnd = -1
         this.seat(d.cable, d.end, d.hover)
-        playCablePlug()
+        if (d.hover.type === 'usb-console') playUsbPlug()
+        else playCablePlug()
       }
       this.cancelDrag()
       if (d.kind === 'plug') this.linksChanged()

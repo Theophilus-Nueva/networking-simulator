@@ -55,7 +55,21 @@ export function installStudioShaders() {
     ShaderChunk.shadowmap_pars_fragment = ShaderChunk.shadowmap_pars_fragment
       .replace(ORIG_PCF_FIVE_TAP, PCF_DUAL_PENUMBRA)
   }
+
+  // Gentle global saturation lift after tone mapping (Neutral tone mapping greys colours slightly).
+  // Only tone-mapped materials get it, so unlit labels and LEDs keep their exact colours.
+  if (!ShaderChunk.tonemapping_fragment.includes('SCENE_SATURATION')) {
+    ShaderChunk.tonemapping_fragment += `
+#if defined( TONE_MAPPING )
+	const float SCENE_SATURATION = ${SCENE_SATURATION.toFixed(3)};
+	float sceneLuma = dot( gl_FragColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
+	gl_FragColor.rgb = max( mix( vec3( sceneLuma ), gl_FragColor.rgb, SCENE_SATURATION ), 0.0 );
+#endif`
+  }
 }
+
+/** Overall colour saturation for the 3D scene: 1 = unchanged. */
+const SCENE_SATURATION = 1.16
 
 /**
  * Generates a soft diffused studio PMREM environment map with a smooth sky-horizon-floor

@@ -132,9 +132,9 @@
     "semantic_hash": ""
   },
   "src/scene/engine.ts": {
-    "mtime": 1796868104.5339036,
-    "seen": 1796868440.131965,
-    "ast_hash": "d3f10851dee25e03c09e1dc46ed9bc4f",
+    "mtime": 1796873770.715448,
+    "seen": 1796873844.343368,
+    "ast_hash": "4fbbaa42653f5fd936e147d9c6751ec9",
     "semantic_hash": ""
   },
   "src/scene/textures.ts": {
@@ -396,9 +396,9 @@
     "semantic_hash": ""
   },
   "src/scene/packet-sound.ts": {
-    "mtime": 1796609264.282485,
-    "seen": 1796609575.386168,
-    "ast_hash": "ab1fcc0f7154ff3cc0ec0f626fb265cb",
+    "mtime": 1796873658.8475006,
+    "seen": 1796873844.343374,
+    "ast_hash": "3e9ee8cb0bd5c82fa8ca4f9b04ed519a",
     "semantic_hash": ""
   },
   "src/scene/orbit-camera.ts": {
@@ -408,9 +408,9 @@
     "semantic_hash": ""
   },
   "src/scene/studio-shaders.ts": {
-    "mtime": 1796842131.5325613,
-    "seen": 1796842162.63828,
-    "ast_hash": "83cc7fbca26c49955c80f5c071189d0d",
+    "mtime": 1796873705.4719272,
+    "seen": 1796873844.343376,
+    "ast_hash": "fb5ed30da3c00d0a392227b50824b5e6",
     "semantic_hash": ""
   },
   "src/scene/ghost-model.ts": {

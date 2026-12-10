@@ -147,14 +147,35 @@ export function playCablePlug(): void {
   withRunningAudio((c) => {
     try {
       const t0 = c.currentTime
-      // Stage 1: connector housing seating thump
-      scheduleTone(c, t0, 'triangle', 290, 115, 0.002, 0.026, 0.36, 0.006)
-      scheduleNoise(c, t0, 1600, null, 1.8, 0.002, 0.018, 0.24)
+      // Stage 1: faint scrape of the plug sliding into the jack
+      scheduleNoise(c, t0, 2400, null, 1.4, 0.002, 0.010, 0.10)
 
-      // Stage 2: crisp retention tab latch click
-      const t1 = t0 + 0.018
-      scheduleNoise(c, t1, 3400, null, 2.4, 0.0015, 0.018, 0.56)
-      scheduleTone(c, t1, 'triangle', 2450, 960, 0.0015, 0.015, 0.42, 0.007)
+      // Stage 2: the retention tab snapping into place - a very short, bright plastic "click"
+      const t1 = t0 + 0.014
+      scheduleNoise(c, t1, 5600, null, 3.2, 0.0005, 0.006, 0.72)
+      scheduleTone(c, t1, 'sine', 4300, 3100, 0.0004, 0.005, 0.26, 0.004)
+      // Tiny tab rebound just after the snap gives it the real two-part "c-lick"
+      scheduleNoise(c, t1 + 0.0045, 7000, null, 4, 0.0004, 0.004, 0.24)
+    } catch {
+      // Ignore transient audio scheduling failures in restricted environments
+    }
+  })
+}
+
+/** USB-A insertion: a short metal-on-metal slide, then the shell spring tabs snapping home. */
+export function playUsbPlug(): void {
+  withRunningAudio((c) => {
+    try {
+      const t0 = c.currentTime
+      // Stage 1: metal shell sliding over the port's contact springs (rising friction hiss)
+      scheduleNoise(c, t0, 1100, 2200, 1.5, 0.004, 0.033, 0.17)
+
+      // Stage 2: spring tabs dropping into the shell holes - a deep, solid thunk-click
+      const t1 = t0 + 0.03
+      scheduleNoise(c, t1, 2200, null, 2.4, 0.0007, 0.011, 0.62)
+      scheduleTone(c, t1, 'triangle', 950, 520, 0.0007, 0.02, 0.4, 0.006)
+      // Faint low metallic ring from the steel shell
+      scheduleTone(c, t1 + 0.001, 'sine', 3800, 3400, 0.0006, 0.02, 0.06, 0.006)
     } catch {
       // Ignore transient audio scheduling failures in restricted environments
     }

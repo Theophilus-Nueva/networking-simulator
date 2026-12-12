@@ -8,7 +8,6 @@
   "7": "Network Lab Simulator",
   "8": "types.ts",
   "16": "batch.ts",
-  "17": "constants.ts",
   "18": "session.ts",
   "19": "scripts",
   "20": "FirstPersonCamera",
@@ -18,14 +17,12 @@
   "24": "workshop.ts",
   "25": "network/lab.ts",
   "26": "CmdSession",
-  "28": "engine.ts",
   "29": "types.ts",
   "31": "engine.ts",
   "32": "save.ts",
   "33": "LabEngine",
-  "34": "cli-parity.test.ts",
+  "34": "session.ts",
   "35": "constants.ts",
   "38": "typescript@~7.0.2",
-  "39": "CliSession",
-  "42": "troika-three-text.d.ts"
+  "39": "CliSession"
 }

@@ -27,25 +27,28 @@ const CATEGORY_GROUPS: Record<'end-devices' | 'network' | 'wireless', { heading:
     heading: 'End Devices',
     items: [
       { kind: 'pc', title: 'Desktop PC', spec: 'Eth0 · USB Console', accent: 'bg-slate-800 text-white' },
-      { kind: 'laptop', title: 'Wireless Laptop', spec: 'Wi-Fi 6E · Eth0 · USB Console', accent: 'bg-sky-600 text-white' },
+      { kind: 'laptop', title: 'Laptop', spec: 'Wi-Fi 6E · Eth0 · USB Console', accent: 'bg-sky-600 text-white' },
     ],
   },
   network: {
     heading: 'Network',
     items: [
-      { kind: 'switch', title: 'Managed Switch', spec: '8× Fa0/1-8 · CON', accent: 'bg-emerald-600 text-white' },
-      { kind: 'router', title: 'Edge Router', spec: '4× Gig0/0-3 · CON', accent: 'bg-indigo-600 text-white' },
-      { kind: 'hub', title: 'Ethernet Hub', spec: '8× Eth1-8 · L1 Repeater', accent: 'bg-slate-600 text-white' },
+      { kind: 'switch', title: 'Switch', spec: '8× Fa0/1-8 · CON', accent: 'bg-emerald-600 text-white' },
+      { kind: 'router', title: 'Router', spec: '4× Gig0/0-3 · CON', accent: 'bg-indigo-600 text-white' },
+      { kind: 'hub', title: 'Hub', spec: '8× Eth1-8 · L1 Repeater', accent: 'bg-slate-600 text-white' },
     ],
   },
   wireless: {
     heading: 'Wireless',
     items: [
-      { kind: 'wlc', title: 'WLC 2504', spec: '4× G · CAPWAP · Web UI', accent: 'bg-blue-600 text-white' },
-      { kind: 'ap', title: 'AP 2702', spec: 'Eth0 · Dual-Band', accent: 'bg-teal-600 text-white' },
+      { kind: 'wlc', title: 'Wireless LAN Controller', spec: '4× G · CAPWAP · Web UI', accent: 'bg-blue-600 text-white' },
+      { kind: 'ap', title: 'Wireless Access Point', spec: 'Eth0 · Dual-Band', accent: 'bg-teal-600 text-white' },
     ],
   },
 }
+
+/** Flat rack-style boxes keep the full card; taller devices are inset so they read at a similar size. */
+const FLAT_KINDS = new Set<DeviceKind>(['switch', 'router', 'hub'])
 
 const SWATCH_BG: Record<string, string> = {
   gray: 'bg-slate-800',
@@ -173,7 +176,7 @@ export function Toolbar() {
         <div
           role="region"
           aria-label={`${activeCategory.heading} picker`}
-          className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2.5 w-[276px] glass-light rounded-2xl border border-slate-200/90 shadow-xl p-2.5 flex flex-col gap-2"
+          className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2.5 w-max glass-light rounded-2xl border border-slate-200/90 shadow-xl p-2.5 flex flex-col gap-2"
         >
           <div className="flex items-center justify-between px-1">
             <span className="text-[11px] font-semibold text-slate-800">{activeCategory.heading}</span>
@@ -181,7 +184,7 @@ export function Toolbar() {
               {devices.length} / {MAX_DEVICES}
             </span>
           </div>
-          <div className="flex flex-col gap-1.5">
+          <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${activeCategory.items.length}, 7.5rem)` }}>
             {activeCategory.items.map((item) => {
               const count = counts[item.kind] ?? 0
               const limit = MAX_PER_KIND[item.kind]
@@ -198,24 +201,19 @@ export function Toolbar() {
                     setOpenMenu(null)
                     getEngine()?.startPlacement(item.kind)
                   }}
-                  className={`flex items-center gap-2.5 px-2.5 py-2 rounded-xl border text-left transition ${
+                  className={`relative flex flex-col items-center gap-1 px-1.5 pt-1.5 pb-2 rounded-xl border transition ${
                     atLimit
                       ? 'bg-slate-50/80 border-slate-200/70 opacity-50 cursor-not-allowed'
                       : placing
                         ? 'bg-sky-50 border-sky-400 shadow-xs cursor-pointer'
-                        : 'bg-white/95 border-slate-200/90 hover:border-sky-300 hover:bg-sky-50/40 shadow-2xs cursor-pointer active:scale-[0.99]'
+                        : 'bg-white/95 border-slate-200/90 hover:border-sky-300 hover:bg-sky-50/40 shadow-2xs cursor-pointer active:scale-[0.98]'
                   }`}
                 >
-                  <span className={`w-8 h-8 rounded-lg grid place-items-center shrink-0 ${item.accent}`}>
-                    <DeviceIcon kind={item.kind} className="w-4 h-4" />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-xs font-semibold text-slate-900 leading-tight">{item.title}</span>
-                    <span className="block font-mono text-[10px] text-slate-500 truncate mt-0.5">{item.spec}</span>
-                  </span>
+                  <img src={`/devices/${item.kind}.png`} alt="" draggable={false} className={`w-full aspect-square object-contain pointer-events-none ${FLAT_KINDS.has(item.kind) ? 'px-[8%]' : 'p-[16%]'}`} />
+                  <span className="text-[11px] font-semibold text-slate-900 leading-tight text-center">{item.title}</span>
                   <span
-                    className={`font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded-md shrink-0 ${
-                      atLimit ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600'
+                    className={`absolute top-1 right-1 font-mono text-[9px] font-semibold px-1 py-px rounded-md ${
+                      atLimit ? 'bg-amber-100 text-amber-800' : 'bg-slate-100/90 text-slate-600'
                     }`}
                   >
                     {count}/{limit}

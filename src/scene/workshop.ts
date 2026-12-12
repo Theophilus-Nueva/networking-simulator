@@ -7,10 +7,8 @@ import { CABLE_RADIUS, DESK_DEPTH, DESK_WIDTH } from '../physics/constants'
 import { getCableOutlineMaterial, metal, StaticBatch, std } from './batch'
 import { buildPlug, CABLE_COLORS, type CableColor } from './cable-view'
 import {
-  createPlasterWallTexture, createVentGridTexture, createWhiteboardTexture, createWorkshopFloorTexture,
-  WHITEBOARD_NODES,
+  createPlasterWallTexture, createVentGridTexture, createWorkshopFloorTexture,
 } from './textures'
-import { createVectorText } from './vector-text'
 
 export const WORKSHOP_FLOOR_Y = -7.8
 
@@ -245,44 +243,10 @@ export function buildWorkshop(scene: Scene) {
   // 3) Studio Topology Whiteboard (right-back: x = +18.5, y = 8.2)
   part(root, box(12.4, 7.6, 0.20), aluminum, [18.5, 8.2, backZ(0.28)], 'r')
   part(root, box(12.2, 0.24, 0.65), aluminum, [18.5, 4.35, backZ(0.58)], 'c')
-  const wbTex = createWhiteboardTexture()
-  const wbMesh = new Mesh(new PlaneGeometry(11.9, 7.1), new MeshStandardMaterial({ map: wbTex, roughness: 0.35 }))
+  // Clean board: plain white surface, no drawings.
+  const wbMesh = new Mesh(new PlaneGeometry(11.9, 7.1), new MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 }))
   wbMesh.position.set(18.5, 8.2, backZ(0.40))
   scene.add(wbMesh)
-
-  const wbX = (px: number) => 18.5 - 11.9 / 2 + (px / 512) * 11.9
-  const wbY = (py: number) => 8.2 + 7.1 / 2 - (py / 256) * 7.1
-  const wbTextZ = backZ(0.415)
-  scene.add(createVectorText({
-    text: 'LAB TOPOLOGY · 192.168.1.0/24',
-    fontSize: 0.38,
-    color: 0x1e293b,
-    anchorX: 'left',
-    position: [wbX(24), wbY(26), wbTextZ],
-  }))
-  for (const n of WHITEBOARD_NODES) {
-    scene.add(createVectorText({
-      text: n.label,
-      fontSize: 0.28,
-      color: 0x0f172a,
-      anchorX: 'left',
-      position: [wbX(n.x + 10), wbY(n.y + 16), wbTextZ],
-    }))
-    scene.add(createVectorText({
-      text: n.sub,
-      fontSize: 0.21,
-      color: 0x475569,
-      anchorX: 'left',
-      position: [wbX(n.x + 10), wbY(n.y + 34), wbTextZ],
-    }))
-  }
-  scene.add(createVectorText({
-    text: 'Console: PC-USB -> Switch/Router CON (9600 8N1)',
-    fontSize: 0.23,
-    color: 0x64748b,
-    anchorX: 'left',
-    position: [wbX(24), wbY(230), wbTextZ],
-  }))
 
   // ---- Front Wall (visible when viewing rear of workbench) ----
   // Workshop steel double-height entry door & frosted vision glass

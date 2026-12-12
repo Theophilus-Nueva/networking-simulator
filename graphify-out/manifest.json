@@ -138,9 +138,9 @@
     "semantic_hash": ""
   },
   "src/scene/textures.ts": {
-    "mtime": 1796962504.4793406,
-    "seen": 1796962654.478164,
-    "ast_hash": "a8d24b7bbda6ebcc5b1dd8aa0262aed8",
+    "mtime": 1797110528.851518,
+    "seen": 1797110578.833951,
+    "ast_hash": "74fc27feccbf9f5954e62edc95686cdf",
     "semantic_hash": ""
   },
   "src/store/save.ts": {
@@ -186,9 +186,9 @@
     "semantic_hash": "8200a217db08e61a211b8ae8c2a331eb"
   },
   "src/ui/Toolbar.tsx": {
-    "mtime": 1796962504.473593,
-    "seen": 1796962654.478183,
-    "ast_hash": "38320681482e6721596ebf716cfba81b",
+    "mtime": 1797110092.5318506,
+    "seen": 1797110578.8339698,
+    "ast_hash": "944e5f5032c445e4ae06089835e25622",
     "semantic_hash": ""
   },
   "tests/lab.spec.ts": {
@@ -336,9 +336,9 @@
     "semantic_hash": ""
   },
   "src/scene/workshop.ts": {
-    "mtime": 1796842309.9203715,
-    "seen": 1796842315.097964,
-    "ast_hash": "deff3a5640422bf322c61688372e3585",
+    "mtime": 1797110537.2903457,
+    "seen": 1797110578.8339531,
+    "ast_hash": "647ef158c6d7f336fc708219f94d0662",
     "semantic_hash": ""
   },
   "src/scene/first-person.ts": {
@@ -459,6 +459,48 @@
     "mtime": 1797051960.7591217,
     "seen": 1797052007.923785,
     "ast_hash": "8fbe1d4e01cfa5a6dcc380c8ae029d1c",
+    "semantic_hash": ""
+  },
+  "public/devices/ap.png": {
+    "mtime": 1797085697.7995305,
+    "seen": 1797085758.267684,
+    "ast_hash": "e2e483e807495a3fb9d97462d798c5c8",
+    "semantic_hash": ""
+  },
+  "public/devices/hub.png": {
+    "mtime": 1797085697.795639,
+    "seen": 1797085758.2676852,
+    "ast_hash": "d49968f7e1172fe9ac041c0adf253616",
+    "semantic_hash": ""
+  },
+  "public/devices/laptop.png": {
+    "mtime": 1797085697.7856083,
+    "seen": 1797085758.267686,
+    "ast_hash": "1db93fe4198028e6e3d6f247160db0e1",
+    "semantic_hash": ""
+  },
+  "public/devices/pc.png": {
+    "mtime": 1797085697.7636576,
+    "seen": 1797085758.2676868,
+    "ast_hash": "d4ee8ee525f0f94ebeccc3db3b6a6800",
+    "semantic_hash": ""
+  },
+  "public/devices/router.png": {
+    "mtime": 1797085697.7940104,
+    "seen": 1797085758.267688,
+    "ast_hash": "23789812556bd7db1ad24237e8db51b4",
+    "semantic_hash": ""
+  },
+  "public/devices/switch.png": {
+    "mtime": 1797085697.790881,
+    "seen": 1797085758.267688,
+    "ast_hash": "a80001a4e2c99538f52e7c00ba3ba847",
+    "semantic_hash": ""
+  },
+  "public/devices/wlc.png": {
+    "mtime": 1797085697.7978926,
+    "seen": 1797085758.267689,
+    "ast_hash": "7897c5fd78ba1352296da50c64d5f45a",
     "semantic_hash": ""
   },
   "package-lock.json": {

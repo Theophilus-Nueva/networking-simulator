@@ -108,15 +108,6 @@ export function createPlasterWallTexture(baseHex = '#e1e6ec', maxAnisotropy = te
   return tex
 }
 
-export const WHITEBOARD_NODES = [
-  { x: 24, y: 74, w: 92, h: 48, label: 'PC1', sub: '.10 /24', stroke: '#0284c7' },
-  { x: 176, y: 74, w: 100, h: 48, label: 'Switch1', sub: 'VLAN 1', stroke: '#334155' },
-  { x: 336, y: 74, w: 126, h: 48, label: 'C8200 Rtr', sub: 'GW .1 / WAN', stroke: '#0284c7' },
-  { x: 24, y: 158, w: 92, h: 48, label: 'LAPTOP1', sub: '.20 Wi-Fi', stroke: '#10b981' },
-  { x: 176, y: 158, w: 100, h: 48, label: 'AP1', sub: 'CAPWAP .6', stroke: '#0284c7' },
-  { x: 336, y: 158, w: 126, h: 48, label: 'WLC1', sub: '2504 .5', stroke: '#0284c7' },
-] as const
-
 /** Tileable micro-perforated ventilation grid matching real network-gear sheet-metal vents. */
 export function createVentGridTexture(alpha = 0.56) {
   const size = 64
@@ -232,56 +223,6 @@ export function createWorkshopFloorTexture() {
 }
 
 /** High-DPI studio whiteboard surface with clean marker topology lines and node frames (text rendered as SDF vectors). */
-export function createWhiteboardTexture() {
-  const { canvas, ctx } = canvas2d(2048, 1024)
-  ctx.scale(4, 4)
-  ctx.fillStyle = '#f8fafc'
-  ctx.fillRect(0, 0, 512, 256)
-
-  ctx.strokeStyle = '#cbd5e1'
-  ctx.lineWidth = 1.5
-  ctx.beginPath()
-  ctx.moveTo(24, 46)
-  ctx.lineTo(488, 46)
-  ctx.stroke()
-
-  // Wires
-  ctx.strokeStyle = '#334155'
-  ctx.lineWidth = 2
-  ctx.beginPath()
-  ctx.moveTo(116, 98)
-  ctx.lineTo(176, 98)
-  ctx.moveTo(276, 98)
-  ctx.lineTo(336, 98)
-  ctx.moveTo(226, 122)
-  ctx.lineTo(226, 158)
-  ctx.moveTo(276, 182)
-  ctx.lineTo(336, 182)
-  ctx.stroke()
-
-  // Dashed Wi-Fi arc from AP -> Laptop
-  ctx.setLineDash([4, 4])
-  ctx.strokeStyle = '#10b981'
-  ctx.beginPath()
-  ctx.moveTo(176, 182)
-  ctx.lineTo(116, 182)
-  ctx.stroke()
-  ctx.setLineDash([])
-
-  for (const n of WHITEBOARD_NODES) {
-    ctx.strokeStyle = n.stroke
-    ctx.lineWidth = 2.2
-    ctx.beginPath()
-    ctx.roundRect(n.x, n.y, n.w, n.h, 8)
-    ctx.stroke()
-  }
-
-  const tex = new CanvasTexture(canvas)
-  tex.anisotropy = textureMaxAnisotropy
-  tex.colorSpace = SRGBColorSpace
-  return tex
-}
-
 /** Shared smooth radial glow falloff texture for lit device LEDs and indicators. */
 export function createLedGlowTexture(): CanvasTexture {
   const S = 64

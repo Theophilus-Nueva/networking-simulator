@@ -3,6 +3,7 @@ import { CmdSession } from '../cli/cmd'
 import { CliSession } from '../cli/session'
 import { canReachWlc } from '../network/reach'
 import type { CableLink } from '../network/types'
+import { presetRouters } from './preset-router'
 import {
   connectLaptopWifi, createWlcWlan, deleteWlcWlan, disconnectLaptopWifi, scanWifiNetworks, setApRadio,
   setLaptopRadio, updateWlcWlan,
@@ -17,6 +18,7 @@ const FULL_LAN: CableLink[] = [
 
 function setup(links: CableLink[] = [], dev?: 'sw' | 'rtr' | 'wlc', ...config: string[]) {
   const cli = new CliSession()
+  presetRouters(cli.lab)
   cli.setLinks(dev ? [...links, { console: true, ends: ['pc-usb', `${dev}-con`] }] : links)
   for (const c of config) cli.execute(c)
   const pc = new CmdSession(cli.lab, 'pc')
@@ -92,7 +94,7 @@ describe('enterprise WLC + AP CAPWAP wireless', () => {
     expect(canReachWlc(cli.lab, 'laptop')).toBe(true)
 
     expect(run(laptop, 'ipconfig')).toMatch(/^   IPv4 Address[ .]+: 192\.168\.1\.20$/m)
-    expect(run(laptop, 'ipconfig /all')).toContain('Intel(R) Wi-Fi 6E AX211 160MHz')
+    expect(run(laptop, 'ipconfig /all')).toContain('Wi-Fi 6E Wireless Adapter')
     expect(run(laptop, 'hostname')).toContain('LAPTOP1')
 
     // Reach AP1, WLC1, Switch SVI, PC1, Router GW, ISP, Internet
@@ -152,7 +154,7 @@ describe('enterprise WLC + AP CAPWAP wireless', () => {
 
     cli.lines.length = 0
     cli.execute('show sysinfo')
-    expect(cli.lines.join('\n')).toContain('AIR-CT2504-K9')
+    expect(cli.lines.join('\n')).toContain('NLW-2500')
     expect(cli.lines.join('\n')).toContain('Number of Joined APs............................. 1')
 
     cli.lines.length = 0
@@ -196,8 +198,8 @@ describe('enterprise WLC + AP CAPWAP wireless', () => {
     cli.lines.length = 0
     cli.execute('show mac address-table')
     const mac = cli.lines.join('\n')
-    expect(mac).toContain(cli.lab.wireless.wlc.ciscoMac)
-    expect(mac).toContain(cli.lab.wireless.ap.ciscoMac)
+    expect(mac).toContain(cli.lab.wireless.wlc.dottedMac)
+    expect(mac).toContain(cli.lab.wireless.ap.dottedMac)
 
     // Switch console over to router and verify ARP + ping
     const rtr = setup(FULL_LAN, 'rtr', 'en')
@@ -217,6 +219,7 @@ describe('enterprise WLC + AP CAPWAP wireless', () => {
 
   it('handles netsh wlan radio toggles and independent laptop serial console to WLC', () => {
     const pcCli = new CliSession()
+    presetRouters(pcCli.lab)
     const lapCli = new CliSession(pcCli.lab, 'laptop')
     pcCli.linkPeer(lapCli)
 

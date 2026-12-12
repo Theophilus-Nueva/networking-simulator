@@ -25,8 +25,9 @@ import {
   PLUG_RADIUS,
 } from '../physics/constants'
 import { CableWorld } from '../physics/world'
+import { focusedApp, pruneDesktops } from '../store/desktops'
 import { clearSavedLab, loadLab, saveLab, type SavedCable, type SavedExtraDevice } from '../store/save'
-import { type FocusDevice, type LaptopApp, type PcApp, type PortFocusDevice, showToast, useUi } from '../store/ui'
+import { consoleZoomFrame, type FocusDevice, type LaptopApp, type PcApp, type PortFocusDevice, showToast, useUi } from '../store/ui'
 import { buildPhysicalCabinet, type PhysicalCabinet } from './cabinet-mesh'
 import { CABLE_COLORS, CableView, handleNode, type CableColor } from './cable-view'
 import {
@@ -46,6 +47,10 @@ import { buildGhostModel } from './ghost-model'
 import { buildWorkshop } from './workshop'
 
 /** Device kinds left on the workbench after Reset. */
+/** Scene units per "pixel" of lift: a held device hovers 3, hops to 4 when let go, then drops. */
+const LIFT_PX = 0.1
+const HOVER_LIFT = 3 * LIFT_PX
+const RELEASE_PEAK = 4 * LIFT_PX
 const RESET_KINDS = new Set<DeviceKind>(['pc', 'switch', 'router'])
 const SNAP_MOUSE = 46 // px from cursor to port
 const SNAP_TOUCH = 60
@@ -108,6 +113,9 @@ interface ScreenSurface {
 ColorManagement.enabled = false
 installStudioShaders()
 
+/** Zoomed-in framing of a PC/laptop monitor (capped so the whole monitor still fits the view). */
+const CONSOLE_ZOOM_IN = 1.5
+
 export class LabEngine {
   private readonly scene = new Scene()
   private readonly camera = new PerspectiveCamera(42, 1, 0.1, 110)
@@ -119,6 +127,10 @@ export class LabEngine {
   private readonly cabinet: PhysicalCabinet
   private readonly rack: PhysicalRack
   private readonly pulses: PacketPulseSystem
+  /** Device whose outline is drawn bolder because the pointer is over it. */
+  private outlinedDevice: string | null = null
+  /** Pick-up / drop animations: device id -> current lift tween. */
+  private readonly lifts = new Map<string, { from: number; to: number; t: number; dur: number; ease: 'out' | 'in'; then?: 'fall' }>()
   private readonly placementGhost: Group
   private readonly placementModels = new Map<DeviceKind, Group>()
   private readonly screens = new Map<string, ScreenSurface>()
@@ -183,7 +195,7 @@ export class LabEngine {
     r.shadowMap.type = PCFShadowMap
     r.shadowMap.autoUpdate = false // refreshed only when a shadow caster moves
     r.toneMapping = NeutralToneMapping
-    r.toneMappingExposure = 0.5
+    r.toneMappingExposure = 0.64
     setTextureMaxAnisotropy(r.capabilities.getMaxAnisotropy())
     container.appendChild(r.domElement)
     scene.environment = createSoftStudioEnvironment(r)
@@ -201,6 +213,8 @@ export class LabEngine {
         const ui = useUi.getState()
         return ui.zoomedDevice !== null || ui.cabinetOpen || ui.rackOpen
       },
+      // Zoomed in on a device, the pivot stays on it: no drag-panning away.
+      isPanBlocked: () => useUi.getState().zoomedDevice !== null,
       onInteraction: () => {
         if (useUi.getState().contextMenu) useUi.setState({ contextMenu: null })
       },
@@ -289,6 +303,7 @@ export class LabEngine {
     })
     window.addEventListener('pagehide', this.flushSave)
     window.addEventListener('keydown', this.onKeyDown)
+    window.addEventListener('wheel', this.onConsoleWheel, { passive: false, capture: true })
     r.domElement.addEventListener('webglcontextrestored', () => {
       this.scene.environment?.dispose()
       this.scene.environment = createSoftStudioEnvironment(this.renderer)
@@ -474,6 +489,7 @@ export class LabEngine {
     this.syncRackDisplay()
     this.cancelSave()
     clearSavedLab()
+    pruneDesktops(() => false)
     showToast('Workbench reset')
   }
 
@@ -535,8 +551,13 @@ export class LabEngine {
     useUi.setState((s) => ({ devicesRev: s.devicesRev + 1 }))
     this.networkChanged()
     const host = this.session.lab.hosts[instance.id]
-    if (!quiet) playDevicePlace()
-    showToast(host ? `Added ${instance.label} (${host.ip})` : `Added ${instance.label}`)
+    if (!quiet) {
+      // Same as letting go of a dragged device: start hovering, hop up, drop (thud on landing).
+      this.hw.setDeviceLift(instance.id, HOVER_LIFT)
+      this.updateCablesAfterDeviceMove(instance.id)
+      this.animateLift(instance.id, RELEASE_PEAK, 0.08, 'out', 'fall')
+    }
+    showToast(host && host.ip !== '0.0.0.0' ? `Added ${instance.label} (${host.ip})` : `Added ${instance.label}`)
     return instance.id
   }
 
@@ -561,6 +582,7 @@ export class LabEngine {
     this.disposeScreenSurface(id)
     removeHostSessions(id)
     removeLabDevice(this.session.lab, id)
+    pruneDesktops((dev) => dev !== id)
 
     this.world.colliders.length = 0
     this.world.colliders.push(...this.hw.colliders)
@@ -810,7 +832,7 @@ export class LabEngine {
   }
 
   /** Steps up to a PC, showing `app` or whatever was on screen last. */
-  openConsole = (app: PcApp = useUi.getState().app, hostId?: string) => {
+  openConsole = (appArg?: PcApp, hostId?: string) => {
     if (useUi.getState().consoleOpen || this.drag) return
     const targetId =
       (hostId && this.hw.getScreenMesh(hostId) ? hostId : null)
@@ -819,6 +841,8 @@ export class LabEngine {
       showToast('No Desktop PC on workbench — add one from the Cabinet')
       return
     }
+    // Each PC keeps its own desktop: with no app asked for, show whatever was in front on this PC.
+    const app: PcApp = appArg ?? ((focusedApp(targetId) as PcApp | null) ?? 'desktop')
     const ui = useUi.getState()
     const wasAway = ui.zoomedDevice !== null || ui.cabinetOpen || ui.rackOpen
     useUi.setState({ focusDevice: targetId, zoomedDevice: null, cabinetOpen: false, rackOpen: false, selectedRackSlot: null, hoveredCabinetKind: null, pduMode: false, pduSource: null, app })
@@ -826,7 +850,9 @@ export class LabEngine {
     this.setRackPreview(null)
     this.rack.setSelectedSlot(null)
     if (!this.glide && !wasAway) this.home = { pos: this.camera.position.clone(), target: this.controls.target.clone() }
-    useUi.setState({ consoleOpen: true })
+    useUi.setState({ consoleOpen: true, consoleZooming: false, consoleZoomed: false })
+    this.consoleZoom = 1
+    this.consoleZoomAccum = 0
     const pose = this.screenPose(targetId)
     this.startGlide(pose.pos, pose.target, () => {
       if (useUi.getState().consoleOpen) useUi.setState({ consoleRect: this.screenRect(targetId) })
@@ -834,7 +860,7 @@ export class LabEngine {
   }
 
   /** Steps up to a wireless laptop screen. */
-  openLaptop = (laptopApp: LaptopApp = useUi.getState().laptopApp, hostId?: string) => {
+  openLaptop = (laptopAppArg?: LaptopApp, hostId?: string) => {
     if (useUi.getState().consoleOpen || this.drag) return
     const targetId =
       (hostId && this.hw.getScreenMesh(hostId) ? hostId : null)
@@ -843,6 +869,8 @@ export class LabEngine {
       showToast('No Wireless Laptop on workbench — add one from the Cabinet')
       return
     }
+    // Each laptop keeps its own desktop: with no app asked for, show whatever was in front on this laptop.
+    const laptopApp: LaptopApp = laptopAppArg ?? ((focusedApp(targetId) as LaptopApp | null) ?? 'desktop')
     const ui = useUi.getState()
     const wasAway = ui.zoomedDevice !== null || ui.cabinetOpen || ui.rackOpen
     useUi.setState({ focusDevice: targetId, zoomedDevice: null, cabinetOpen: false, rackOpen: false, selectedRackSlot: null, hoveredCabinetKind: null, pduMode: false, pduSource: null, laptopApp })
@@ -850,7 +878,9 @@ export class LabEngine {
     this.setRackPreview(null)
     this.rack.setSelectedSlot(null)
     if (!this.glide && !wasAway) this.home = { pos: this.camera.position.clone(), target: this.controls.target.clone() }
-    useUi.setState({ consoleOpen: true })
+    useUi.setState({ consoleOpen: true, consoleZooming: false, consoleZoomed: false })
+    this.consoleZoom = 1
+    this.consoleZoomAccum = 0
     const pose = this.screenPose(targetId)
     this.startGlide(pose.pos, pose.target, () => {
       if (useUi.getState().consoleOpen) useUi.setState({ consoleRect: this.screenRect(targetId) })
@@ -899,7 +929,7 @@ export class LabEngine {
     })
   }
 
-  /** Opens a CLI view for the chosen workbench device (Command Prompt for hosts, Direct CLI for IOS/WLC). */
+  /** Opens a CLI view for the chosen workbench device (Command Prompt for hosts, Direct CLI for routers/switches/WLC). */
   openDeviceCli = (dev: string) => {
     useUi.setState({ contextMenu: null })
     const kind = this.hw.getDeviceKind(dev)
@@ -1005,7 +1035,8 @@ export class LabEngine {
     const cz = MathUtils.clamp(hit.z + fp.cz, -maxZ, maxZ)
     this.showPlacementModel(kind)
     // Same pose the device gets when dropped: model origin = footprint centre minus its offset, no rotation.
-    this.placementGhost.position.set(cx - fp.cx, 0, cz - fp.cz)
+    // The ghost hovers like a held device, so placing reads as setting it down.
+    this.placementGhost.position.set(cx - fp.cx, HOVER_LIFT, cz - fp.cz)
     this.placementGhost.visible = true
     this.renderer.domElement.style.cursor = 'copy'
     this.invalidate()
@@ -1050,7 +1081,10 @@ export class LabEngine {
     const { lab } = this.session
     const inst = lab.devices[id]
     if (!inst) return null
-    if (inst.kind === 'pc' || inst.kind === 'laptop') return hostInfo(lab, id).ip
+    if (inst.kind === 'pc' || inst.kind === 'laptop') {
+      const ip = hostInfo(lab, id).ip
+      return ip === '0.0.0.0' ? null : ip
+    }
     if (inst.kind === 'wlc') return lab.wireless.wlcs[id]?.mgmtIp ?? null
     if (inst.kind === 'ap') return lab.wireless.aps[id]?.ip ?? null
     const cfg = lab.configs[id]
@@ -1184,6 +1218,8 @@ export class LabEngine {
     useUi.setState({
       consoleOpen: false,
       consoleRect: null,
+      consoleZooming: false,
+      consoleZoomed: false,
       zoomedDevice: null,
       cabinetOpen: false,
       rackOpen: false,
@@ -1630,6 +1666,7 @@ export class LabEngine {
         this.disposeScreenSurface(id)
         removeHostSessions(id)
         removeLabDevice(this.session.lab, id)
+        pruneDesktops((dev) => dev !== id)
       }
       for (const d of saved.devices) {
         if (this.session.lab.devices[d.id]) continue
@@ -1713,6 +1750,46 @@ export class LabEngine {
 
   // --------------------------------------------------------------- frame loop
 
+  private animateLift(dev: string, to: number, dur: number, ease: 'out' | 'in', then?: 'fall') {
+    const from = this.currentLift(dev)
+    this.lifts.set(dev, { from, to, t: 0, dur, ease, then })
+    this.invalidate()
+  }
+
+  private currentLift(dev: string): number {
+    const a = this.lifts.get(dev)
+    if (!a) return this.hw.getDeviceLift(dev)
+    const k = Math.min(1, a.t / a.dur)
+    const e = a.ease === 'out' ? 1 - (1 - k) * (1 - k) : k * k
+    return a.from + (a.to - a.from) * e
+  }
+
+  private advanceLifts(dt: number) {
+    for (const [dev, a] of [...this.lifts]) {
+      if (!this.session.lab.devices[dev]) {
+        this.lifts.delete(dev)
+        continue
+      }
+      a.t += dt
+      const lift = this.currentLift(dev)
+      this.hw.setDeviceLift(dev, lift)
+      this.updateCablesAfterDeviceMove(dev)
+      if (a.t < a.dur) continue
+      if (a.then === 'fall') {
+        // Gravity: ease-in drop from the peak back onto the bench.
+        this.lifts.set(dev, { from: a.to, to: 0, t: 0, dur: 0.17, ease: 'in' })
+      } else {
+        this.lifts.delete(dev)
+        if (a.to === 0) {
+          playDevicePlace()
+          this.renderer.shadowMap.needsUpdate = true
+          this.world.wakeAll()
+        }
+      }
+    }
+    this.renderer.shadowMap.needsUpdate = true
+  }
+
   /** Requests a frame. Nothing is drawn while the bench is at rest. */
   invalidate = () => {
     if (!this.frame) this.frame = requestAnimationFrame(this.tick)
@@ -1746,6 +1823,11 @@ export class LabEngine {
       this.advanceGlide(dt)
       active = true
     } else if (this.controls.enabled && this.controls.update(dt)) active = true
+
+    if (this.lifts.size > 0) {
+      this.advanceLifts(dt)
+      active = true
+    }
 
     if (
       this.pulses.update(
@@ -1867,6 +1949,43 @@ export class LabEngine {
     return { target, pos }
   }
 
+  /** How far the camera has zoomed in on the PC/laptop monitor (1 = default framing). */
+  private consoleZoom = 1
+
+  /** Scroll left over from the last wheel events, so a tiny nudge doesn't flip the zoom. */
+  private consoleZoomAccum = 0
+
+  /**
+   * Pinch or Ctrl+scroll anywhere (or plain scroll over the 3D scene) toggles between two framings of the open
+   * PC/laptop monitor: normal and zoomed in. Only two states, so the desktop overlay is redrawn once per switch,
+   * not on every wheel event; it hides during the camera glide and reappears at the new size.
+   */
+  private onConsoleWheel = (e: WheelEvent) => {
+    const ui = useUi.getState()
+    if (!ui.consoleOpen || !this.hw.getScreenMesh(ui.focusDevice)) return
+    const overScene = e.target === this.renderer.domElement
+    if (!e.ctrlKey && !overScene) return
+    e.preventDefault()
+    e.stopPropagation()
+    if (this.glide) return
+    this.consoleZoomAccum += e.deltaY * (e.ctrlKey ? 4 : 1)
+    if (Math.abs(this.consoleZoomAccum) < 60) return
+    const zoomIn = this.consoleZoomAccum < 0
+    this.consoleZoomAccum = 0
+    const next = zoomIn ? CONSOLE_ZOOM_IN : 1
+    if (next === this.consoleZoom) return
+    this.consoleZoom = next
+    const dev = ui.focusDevice
+    // Keep the desktop mounted and on screen: it scales as a bitmap during the glide (see consoleZoomFrame).
+    useUi.setState({ consoleZooming: true })
+    const pose = this.screenPose(dev)
+    this.startGlide(pose.pos, pose.target, () => {
+      const now = useUi.getState()
+      if (now.consoleOpen && now.focusDevice === dev) useUi.setState({ consoleRect: this.screenRect(dev), consoleZooming: false, consoleZoomed: this.consoleZoom > 1 })
+      else useUi.setState({ consoleZooming: false })
+    })
+  }
+
   private screenPose(dev: FocusDevice) {
     const mesh = this.hw.getScreenMesh(dev)!
     const kind = this.hw.getDeviceKind(dev)
@@ -1881,7 +2000,10 @@ export class LabEngine {
     const halfH = halfV * Math.max(0.45, this.width / this.height)
     const w = this.width
     const fill = w >= 1400 ? 0.5 : w >= 1024 ? 0.58 : w >= 768 ? 0.68 : 0.84
-    const dist = Math.max(bodyW / fill / (2 * halfH), bodyH / 0.72 / (2 * halfV), isLaptop ? 2.8 : 4.2)
+    const base = Math.max(bodyW / fill / (2 * halfH), bodyH / 0.72 / (2 * halfV), isLaptop ? 2.8 : 4.2)
+    // Zooming in moves closer, but never past the point where the whole monitor still fits the view.
+    const closest = Math.max(bodyW / 0.97 / (2 * halfH), bodyH / 0.97 / (2 * halfV))
+    const dist = Math.min(base, Math.max(closest, base / this.consoleZoom))
     return { target, pos: target.clone().addScaledVector(normal, dist) }
   }
 
@@ -1911,7 +2033,7 @@ export class LabEngine {
       width, height,
       left: MathUtils.clamp(x0, 8, Math.max(8, this.width - width - 8)),
       top: MathUtils.clamp(y0, 8, Math.max(8, this.height - height - 8)),
-      fontSize: MathUtils.clamp(width / 58, 9.5, 13),
+      fontSize: MathUtils.clamp(width / 58, 9.5, 13 * this.consoleZoom),
     }
   }
 
@@ -1931,6 +2053,9 @@ export class LabEngine {
     this.camera.position.lerpVectors(g.fromPos, g.toPos, e)
     this.controls.target.lerpVectors(g.fromTarget, g.toTarget, e)
     this.camera.lookAt(this.controls.target)
+    if (consoleZoomFrame.listener && useUi.getState().consoleZooming) {
+      consoleZoomFrame.listener(this.screenRect(useUi.getState().focusDevice))
+    }
     if (g.t >= 1) {
       this.glide = null
       this.controls.syncFromLookAt(g.toTarget)
@@ -2477,6 +2602,7 @@ export class LabEngine {
       if (useUi.getState().zoomedDevice !== null || useUi.getState().rackOpen) return
       if (!press.dragging && Math.hypot(e.clientX - press.x, e.clientY - press.y) >= 8) {
         press.dragging = true
+        if (this.hw.getDevicePose(press.dev).rackSlot === undefined) this.animateLift(press.dev, HOVER_LIFT, 0.14, 'out')
         this.renderer.domElement.style.cursor = 'grabbing'
         if (!this.showedMoveTip) {
           this.showedMoveTip = true
@@ -2510,6 +2636,10 @@ export class LabEngine {
           if (hit) {
             const cur = this.hw.getDevicePose(press.dev)
             this.moveDevice(press.dev, hit.x + press.offsetX, hit.z + press.offsetZ, cur.rackSlot !== undefined ? 0 : cur.rotY)
+            // Pulled out of the rack onto the bench: rise to the held hover height like any picked-up device.
+            if (cur.rackSlot !== undefined || (this.hw.getDeviceLift(press.dev) === 0 && !this.lifts.has(press.dev))) {
+              this.animateLift(press.dev, HOVER_LIFT, 0.14, 'out')
+            }
           }
           return
         }
@@ -2538,6 +2668,12 @@ export class LabEngine {
     const onCabFrame = !cabBay && !plug && !wire && !hovered && this.pickCabinetFrame()
     const rackSlot = plug || wire || hovered || cabBay || onCabFrame ? null : this.pickRackSlot()
     const onRackFrame = rackSlot === null && !cabBay && !onCabFrame && !plug && !wire && !hovered && this.pickRackFrame()
+    const outlined = hovered && !zoomed ? hovered.id : null
+    if (outlined !== this.outlinedDevice) {
+      this.outlinedDevice = outlined
+      this.hw.setHoveredDevice(outlined)
+      this.invalidate()
+    }
     if (ui.hoveredCabinetKind !== cabBay) {
       this.cabinet.setHoverBay(cabBay)
       useUi.setState({ hoveredCabinetKind: cabBay })
@@ -2556,7 +2692,7 @@ export class LabEngine {
               ? 'default'
               : zoomed || ui.rackOpen
                 ? (hovered.id === zoomed ? 'default' : 'pointer')
-                : 'grab'
+                : 'pointer' // devices are clicked to open; dragging one still shows 'grabbing'
   }
 
   private onUp = (e: PointerEvent) => {
@@ -2658,17 +2794,21 @@ export class LabEngine {
       this.setRackPreview(null)
       const inst = this.session.lab.devices[press.dev]
       if (inst && (this.pickCabinetBay() || this.pickCabinetFrame())) {
+        this.lifts.delete(press.dev)
         this.removeDevice(press.dev)
         return
       }
       if (inst && isRackMountable(inst.kind)) {
         const dropSlot = this.pickRackSlot(press.dev) ?? press.stickyRackSlot
         if (dropSlot !== null || this.pickRackFrame()) {
+          this.lifts.delete(press.dev)
+          this.hw.setDeviceLift(press.dev, 0)
           this.mountInRack(press.dev, dropSlot)
           return
         }
       }
-      playDevicePlace()
+      // Let go: a quick extra hop up, then it drops onto the bench (the thud plays on landing).
+      this.animateLift(press.dev, RELEASE_PEAK, 0.08, 'out', 'fall')
       this.syncRackDisplay()
       useUi.setState((s) => ({ devicesRev: s.devicesRev + 1 }))
       this.scheduleSave()

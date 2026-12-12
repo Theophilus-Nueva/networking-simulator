@@ -229,9 +229,9 @@ export function playDevicePlace(): void {
   withRunningAudio((c) => {
     try {
       const t0 = c.currentTime
-      scheduleTone(c, t0, 'sine', 150, 62, 0.003, 0.11, 0.22, 0.01)
-      scheduleNoise(c, t0, 520, 260, 1.1, 0.002, 0.07, 0.13)
-      scheduleTone(c, t0 + 0.002, 'triangle', 340, 240, 0.001, 0.03, 0.05, 0.006)
+      scheduleTone(c, t0, 'sine', 150, 62, 0.003, 0.11, 0.44, 0.01)
+      scheduleNoise(c, t0, 520, 260, 1.1, 0.002, 0.07, 0.26)
+      scheduleTone(c, t0 + 0.002, 'triangle', 340, 240, 0.001, 0.03, 0.1, 0.006)
     } catch {
       // Ignore transient audio scheduling failures in restricted environments
     }
@@ -243,11 +243,11 @@ export function playRackMount(): void {
   withRunningAudio((c) => {
     try {
       const t0 = c.currentTime
-      scheduleNoise(c, t0, 1800, 3200, 2, 0.006, 0.06, 0.06)
+      scheduleNoise(c, t0, 1800, 3200, 2, 0.006, 0.06, 0.08)
       const t1 = t0 + 0.06
-      scheduleTone(c, t1, 'triangle', 260, 120, 0.001, 0.07, 0.225, 0.008)
-      scheduleNoise(c, t1, 1400, null, 2.6, 0.0008, 0.02, 0.2)
-      scheduleTone(c, t1 + 0.001, 'sine', 2600, 2450, 0.0008, 0.06, 0.025, 0.008)
+      scheduleTone(c, t1, 'triangle', 260, 120, 0.001, 0.07, 0.29, 0.008)
+      scheduleNoise(c, t1, 1400, null, 2.6, 0.0008, 0.02, 0.26)
+      scheduleTone(c, t1 + 0.001, 'sine', 2600, 2450, 0.0008, 0.06, 0.032, 0.008)
     } catch {
       // Ignore transient audio scheduling failures in restricted environments
     }

@@ -3,6 +3,7 @@ import { CmdSession } from '../cli/cmd'
 import { CliSession } from '../cli/session'
 import { setHostDhcp, setHostStatic, validateStaticSettings } from '../network/dhcp'
 import type { CableLink } from '../network/types'
+import { presetRouters } from './preset-router'
 
 const LAN: CableLink[] = [
   { console: false, ends: ['pc-eth0', 'sw-fa0-1'] },
@@ -16,6 +17,7 @@ const POOL = [
 
 function setup(withPool = true, links = LAN) {
   const cli = new CliSession()
+  presetRouters(cli.lab)
   cli.setLinks([...links, { console: true, ends: ['pc-usb', 'rtr-con'] }])
   if (withPool) for (const c of POOL) cli.execute(c)
   const cmd = new CmdSession(cli.lab)

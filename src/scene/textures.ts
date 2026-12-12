@@ -117,7 +117,7 @@ export const WHITEBOARD_NODES = [
   { x: 336, y: 158, w: 126, h: 48, label: 'WLC1', sub: '2504 .5', stroke: '#0284c7' },
 ] as const
 
-/** Tileable micro-perforated ventilation grid matching real Cisco sheet-metal vents. */
+/** Tileable micro-perforated ventilation grid matching real network-gear sheet-metal vents. */
 export function createVentGridTexture(alpha = 0.56) {
   const size = 64
   const { canvas, ctx } = canvas2d(size, size)

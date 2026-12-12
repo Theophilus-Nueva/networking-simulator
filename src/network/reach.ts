@@ -13,7 +13,7 @@ export const PC = {
 /** The primary wireless laptop's static address on the enterprise WLAN. */
 export const LAPTOP = {
   hostname: 'LAPTOP1', ip: '192.168.1.20', mask: '255.255.255.0', gateway: '192.168.1.1', dns: '8.8.8.8',
-  mac: '00-0C-29-8E-4B-20', ciscoMac: '000C.298E.4B20',
+  mac: '00-0C-29-8E-4B-20', dottedMac: '000C.298E.4B20',
 } as const
 
 /** The simulated internet beyond the router's WAN port. */

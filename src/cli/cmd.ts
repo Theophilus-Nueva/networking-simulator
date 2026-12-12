@@ -16,7 +16,7 @@ export type CmdHost = string
 
 const MAX_LINES = 400
 const PROMPT = 'C:\\>'
-const BANNER = ['Microsoft Windows [Version 10.0.19045]', '']
+const BANNER = ['Lab Desktop OS [Version 10.0.19045]', '']
 const PC_COMMANDS = ['cls', 'exit', 'help', 'hostname', 'ipconfig', 'netsh', 'ping', 'ssh', 'telnet', 'tracert', 'ver']
 const LAPTOP_COMMANDS = PC_COMMANDS
 const CONSOLE_ONLY = ['enable', 'en', 'configure', 'conf', 'show', 'sh', 'interface']
@@ -32,7 +32,7 @@ PING       Tests a connection. Options: -t (until stopped), -n count.
 SSH        Logs in to a router or switch securely: ssh -l <user> <address>.
 TELNET     Logs in to a router or switch: telnet <address>.
 TRACERT    Traces the route to an address.
-VER        Displays the Windows version.
+VER        Displays the OS version.
 `
 const HELP_LAPTOP = `
 CLS        Clears the screen.
@@ -45,7 +45,7 @@ PING       Tests a connection. Options: -t (until stopped), -n count.
 SSH        Logs in to a router or switch securely: ssh -l <user> <address>.
 TELNET     Logs in to a router or switch: telnet <address>.
 TRACERT    Traces the route to an address.
-VER        Displays the Windows version.
+VER        Displays the OS version.
 `
 const SSH_USAGE = `Usage: ssh -l <username> <address>
        ssh <username>@<address>
@@ -74,11 +74,11 @@ Options:
     -n count       Number of echo requests to send.
 `
 
-// Windows lines its dots up in columns, whatever the label's length.
+// The OS lines its dots up in columns, whatever the label's length.
 const row = (label: string, value: string) =>
   `   ${label}${Array.from({ length: 34 - label.length }, (_, i) => ((label.length + i) % 2 ? ' ' : '.')).join('')}: ${value}`
 
-/** A Windows-style command prompt for either the desktop PC or wireless laptop. */
+/** A desktop-style command prompt for either the desktop PC or wireless laptop. */
 export class CmdSession {
   readonly lines: string[] = [...BANNER]
   onTerminal: () => void = () => {}
@@ -92,7 +92,7 @@ export class CmdSession {
   private timer: ReturnType<typeof setTimeout> | undefined
   /** Set while a command is still printing. Called on Ctrl+C. */
   private stop: (() => void) | null = null
-  /** An open SSH or Telnet login: typed lines go to it instead of to Windows. */
+  /** An open SSH or Telnet login: typed lines go to it instead of to the local shell. */
   private remote: RemoteSession | null = null
 
   constructor(private readonly lab: Lab, readonly host: CmdHost = 'pc') {}
@@ -224,7 +224,7 @@ export class CmdSession {
           'There is 1 interface on the system:',
           '',
           '    Name                   : Wi-Fi',
-          '    Description            : Intel(R) Wi-Fi 6E AX211 160MHz',
+          '    Description            : Wi-Fi 6E Wireless Adapter',
           `    Physical address       : ${this.info.mac.toLowerCase().replace(/-/g, ':')}`,
           `    Radio status           : Hardware ${laptopState.radioOn ? 'On' : 'Off'}`,
           `    State                  : ${wlan ? 'connected' : 'disconnected'}`,
@@ -368,9 +368,9 @@ export class CmdSession {
     const adapter = isLaptop ? 'Wi-Fi' : 'Ethernet0'
     const up = this.linkUp()
     if (opt === '/release' || opt === '/renew') {
-      if (!up) return `\nWindows IP Configuration\n\nNo operation can be performed on ${adapter} while it has its media\ndisconnected.\n`
+      if (!up) return `\nIP Configuration\n\nNo operation can be performed on ${adapter} while it has its media\ndisconnected.\n`
       if (this.info.ipMode !== 'dhcp') {
-        return `\nWindows IP Configuration\n\nThe operation failed as no adapter is in the state permissible for\nthis operation.\n(This ${isLaptop ? 'laptop' : 'PC'} uses a static address. Switch it to DHCP first.)\n`
+        return `\nIP Configuration\n\nThe operation failed as no adapter is in the state permissible for\nthis operation.\n(This ${isLaptop ? 'laptop' : 'PC'} uses a static address. Switch it to DHCP first.)\n`
       }
       let note = ''
       if (opt === '/release') {
@@ -383,14 +383,14 @@ export class CmdSession {
     }
     const all = opt === '/all'
     const hostInfo = this.info
-    const out = ['', 'Windows IP Configuration', '']
+    const out = ['', 'IP Configuration', '']
     if (all) out.push(row('Host Name', hostInfo.hostname), row('IP Routing Enabled.', 'No'), '')
     out.push(isLaptop ? 'Wireless LAN adapter Wi-Fi:' : 'Ethernet adapter Ethernet0:', '')
     if (!up) out.push(row('Media State', 'Media disconnected'))
     out.push(row('Connection-specific DNS Suffix', ''))
     if (all) {
       out.push(
-        row('Description', isLaptop ? 'Intel(R) Wi-Fi 6E AX211 160MHz' : 'Intel(R) Gigabit Network Connection'),
+        row('Description', isLaptop ? 'Wi-Fi 6E Wireless Adapter' : 'Gigabit Ethernet Adapter'),
         row('Physical Address', hostInfo.mac),
         row('DHCP Enabled', hostInfo.ipMode === 'dhcp' ? 'Yes' : 'No'),
         row('Autoconfiguration Enabled', 'Yes'),
@@ -475,7 +475,7 @@ export class CmdSession {
         received++
         times.push(ms)
         if (times.length > 1000) times.shift()
-      } else if (echo.kind === 'unreachable') received++ // Windows counts these as received
+      } else if (echo.kind === 'unreachable') received++ // The OS counts these as received
       const print = () => {
         this.append(echoText(echo, ms))
         if (sent >= count) finish()

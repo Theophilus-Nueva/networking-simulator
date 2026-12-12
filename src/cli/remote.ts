@@ -32,7 +32,7 @@ type Stage = 'username' | 'password' | 'shell' | 'closed'
 
 /**
  * One SSH or Telnet login to a router or switch: the vty checks a real device makes
- * (transport input, RSA keys, login / login local, passwords), then an IOS CLI on that device.
+ * (transport input, RSA keys, login / login local, passwords), then a device CLI on that device.
  */
 export class RemoteSession {
   stage: Stage = 'closed'

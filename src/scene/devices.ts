@@ -8,7 +8,7 @@ import { createPortsForDevice } from '../network/lab'
 import type { DeviceInstance, DeviceKind, LabPort } from '../network/types'
 import type { Collider } from '../physics/cable'
 import { DESK_DEPTH, DESK_WIDTH, PLUG_RADIUS } from '../physics/constants'
-import { getOutlineMaterial, metal, StaticBatch, std } from './batch'
+import { getDeviceSilhouetteMaterial, getHoverOutlineMaterial, getHoverSilhouetteMaterial, getOutlineMaterial, metal, StaticBatch, std } from './batch'
 import { createLedGlowTexture, createOakWoodTexture, createSlotVentTexture, createVentGridTexture } from './textures'
 import { createVectorText } from './vector-text'
 
@@ -30,7 +30,7 @@ export const DEFAULT_LAYOUT: Record<DeviceKind, DevicePose> = {
 export interface DeviceFootprint { cx: number; cz: number; hx: number; hz: number }
 
 // All device dimensions are scaled proportionally to the 19" 1U Switch benchmark
-// (Catalyst 2960: 44.5 cm W -> 4.80 units => 0.10787 units/cm; 1RU height = 0.76).
+// (a 1RU 8-port switch: 44.5 cm W -> 4.80 units => 0.10787 units/cm; 1RU height = 0.76).
 export const DEVICE_FOOTPRINTS: Record<DeviceKind, DeviceFootprint> = {
   switch: { cx: 0, cz: 0, hx: 2.45, hz: 1.2 },
   router: { cx: 0, cz: 0, hx: 2.40, hz: 1.66 },
@@ -76,6 +76,8 @@ interface ColliderBinding {
 
 interface DeviceRecord {
   id: string
+  /** Visual hover height while a device is being picked up or dropped; never saved. */
+  lift?: number
   kind: DeviceKind
   label: string
   root: Group
@@ -114,6 +116,11 @@ export interface Hardware {
   syncWifiLinks: (associations: { laptopId: string; apId: string }[]) => void
   getWifiCurve: (apId: string, laptopId: string) => QuadraticBezierCurve3 | null
   setDevicePose: (dev: MovableDeviceId, pose: DevicePose) => void
+  /** Raises a bench device by `lift` units above its pose (cables and ports follow). */
+  setDeviceLift: (dev: MovableDeviceId, lift: number) => void
+  getDeviceLift: (dev: MovableDeviceId) => number
+  /** Draws one device's outline a touch bolder (null clears it). */
+  setHoveredDevice: (dev: string | null) => void
   getDevicePose: (dev: MovableDeviceId) => DevicePose
   setDeviceVisible: (id: string, visible: boolean) => void
   redrawLabels: () => void
@@ -157,7 +164,7 @@ const seamMat = std(0xb8c3cf, 0.55, 0)
 const boltMat = metal(0xd0d8e2, 0.30)
 const edgeCapMat = std(0x2d3748, 0.58, 0)
 const brassPin = metal(0xf59e0b, 0.3)
-const ciscoTeal = std(0x0284c7, 0.3, 0)
+const accentTeal = std(0x0284c7, 0.3, 0)
 const foot = std(0x64748b, 0.9)
 const pwrLed = new MeshStandardMaterial({ color: 0x22b45a, emissive: 0x179a48, emissiveIntensity: 1.2 })
 const skyLed = new MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 1.2 })
@@ -648,7 +655,7 @@ function assembleDevice(opts: {
   } else if (kind === 'wlc') {
     const wlcBody = part(bodyGroup, rbox(2.36, 0.76, 2.90, 0.045), std(0xeceff4, 0.50, 0.5), [0, 0.42, 0], 'cr')
     const wlcFace = part(bodyGroup, rbox(2.30, 0.70, 0.06, 0.02), silverFace, [0, 0.42, 1.45], 'r')
-    part(bodyGroup, rbox(2.22, 0.032, 0.32, 0.012), ciscoTeal, [0, 0.816, 1.12])
+    part(bodyGroup, rbox(2.22, 0.032, 0.32, 0.012), accentTeal, [0, 0.816, 1.12])
     addVent(bodyGroup, 1.72, 1.15, [0, 0.803, -0.34], [-Math.PI / 2, 0, 0], 8.5, true)
     for (const x of [-0.94, 0.94]) for (const z of [-1.15, 1.15]) part(bodyGroup, new CylinderGeometry(0.1, 0.1, 0.045, 12), foot, [x, 0.022, z], 'c')
     addVent(bodyGroup, 1.60, 0.36, [-1.184, 0.42, -0.08], [0, -Math.PI / 2, 0], 8)
@@ -1019,6 +1026,7 @@ export function buildHardware(
   const dotMat = new MeshBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.78 })
   const waveMat = new MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.65 })
   const activeArcs: WifiArcEntry[] = []
+  let hoveredDevice: string | null = null
 
   /** The arc a Wi-Fi link is drawn along, from the AP's antenna top to the laptop's lid top. */
   const wifiCurve = (apId: string, laptopId: string): QuadraticBezierCurve3 | null => {
@@ -1107,9 +1115,9 @@ export function buildHardware(
   const setDevicePose = (dev: MovableDeviceId, pose: DevicePose) => {
     const rec = records.get(dev)
     if (!rec) return
-    const y = pose.y ?? 0
+    const y = (pose.y ?? 0) + (pose.rackSlot === undefined ? rec.lift ?? 0 : 0)
     rec.pose = pose.rackSlot !== undefined
-      ? { x: pose.x, y, z: pose.z, rotY: pose.rotY, rackSlot: pose.rackSlot }
+      ? { x: pose.x, y: pose.y ?? 0, z: pose.z, rotY: pose.rotY, rackSlot: pose.rackSlot }
       : { x: pose.x, z: pose.z, rotY: pose.rotY }
     rec.root.position.set(pose.x, y, pose.z)
     rec.root.rotation.y = pose.rotY
@@ -1234,6 +1242,31 @@ export function buildHardware(
     syncWifiLinks,
     getWifiCurve: wifiCurve,
     setDevicePose,
+    getDeviceLift: (dev) => records.get(dev)?.lift ?? 0,
+    setHoveredDevice: (dev) => {
+      if (dev === hoveredDevice) return
+      const swap = (id: string | null, on: boolean) => {
+        const rec = id ? records.get(id) : undefined
+        if (!rec) return
+        const [line, hull] = on
+          ? [getHoverOutlineMaterial(), getHoverSilhouetteMaterial()]
+          : [getOutlineMaterial(), getDeviceSilhouetteMaterial()]
+        rec.root.traverse((o) => {
+          const m = o as Mesh
+          if (m.material === getOutlineMaterial() || m.material === getHoverOutlineMaterial()) m.material = line
+          else if (m.material === getDeviceSilhouetteMaterial() || m.material === getHoverSilhouetteMaterial()) m.material = hull
+        })
+      }
+      swap(hoveredDevice, false)
+      hoveredDevice = dev
+      swap(dev, true)
+    },
+    setDeviceLift: (dev, lift) => {
+      const rec = records.get(dev)
+      if (!rec || rec.lift === lift) return
+      rec.lift = lift
+      setDevicePose(dev, rec.pose)
+    },
     getDevicePose: (dev) => ({ ...(records.get(dev)?.pose ?? { x: 0, z: 0, rotY: 0 }) }),
     setDeviceVisible: (id, visible) => {
       const rec = records.get(id)

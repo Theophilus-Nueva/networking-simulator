@@ -2,9 +2,11 @@ import { MathUtils, type PerspectiveCamera, Vector3 } from 'three'
 import { DESK_DEPTH, DESK_WIDTH } from '../physics/constants'
 
 const DAMPING = 14
-const ORBIT_SENS = 0.0052
-const WHEEL_ORBIT_SENS = 0.0034
+const ORBIT_SENS = 0.003
+const WHEEL_ORBIT_SENS = 0.002
 const PAN_FACTOR = 0.00145
+/** Drag-pan grows with zoom distance, but only 12x from fully in to fully out (it was 16x when linear). */
+const PAN_ZOOM_RANGE = 12
 const ZOOM_SPEED = 0.0016
 const KEY_PAN_MIN_SPEED = 5.5
 const KEY_PAN_MAX_SPEED = 16
@@ -41,6 +43,9 @@ export const MAX_RADIUS = 38.0
 // Workbench X-axis pivot bounds and camera room bounds (X [-40, 40], Z [-32, 32], Y [-7.8, 24])
 const MAX_PIVOT_X = DESK_WIDTH / 2
 const MIN_PIVOT_X = -MAX_PIVOT_X
+/** The pivot may also slide a little front/back across the bench depth (15 units), not the whole way. */
+const MAX_PIVOT_Z = 3.5
+const MIN_PIVOT_Z = -MAX_PIVOT_Z
 
 const MIN_CAM_X = -37.6
 const MAX_CAM_X = 37.6
@@ -55,6 +60,8 @@ export interface OrbitCameraOptions {
   onChange: () => void
   isBlocked: () => boolean
   isKeyPanBlocked?: () => boolean
+  /** True while the pivot must stay put for drag panning too (e.g. zoomed in on a device). */
+  isPanBlocked?: () => boolean
   onInteraction?: () => void
 }
 
@@ -148,6 +155,7 @@ export class OrbitCamera {
   }
 
   beginPan(e: PointerEvent, deadzone = 0) {
+    if (this.opts.isPanBlocked?.()) return
     this.beginDrag('pan', e, deadzone)
   }
 
@@ -216,12 +224,16 @@ export class OrbitCamera {
     this.opts.onChange()
   }
 
-  /** Pans the pivot point strictly along the lengthwise X axis (leaving Y and Z unchanged). */
+  /** Pans the pivot along the bench length (X) and, within a short range, its depth (Z); Y stays put. */
   panBy(dx: number, dy: number) {
-    if (!this.enabled || this.opts.isBlocked()) return
-    const scale = this.targetRadius * PAN_FACTOR
+    if (!this.enabled || this.opts.isBlocked() || this.opts.isPanBlocked?.()) return
+    // Fully zoomed in keeps its old speed (MIN_RADIUS * PAN_FACTOR); the curve flattens toward fully zoomed out.
+    const k = Math.log(PAN_ZOOM_RANGE) / Math.log(MAX_RADIUS / MIN_RADIUS)
+    const scale = MIN_RADIUS * PAN_FACTOR * Math.pow(this.targetRadius / MIN_RADIUS, k)
     const dxWorld = (-dx * Math.cos(this.azimuth) - dy * Math.sin(this.azimuth)) * scale
+    const dzWorld = (dx * Math.sin(this.azimuth) - dy * Math.cos(this.azimuth)) * scale
     this.desiredTarget.x += dxWorld
+    this.desiredTarget.z += dzWorld
     this.clampPivot(this.desiredTarget)
     this.opts.onInteraction?.()
     this.opts.onChange()
@@ -320,13 +332,16 @@ export class OrbitCamera {
         - (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0)
       if (fIn !== 0 || rIn !== 0) {
         const moveX = MathUtils.clamp(-Math.sin(this.azimuth) * fIn + Math.cos(this.azimuth) * rIn, -1, 1)
-        if (Math.abs(moveX) > 1e-4) {
+        const moveZ = MathUtils.clamp(-Math.cos(this.azimuth) * fIn - Math.sin(this.azimuth) * rIn, -1, 1)
+        if (Math.abs(moveX) > 1e-4 || Math.abs(moveZ) > 1e-4) {
           const sprint = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')
           const speed = MathUtils.clamp(this.radius * KEY_PAN_RADIUS_FACTOR, KEY_PAN_MIN_SPEED, KEY_PAN_MAX_SPEED) * (sprint ? SPRINT_MULT : 1)
           const prevX = this.desiredTarget.x
+          const prevZ = this.desiredTarget.z
           this.desiredTarget.x += moveX * speed * dt
+          this.desiredTarget.z += moveZ * speed * dt
           this.clampPivot(this.desiredTarget)
-          if (Math.abs(this.desiredTarget.x - prevX) > 1e-7) active = true
+          if (Math.abs(this.desiredTarget.x - prevX) + Math.abs(this.desiredTarget.z - prevZ) > 1e-7) active = true
         }
       }
     }
@@ -369,6 +384,7 @@ export class OrbitCamera {
 
   private clampPivot(p: Vector3) {
     p.x = MathUtils.clamp(p.x, MIN_PIVOT_X, MAX_PIVOT_X)
+    p.z = MathUtils.clamp(p.z, MIN_PIVOT_Z, MAX_PIVOT_Z)
   }
 
   private clampCameraPosition() {

@@ -4,6 +4,7 @@ import { CliSession } from '../cli/session'
 import { addLabDevice, removeLabDevice } from '../network/lab'
 import { canReachWlc } from '../network/reach'
 import { connectLaptopWifi } from '../network/wireless'
+import { presetRouters } from './preset-router'
 
 beforeEach(() => void vi.useFakeTimers())
 afterEach(() => void vi.useRealTimers())
@@ -26,7 +27,7 @@ describe('equipment cabinet multi-device networking', () => {
     const lap2 = addLabDevice(cli.lab, 'laptop')
 
     expect(pc2.instance.label).toBe('PC2')
-    expect(cli.lab.hosts['pc-2'].ip).toBe('192.168.1.11')
+    expect(cli.lab.hosts['pc-2'].ip).toBe('0.0.0.0') // hosts boot unaddressed
     expect(sw2.instance.label).toBe('Switch2')
     expect(cli.lab.configs['switch-2'].hostname).toBe('Switch2')
     expect(rtr2.instance.label).toBe('Router2')
@@ -35,9 +36,12 @@ describe('equipment cabinet multi-device networking', () => {
     expect(ap2.instance.label).toBe('AP2')
     expect(cli.lab.wireless.aps['ap-2'].ip).toBe('192.168.1.8')
     expect(lap2.instance.label).toBe('LAPTOP2')
-    expect(cli.lab.hosts['laptop-2'].ip).toBe('192.168.1.21')
+    expect(cli.lab.hosts['laptop-2'].ip).toBe('0.0.0.0')
 
     // Wire: PC1 -> Switch1 <-> Switch2 <- PC2, Router1 -> Switch1, WLC2 -> Switch1, AP2 -> Switch2
+    presetRouters(cli.lab)
+    expect(cli.lab.hosts['pc-2'].ip).toBe('192.168.1.11')
+    expect(cli.lab.hosts['laptop-2'].ip).toBe('192.168.1.21')
     cli.setLinks([
       { console: false, ends: ['pc-eth0', 'sw-fa0-1'] },
       { console: false, ends: ['sw-fa0-8', 'rtr-gig0-1'] },
@@ -120,6 +124,7 @@ describe('equipment cabinet multi-device networking', () => {
     expect(cli.lab.configs.hub).toBeUndefined()
 
     // PC1 -> Hub1 <- PC2, Hub1 -> Router1, Hub1 -> Switch1 <- WLC1, Hub1 -> AP1
+    presetRouters(cli.lab)
     cli.setLinks([
       { console: false, ends: ['pc-eth0', 'hub-eth1'] },
       { console: false, ends: ['pc-2-eth0', 'hub-eth2'] },

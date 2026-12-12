@@ -6,11 +6,11 @@ import { useUi } from '../store/ui'
 const META: Record<DeviceKind, { title: string; spec: string }> = {
   pc: { title: 'Desktop PC', spec: 'Eth0 · USB Console' },
   laptop: { title: 'Wireless Laptop', spec: 'Wi-Fi 6E · USB Console' },
-  switch: { title: 'Catalyst Switch', spec: '8× Fa0/1-8 · CON' },
-  router: { title: 'Cisco Router', spec: '4× Gig0/0-3 · CON' },
+  switch: { title: 'Managed Switch', spec: '8× Fa0/1-8 · CON' },
+  router: { title: 'Edge Router', spec: '4× Gig0/0-3 · CON' },
   hub: { title: 'Ethernet Hub', spec: '6× Eth1-6 · L1 Repeater' },
-  wlc: { title: 'Wireless Controller', spec: 'AIR-CT2504 · 4× G · CON' },
-  ap: { title: 'Access Point', spec: 'AIR-CAP2702I · Eth0 · CAPWAP' },
+  wlc: { title: 'Wireless Controller', spec: 'NLW-2500 · 4× G · CON' },
+  ap: { title: 'Access Point', spec: 'NLA-270 · Eth0 · CAPWAP' },
 }
 
 export function Cabinet() {

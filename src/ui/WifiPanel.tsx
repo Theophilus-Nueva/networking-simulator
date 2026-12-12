@@ -99,7 +99,7 @@ export function WifiPanel({ device = 'laptop' }: { device?: string }) {
   }
 
   return (
-    <div className="w-full flex-1 min-h-0 overflow-y-auto bg-[#f4f5f7] text-slate-900 font-sans p-[1.15em] flex flex-col gap-[0.9em] select-none">
+    <div className="mac-scroll w-full flex-1 min-h-0 overflow-y-auto bg-[#f4f5f7] text-slate-900 font-sans p-[1.15em] flex flex-col gap-[0.9em] select-none">
       {/* Main Wi-Fi Toggle Card */}
       <div className="bg-white rounded-[0.85em] border border-slate-200/90 shadow-[0_1px_2px_rgba(15,23,42,0.04)] px-[1em] py-[0.85em] flex items-center justify-between gap-[0.85em]">
         <div className="flex items-center gap-[0.8em] min-w-0">
@@ -189,7 +189,7 @@ export function WifiPanel({ device = 'laptop' }: { device?: string }) {
       <div className="flex flex-col gap-[0.4em]">
         <div className="px-[0.3em] flex items-center justify-between text-[0.76em] font-semibold uppercase tracking-wider text-slate-400">
           <span>Networks</span>
-          <span>Intel Wi-Fi 6E AX211</span>
+          <span>Wi-Fi 6E Wireless Adapter</span>
         </div>
 
         <div className="bg-white rounded-[0.85em] border border-slate-200/90 shadow-[0_1px_2px_rgba(15,23,42,0.04)] overflow-hidden divide-y divide-slate-100">

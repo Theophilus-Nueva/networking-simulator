@@ -124,7 +124,7 @@ export function buildRunningConfig(lab: Lab, devId: DevId) {
   return out.join('\n');
 }
 
-/** A stable stand-in for an IOS type 5 (MD5-crypt) hash, so each secret shows its own string. */
+/** A stable stand-in for a type 5 (MD5-crypt) hash, so each secret shows its own string. */
 function md5CryptLike(password: string) {
   const abc = './0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
   let h = 2166136261;

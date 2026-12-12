@@ -113,7 +113,7 @@ function applyLease(host: HostIdentity, lease: Lease) {
   host.dhcpServer = lease.serverIp
 }
 
-/** Windows falls back to a link-local 169.254.x.y address when no DHCP server answers. */
+/** A host falls back to a link-local 169.254.x.y address when no DHCP server answers. */
 function applyApipa(host: HostIdentity) {
   const bytes = host.mac.split('-').map((b) => parseInt(b, 16))
   const third = Math.min(254, Math.max(1, bytes[4] || 1))
@@ -192,7 +192,7 @@ export function refreshDhcpLeases(lab: Lab) {
   }
 }
 
-/** Default IOS lease length (`lease 1`): one day. */
+/** Default router lease length (`lease 1`): one day. */
 export const DHCP_LEASE_MS = 24 * 60 * 60 * 1000
 
 export interface DhcpBinding { ip: string; clientId: string; expires: number; interfaceName: string; hostId: string }
@@ -206,7 +206,7 @@ export function dhcpBindings(lab: Lab, routerId: string): DhcpBinding[] {
     if (host.ipMode !== 'dhcp' || !host.dhcpServer || !host.dhcpLeasedAt) continue
     const iface = Object.values(cfg.ports).find((p) => p.ip === host.dhcpServer)
     if (!iface) continue
-    // IOS shows Ethernet clients as client-id 01 + MAC, dotted in groups of four hex digits.
+    // The router shows Ethernet clients as client-id 01 + MAC, dotted in groups of four hex digits.
     const hex = `01${host.mac.replace(/[^0-9a-f]/gi, '')}`.toLowerCase()
     out.push({
       ip: host.ip,

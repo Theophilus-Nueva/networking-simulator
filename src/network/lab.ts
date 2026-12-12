@@ -110,10 +110,10 @@ export function createSwitchConfig(index = 1): DeviceConfig {
   return {
     ...common(),
     type: 'switch',
-    model: 'WS-C2960-8TT-L',
-    iosVersion: '15.0(2)SE4',
-    iosImage: 'c2960-lanbasek9-mz.150-2.SE4.bin',
-    serial: index === 1 ? 'FOC1928Z04L' : `FOC1928Z0${index}L`,
+    model: 'NLS-2408',
+    iosVersion: '15.0(2)',
+    iosImage: 'nls2408-base-15.0.2.bin',
+    serial: index === 1 ? 'NLS1928Z04L' : `NLS1928Z0${index}L`,
     baseMac: `0001.64A2.${tag}00`,
     hostname: index === 1 ? 'Switch' : `Switch${index}`,
     bootTime: Date.now() - 420000,
@@ -137,22 +137,23 @@ export function createRouterConfig(index = 1): DeviceConfig {
   return {
     ...common(),
     type: 'router',
-    model: 'CISCO2911/K9',
-    iosVersion: '15.1(4)M4',
-    iosImage: 'c2900-universalk9-mz.SPA.151-4.M4.bin',
-    serial: index === 1 ? 'FTX1734A9K2' : `FTX1734A9K${index + 1}`,
+    model: 'NLR-1904',
+    iosVersion: '15.1(4)',
+    iosImage: 'nlr1904-universal-15.1.4.bin',
+    serial: index === 1 ? 'NLR1734A9K2' : `NLR1734A9K${index + 1}`,
     baseMac: `0002.B9C4.${tag}00`,
     hostname: index === 1 ? 'Router' : `Router${index}`,
     bootTime: Date.now() - 680000,
     vlans: {},
     svis: {},
+    // Factory default, like a real router out of the box: every interface unassigned and shut down, no routes.
     ports: {
-      'Gig0/0': gig(0, { description: 'WAN Uplink', ip: `203.0.113.${2 + (index - 1) * 4}`, mask: '255.255.255.252' }),
-      'Gig0/1': gig(1, { description: 'LAN Gateway', ip: `192.168.${index}.1`, mask: '255.255.255.0' }),
+      'Gig0/0': gig(0, { adminUp: false }),
+      'Gig0/1': gig(1, { adminUp: false }),
       'Gig0/2': gig(2, { adminUp: false }),
       'Gig0/3': gig(3, { adminUp: false }),
     },
-    staticRoutes: [{ dest: '0.0.0.0', mask: '0.0.0.0', nextHop: '203.0.113.1' }],
+    staticRoutes: [],
     lines: { 'console 0': line(), 'vty 0 4': { ...line(), login: true } },
   }
 }
@@ -169,13 +170,10 @@ export function createHostIdentity(id: string, kind: 'pc' | 'laptop', index: num
       id,
       kind: 'pc',
       hostname: `PC${index}`,
-      ip: `192.168.1.${oct}`,
-      mask: '255.255.255.0',
-      gateway: '192.168.1.1',
-      dns: '8.8.8.8',
+      ...unconfiguredAddress(),
       mac: `00-01-97-5A-3C-${h}`,
-      ciscoMac: index === 1 ? '0050.56C0.0008' : `0001.975A.3C${h}`,
-      ...staticHostFields(`192.168.1.${oct}`),
+      dottedMac: index === 1 ? '0050.56C0.0008' : `0001.975A.3C${h}`,
+      ...staticHostFields(),
     }
   }
   const oct = 19 + index // LAPTOP1 = .20, LAPTOP2 = .21, LAPTOP3 = .22
@@ -184,21 +182,23 @@ export function createHostIdentity(id: string, kind: 'pc' | 'laptop', index: num
     id,
     kind: 'laptop',
     hostname: `LAPTOP${index}`,
-    ip: `192.168.1.${oct}`,
-    mask: '255.255.255.0',
-    gateway: '192.168.1.1',
-    dns: '8.8.8.8',
+    ...unconfiguredAddress(),
     mac: `00-0C-29-8E-4B-${h}`,
-    ciscoMac: `000C.298E.4B${h}`,
-    ...staticHostFields(`192.168.1.${oct}`),
+    dottedMac: `000C.298E.4B${h}`,
+    ...staticHostFields(),
   }
 }
 
-/** Default static addressing fields shared by every new host. */
-function staticHostFields(ip: string): Pick<HostIdentity, 'ipMode' | 'staticConfig' | 'dhcpServer' | 'dhcpLeasedAt' | 'dhcpReleased'> {
+/** A new host has no address at all: nothing is configured until the user sets static IP or DHCP. */
+function unconfiguredAddress(): Pick<HostIdentity, 'ip' | 'mask' | 'gateway' | 'dns'> {
+  return { ip: '0.0.0.0', mask: '0.0.0.0', gateway: '', dns: '' }
+}
+
+/** Default addressing fields shared by every new host: static mode with every field blank. */
+function staticHostFields(): Pick<HostIdentity, 'ipMode' | 'staticConfig' | 'dhcpServer' | 'dhcpLeasedAt' | 'dhcpReleased'> {
   return {
     ipMode: 'static',
-    staticConfig: { ip, mask: '255.255.255.0', gateway: '192.168.1.1', dns: '8.8.8.8' },
+    staticConfig: { ip: '', mask: '', gateway: '', dns: '' },
     dhcpServer: '',
     dhcpLeasedAt: 0,
     dhcpReleased: false,
@@ -210,13 +210,13 @@ export function createWlcConfig(index = 1): WlcConfig {
   const h = hex2(oct)
   return {
     hostname: `WLC${index}`,
-    model: 'AIR-CT2504-K9',
+    model: 'NLW-2500',
     version: '8.10.185.0',
     mgmtIp: `192.168.1.${oct}`,
     mgmtMask: '255.255.255.0',
     mgmtGateway: '192.168.1.1',
-    mac: `00-1D-A1-5C-30-${h}`,
-    ciscoMac: `001D.A15C.30${h}`,
+    mac: `02-1D-A1-5C-30-${h}`,
+    dottedMac: `021D.A15C.30${h}`,
     bootTime: Date.now() - 510000,
     wlans: [
       {
@@ -239,11 +239,11 @@ export function createApConfig(index = 1): ApConfig {
   const h = hex2(oct)
   return {
     name: `AP${index}`,
-    model: 'AIR-CAP2702I',
+    model: 'NLA-270',
     ip: `192.168.1.${oct}`,
     mask: '255.255.255.0',
-    mac: `00-1E-F7-2A-90-${h}`,
-    ciscoMac: `001E.F72A.90${h}`,
+    mac: `02-1E-F7-2A-90-${h}`,
+    dottedMac: `021E.F72A.90${h}`,
     radioEnabled: true,
   }
 }

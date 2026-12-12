@@ -5,11 +5,11 @@ import { useUi } from '../store/ui'
 const KIND_NAMES: Record<string, string> = {
   pc: 'Desktop PC',
   laptop: 'Wireless Laptop',
-  switch: 'Catalyst 2960 Switch',
-  router: 'Catalyst 8200 Edge Router',
+  switch: '8-Port Managed Switch',
+  router: '4-Port Edge Router',
   hub: 'Layer-1 Ethernet Hub',
   wlc: '2504 Wireless Controller',
-  ap: 'Aironet Access Point',
+  ap: 'Wireless Access Point',
 }
 
 export function ContextMenu() {
@@ -159,7 +159,7 @@ export function ContextMenu() {
         <button type="button" role="menuitem" onClick={() => getEngine()?.openDeviceCli(inst.id)} className={itemCls}>
           <span>Open CLI</span>
           <span className="text-[10px] text-slate-400 font-normal">
-            {inst.kind === 'pc' || inst.kind === 'laptop' ? 'Cmd' : 'IOS'}
+            {inst.kind === 'pc' || inst.kind === 'laptop' ? 'Cmd' : 'CLI'}
           </span>
         </button>
       )}
@@ -169,8 +169,8 @@ export function ContextMenu() {
           type="button"
           role="menuitem"
           onClick={() => {
-            useUi.setState({ contextMenu: null })
-            getEngine()?.openLaptop('wifi', inst.id)
+            useUi.setState({ contextMenu: null, networkPageRequest: 'wifi' })
+            getEngine()?.openLaptop('network', inst.id)
           }}
           className={itemCls}
         >

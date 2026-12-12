@@ -16,7 +16,7 @@ export interface HostIdentity {
   gateway: string
   dns: string
   mac: string
-  ciscoMac: string
+  dottedMac: string
   /** 'static' uses the typed addresses; 'dhcp' leases them from a router DHCP pool on the host's LAN. */
   ipMode: HostIpMode
   /** The typed static settings, kept while on DHCP so switching back restores them. */
@@ -59,7 +59,7 @@ export interface WlcConfig {
   mgmtMask: string
   mgmtGateway: string
   mac: string
-  ciscoMac: string
+  dottedMac: string
   bootTime: number
   wlans: WlcWlan[]
 }
@@ -70,7 +70,7 @@ export interface ApConfig {
   ip: string
   mask: string
   mac: string
-  ciscoMac: string
+  dottedMac: string
   radioEnabled: boolean
 }
 

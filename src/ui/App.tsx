@@ -13,8 +13,8 @@ import { Toolbar } from './Toolbar'
 const DEVICE_TITLES: Record<DeviceKind, string> = {
   pc: 'Desktop PC',
   laptop: 'Wireless Laptop',
-  switch: 'Catalyst Switch',
-  router: 'Cisco Router',
+  switch: 'Managed Switch',
+  router: 'Edge Router',
   hub: 'Ethernet Hub',
   wlc: 'WLC 2504',
   ap: 'AP 2702',

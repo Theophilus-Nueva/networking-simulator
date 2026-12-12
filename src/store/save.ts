@@ -66,6 +66,11 @@ function validWlan(wl: unknown): boolean {
 function backfillCliConfig(tpl: DeviceConfigs[string], cfg: DeviceConfigs[string]) {
   const rec = cfg as unknown as Record<string, unknown>
   for (const [key, value] of Object.entries(tpl)) if (rec[key] === undefined) rec[key] = structuredClone(value)
+  // Saves from before the generic rebrand carry vendor model names: always show the generic hardware.
+  rec.model = tpl.model
+  rec.iosVersion = tpl.iosVersion
+  rec.iosImage = tpl.iosImage
+  if (typeof rec.serial === 'string') rec.serial = rec.serial.replace(/^FOC/, 'NLS').replace(/^FTX/, 'NLR')
   for (const l of Object.values(cfg.lines ?? {})) if (l && typeof l.loginLocal !== 'boolean') l.loginLocal = false
   if (cfg.startupSnapshot && typeof cfg.startupSnapshot === 'object') backfillCliConfig(tpl, cfg.startupSnapshot)
 }
@@ -81,15 +86,24 @@ function validCliConfig(tpl: DeviceConfigs[string], cfg: DeviceConfigs[string] |
   return true
 }
 
+/** Moves a pre-rebrand wireless entry to the generic model name and the renamed MAC field. */
+function migrateWirelessEntry(e: Record<string, unknown>, model: string) {
+  e.model = model
+  if (typeof e.dottedMac !== 'string' && typeof e.ciscoMac === 'string') e.dottedMac = e.ciscoMac
+  delete e.ciscoMac
+}
+
 function validWlcEntry(entry: unknown): boolean {
   if (!entry || typeof entry !== 'object') return false
   const w = entry as Record<string, unknown>
+  migrateWirelessEntry(w, 'NLW-2500')
   return typeof w.hostname === 'string' && typeof w.mgmtIp === 'string' && Array.isArray(w.wlans) && w.wlans.every(validWlan)
 }
 
 function validApEntry(entry: unknown): boolean {
   if (!entry || typeof entry !== 'object') return false
   const a = entry as Record<string, unknown>
+  migrateWirelessEntry(a, 'NLA-270')
   return typeof a.name === 'string' && typeof a.radioEnabled === 'boolean'
 }
 

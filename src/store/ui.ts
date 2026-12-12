@@ -5,9 +5,9 @@ import type { CableColor } from '../scene/cable-view'
 
 export interface Rect { left: number; top: number; width: number; height: number; fontSize: number }
 
-/** Program on the PC's screen: Windows desktop, serial terminal, command prompt, WLC web browser, or network info. */
+/** Program on the PC's screen: desktop, serial terminal, command prompt, WLC web browser, or network info. */
 export type PcApp = 'desktop' | 'terminal' | 'cmd' | 'browser' | 'network'
-/** Program on the laptop's screen: Windows desktop, Wi-Fi manager, serial terminal, command prompt, WLC web browser, or network info. */
+/** Program on the laptop's screen: desktop, Wi-Fi manager, serial terminal, command prompt, WLC web browser, or network info. */
 export type LaptopApp = 'desktop' | 'wifi' | 'terminal' | 'cmd' | 'browser' | 'network'
 export type FocusDevice = string
 export type PortFocusDevice = string
@@ -44,6 +44,12 @@ interface UiState {
   laptopApp: LaptopApp
   /** Where the screen overlay sits, once the camera has arrived. */
   consoleRect: Rect | null
+  /** True while the camera glides between monitor zoom levels: the desktop hides but stays mounted. */
+  consoleZooming: boolean
+  /** The monitor is in its zoomed-in state (the desktop's pointers grow with it). */
+  consoleZoomed: boolean
+  /** Asks the laptop's Network settings to show its Wi-Fi page next (consumed when it does). */
+  networkPageRequest: 'wifi' | null
   /** Bumped whenever terminal content changes. */
   terminalRev: number
   /** Bumped whenever wireless state changes. */
@@ -75,6 +81,9 @@ export const useUi = create<UiState>(() => ({
   app: 'desktop',
   laptopApp: 'desktop',
   consoleRect: null,
+  consoleZooming: false,
+  consoleZoomed: false,
+  networkPageRequest: null,
   terminalRev: 0,
   wifiRev: 0,
   wifiConnected: false,
@@ -85,3 +94,10 @@ export const useUi = create<UiState>(() => ({
 
 let toastId = 0
 export const showToast = (text: string) => useUi.setState({ toast: { id: ++toastId, text } })
+
+/**
+ * Per-frame screen rect of the monitor while the camera glides between zoom levels. The desktop overlay
+ * listens and scales its already-rendered layer with a CSS transform (compositor only, no React re-render
+ * or re-layout), then lays out once at the final size when consoleRect updates.
+ */
+export const consoleZoomFrame: { listener: ((r: Rect) => void) | null } = { listener: null }

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CmdSession } from '../cli/cmd'
 import { CliSession } from '../cli/session'
 import type { CableLink } from '../network/types'
+import { presetRouters } from './preset-router'
 
 const LAN: CableLink[] = [
   { console: false, ends: ['pc-eth0', 'sw-fa0-1'] },
@@ -9,6 +10,7 @@ const LAN: CableLink[] = [
 ]
 function setup(links = LAN, dev?: 'sw' | 'rtr', ...config: string[]) {
   const cli = new CliSession()
+  presetRouters(cli.lab)
   cli.setLinks(dev ? [...links, { console: true, ends: ['pc-usb', `${dev}-con`] }] : links)
   for (const c of config) cli.execute(c)
   const cmd = new CmdSession(cli.lab)

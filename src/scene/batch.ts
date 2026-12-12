@@ -60,28 +60,47 @@ export function getCableOutlineMaterial(): MeshBasicMaterial {
   return cableOutlineMat
 }
 
+function makeSilhouetteMaterial(opacity: number, thickScale: number, key: string): MeshBasicMaterial {
+  const mat = new MeshBasicMaterial({ color: 0x1e293b, side: BackSide, transparent: true, opacity, depthWrite: false })
+  mat.customProgramCacheKey = () => key
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <project_vertex>',
+      `vec4 mvPosition = modelViewMatrix * vec4( transformed, 1.0 );
+\tfloat dist = length( mvPosition.xyz );
+\tvec3 viewNormal = normalize( normalMatrix * normal );
+\tfloat thick = clamp( dist * 0.00072, 0.0032, 0.016 ) * ${thickScale.toFixed(2)};
+\tmvPosition.xyz += viewNormal * thick;
+\tgl_Position = projectionMatrix * mvPosition;`,
+    )
+  }
+  return mat
+}
+
+let hoverSilhouetteMat: MeshBasicMaterial | null = null
+let hoverOutlineMat: LineBasicMaterial | null = null
+
+/** A hovered device's silhouette: a touch thicker and darker than the resting one. */
+export function getHoverSilhouetteMaterial(): MeshBasicMaterial {
+  hoverSilhouetteMat ??= makeSilhouetteMaterial(0.44, 1.75, 'device-silhouette-outline-hover')
+  return hoverSilhouetteMat
+}
+
+/** A hovered device's crease lines: the resting outline, slightly stronger. */
+export function getHoverOutlineMaterial(): LineBasicMaterial {
+  if (!hoverOutlineMat) {
+    const base = getOutlineMaterial()
+    hoverOutlineMat = base.clone()
+    hoverOutlineMat.opacity = 0.5
+    hoverOutlineMat.onBeforeCompile = base.onBeforeCompile
+  }
+  return hoverOutlineMat
+}
+
 /** Shared distance-adaptive inverted-hull silhouette outline for rounded device enclosures. */
 export function getDeviceSilhouetteMaterial(): MeshBasicMaterial {
   if (!deviceSilhouetteMat) {
-    deviceSilhouetteMat = new MeshBasicMaterial({
-      color: 0x1e293b,
-      side: BackSide,
-      transparent: true,
-      opacity: 0.26,
-      depthWrite: false,
-    })
-    deviceSilhouetteMat.customProgramCacheKey = () => 'device-silhouette-outline'
-    deviceSilhouetteMat.onBeforeCompile = (shader) => {
-      shader.vertexShader = shader.vertexShader.replace(
-        '#include <project_vertex>',
-        `vec4 mvPosition = modelViewMatrix * vec4( transformed, 1.0 );
-\tfloat dist = length( mvPosition.xyz );
-\tvec3 viewNormal = normalize( normalMatrix * normal );
-\tfloat thick = clamp( dist * 0.00072, 0.0032, 0.016 );
-\tmvPosition.xyz += viewNormal * thick;
-\tgl_Position = projectionMatrix * mvPosition;`,
-      )
-    }
+    deviceSilhouetteMat = makeSilhouetteMaterial(0.26, 1, 'device-silhouette-outline')
   }
   return deviceSilhouetteMat
 }

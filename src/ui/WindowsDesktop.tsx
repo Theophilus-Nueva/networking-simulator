@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { session } from '../lab'
 import {
   releaseHostLease, renewHostLease, setHostDhcp, setHostStatic, validateStaticSettings,
@@ -7,34 +7,51 @@ import { hostInfo, pcLinkUp } from '../network/reach'
 import type { HostIpSettings } from '../network/types'
 import { activeLaptopAssociation } from '../network/wireless'
 import { useUi } from '../store/ui'
-import { APP_META, type DesktopAppId } from './windows-meta'
+import type { DesktopAppId } from './windows-meta'
+import { WifiPanel } from './WifiPanel'
 
 export function WindowsStartIcon({ className = 'w-[1.05em] h-[1.05em]' }: { className?: string }) {
   return (
     <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
-      <rect x="2.5" y="2.5" width="8.75" height="8.75" rx="1.2" fill="#38bdf8" />
-      <rect x="12.75" y="2.5" width="8.75" height="8.75" rx="1.2" fill="#60a5fa" />
-      <rect x="2.5" y="12.75" width="8.75" height="8.75" rx="1.2" fill="#0284c7" />
-      <rect x="12.75" y="12.75" width="8.75" height="8.75" rx="1.2" fill="#38bdf8" />
+      {/* Generic launcher mark: a 3x3 dot grid, not any vendor's logo. */}
+      {[4.5, 12, 19.5].flatMap((y) => [4.5, 12, 19.5].map((x) => (
+        <circle key={`${x}-${y}`} cx={x} cy={y} r="2.6" fill={x === 12 && y === 12 ? '#f0b24a' : '#38bdf8'} />
+      )))}
     </svg>
   )
 }
 
 export function AppIcon({ app, className = 'w-[1.15em] h-[1.15em]' }: { app: DesktopAppId; className?: string }) {
   if (app === 'terminal') {
+    // Old-school console: a beige-grey CRT on a base unit, a terminal prompt on its black screen,
+    // and a yellow lightning bolt striking in from the top right.
     return (
-      <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
-        <rect x="2" y="3" width="20" height="18" rx="4" fill="#18181b" stroke="#3f3f46" strokeWidth="1.3" />
-        <path d="M6.5 9.5L10 12.5L6.5 15.5" fill="none" stroke="#38bdf8" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" />
-        <line x1="12" y1="15.5" x2="17" y2="15.5" stroke="#a5f3fc" strokeWidth="2" strokeLinecap="round" />
+      <svg viewBox="0 0 24 24" className={className} overflow="visible" aria-hidden="true">
+        <g transform="translate(12 12) scale(0.96) translate(-12 -12)">
+        {/* Base unit */}
+        <path d="M2.4 19h17.6l1.7 2.6H0.7z" fill="#a1a1aa" stroke="#3f3f46" strokeWidth="0.8" strokeLinejoin="round" />
+        <path d="M13.6 20.3h4.8" stroke="#3f3f46" strokeWidth="0.7" strokeLinecap="round" />
+        <g transform="translate(10 11) scale(1.18) translate(-10 -11.6)">
+        {/* CRT body with a little depth on the right */}
+        <path d="M16.6 5.2l2.2 1.4v9.6l-2.2 1.4z" fill="#71717a" stroke="#3f3f46" strokeWidth="0.8" strokeLinejoin="round" />
+        <rect x="3.2" y="4.4" width="13.6" height="13.4" rx="1.2" fill="#d4d4d8" stroke="#3f3f46" strokeWidth="0.8" />
+        {/* Screen with the terminal prompt */}
+        <rect x="4.9" y="6.1" width="10.2" height="8.6" rx="0.8" fill="#18181b" />
+        <path d="M6.6 8.6L8.8 10.4L6.6 12.2" fill="none" stroke="#ffffff" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+        <line x1="9.9" y1="12.3" x2="12.6" y2="12.3" stroke="#a1a1aa" strokeWidth="1.2" strokeLinecap="round" />
+        </g>
+        {/* Lightning bolt */}
+        <path d="M22.6 5.3L17.4 9.7L20.2 10.7L14.6 15.2" fill="none" stroke="#3f3f46" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M22.6 5.3L17.4 9.7L20.2 10.7L14.6 15.2" fill="none" stroke="#facc15" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+        </g>
       </svg>
     )
   }
   if (app === 'cmd') {
     return (
       <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
-        <rect x="2" y="3" width="20" height="18" rx="3.5" fill="#0f172a" stroke="#64748b" strokeWidth="1.2" />
-        <rect x="2.6" y="3.5" width="18.8" height="3.6" rx="2" fill="#334155" />
+        <rect x="2" y="3" width="20" height="18" rx="2.6" fill="#0f172a" stroke="#64748b" strokeWidth="1.2" />
+        <rect x="2.6" y="3.5" width="18.8" height="3.6" rx="1.5" fill="#334155" />
         <text x="5.2" y="16.4" fontSize="8.2" fontWeight="700" fontFamily="monospace" fill="#f8fafc">
           C:\
         </text>
@@ -42,26 +59,25 @@ export function AppIcon({ app, className = 'w-[1.15em] h-[1.15em]' }: { app: Des
     )
   }
   if (app === 'browser') {
+    // Simple mark: a solid globe, one tilted orbit, and an envelope riding it (static).
     return (
-      <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
-        <defs>
-          <linearGradient id="edgeBg" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor="#38bdf8" />
-            <stop offset="55%" stopColor="#0284c7" />
-            <stop offset="100%" stopColor="#10b981" />
-          </linearGradient>
-        </defs>
-        <circle cx="12" cy="12" r="9.5" fill="url(#edgeBg)" />
-        <ellipse cx="12" cy="12" rx="4.2" ry="9.1" fill="none" stroke="#e0f2fe" strokeWidth="1.4" />
-        <line x1="3" y1="12" x2="21" y2="12" stroke="#e0f2fe" strokeWidth="1.4" />
-        <circle cx="12" cy="12" r="9.5" fill="none" stroke="#bae6fd" strokeWidth="1.1" />
+      <svg viewBox="0 0 24 24" className={className} overflow="visible" aria-hidden="true">
+        <g transform="translate(12 12) scale(1.12) translate(-12 -12)">
+        <circle cx="12" cy="12.6" r="7.8" fill="#2563eb" />
+        <ellipse cx="12" cy="12.6" rx="3.2" ry="7.8" fill="none" stroke="#ffffff" strokeWidth="1.3" strokeOpacity="0.55" />
+        <ellipse cx="12" cy="12.6" rx="10.6" ry="3.4" transform="rotate(-22 12 12.6)" fill="none" stroke="#60a5fa" strokeWidth="1.5" />
+        <g transform="translate(16.13 7.82) rotate(-22)">
+          <rect x="-3.2" y="-2.2" width="6.4" height="4.4" rx="0.7" fill="#ffffff" stroke="#1d4ed8" strokeWidth="1" />
+          <path d="M-2.7 -1.6L0 0.5L2.7 -1.6" fill="none" stroke="#1d4ed8" strokeWidth="1" strokeLinejoin="round" strokeLinecap="round" />
+        </g>
+        </g>
       </svg>
     )
   }
   if (app === 'wifi') {
     return (
       <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
-        <rect x="2" y="2" width="20" height="20" rx="5" fill="#0ea5e9" />
+        <rect x="2" y="2" width="20" height="20" rx="3.8" fill="#0ea5e9" />
         <path d="M5.5 10.6a9.5 9.5 0 0 1 13 0" fill="none" stroke="#ffffff" strokeWidth="1.9" strokeLinecap="round" />
         <path d="M8.3 13.8a5.5 5.5 0 0 1 7.4 0" fill="none" stroke="#ffffff" strokeWidth="1.9" strokeLinecap="round" />
         <circle cx="12" cy="17.2" r="1.35" fill="#ffffff" />
@@ -70,10 +86,23 @@ export function AppIcon({ app, className = 'w-[1.15em] h-[1.15em]' }: { app: Des
   }
   return (
     <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
-      <rect x="2" y="2" width="20" height="20" rx="5" fill="#0f766e" />
-      <rect x="6" y="6.5" width="12" height="8" rx="1.6" fill="none" stroke="#ecfeff" strokeWidth="1.6" />
-      <path d="M9 17.5h6M12 14.5v3" stroke="#99f6e4" strokeWidth="1.8" strokeLinecap="round" />
-      <circle cx="12" cy="10.5" r="1.5" fill="#5eead4" />
+      {/* No tile, KDE Plasma (Breeze) style: grey monitor with a blue screen; an Ethernet plug overlaps its top-right
+          corner (cut out by a mask) on a straight cord down to the desk, like a monitor-and-cable network icon. */}
+      <defs>
+        <mask id="netPlugCut">
+          <rect x="0" y="0" width="24" height="24" fill="#fff" />
+          <rect x="14.6" y="1.4" width="7.8" height="9.8" rx="2.6" fill="#000" />
+        </mask>
+      </defs>
+      <g mask="url(#netPlugCut)">
+        <rect x="1.5" y="3.8" width="16.5" height="12" rx="1.8" fill="#4d4d4d" />
+        <rect x="3.1" y="5.4" width="13.3" height="8.8" rx="0.8" fill="#3daee9" />
+      </g>
+      <path d="M5.5 20.6h8M9.5 15.8v4.8" stroke="#4d4d4d" strokeWidth="2" strokeLinecap="round" />
+      <path d="M18.5 10.4v10.4" stroke="#4d4d4d" strokeWidth="1.8" strokeLinecap="round" />
+      <rect x="15.8" y="2.6" width="5.4" height="7.4" rx="1.8" fill="#4d4d4d" />
+      <path d="M17.3 2.6v2.1M18.5 2.6v2.1M19.7 2.6v2.1" stroke="#ffffff" strokeWidth="0.6" />
+      <rect x="17.4" y="9.6" width="2.2" height="1.2" rx="0.3" fill="#4d4d4d" />
     </svg>
   )
 }
@@ -110,15 +139,63 @@ export function TrayNetworkIcon({
   )
 }
 
-/** Windows 11 Settings -> Network & Internet page showing live adapter status and IP configuration. */
+/** Settings -> Network & Internet page showing live adapter status and IP configuration. */
+/**
+ * Settings — Network & Internet. On a laptop it also holds the Wi-Fi page (joining networks), the way
+ * Windows keeps Wi-Fi under network settings rather than as its own app.
+ */
 export function NetworkInfoApp({
   device,
   isLaptop,
-  onLaunch,
+  initialPage = 'status',
 }: {
   device: string
   isLaptop: boolean
-  onLaunch: (app: DesktopAppId) => void
+  initialPage?: 'status' | 'wifi'
+}) {
+  const [page, setPage] = useState<'status' | 'wifi'>(isLaptop ? initialPage : 'status')
+  const request = useUi((s) => s.networkPageRequest)
+  useEffect(() => {
+    if (request !== 'wifi' || !isLaptop) return
+    setPage('wifi')
+    useUi.setState({ networkPageRequest: null })
+  }, [request, isLaptop])
+  if (!isLaptop) return <NetworkStatus device={device} isLaptop={false} />
+  return (
+    <div className="w-full flex-1 min-h-0 flex flex-col overflow-hidden bg-[#f4f5f7] select-none">
+      <div role="tablist" aria-label="Network settings" className="shrink-0 flex gap-[0.3em] px-[1.1em] pt-[0.7em] border-b border-slate-200 bg-white">
+        {([['status', 'Status'], ['wifi', 'Wi-Fi']] as const).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={page === id}
+            onClick={() => setPage(id)}
+            className={`px-[0.8em] py-[0.4em] text-[0.82em] font-medium border-b-2 -mb-px cursor-pointer transition-colors ${
+              page === id ? 'border-sky-600 text-slate-900' : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {page === 'wifi' ? (
+        <WifiPanel device={device} />
+      ) : (
+        <NetworkStatus device={device} isLaptop onOpenWifi={() => setPage('wifi')} />
+      )}
+    </div>
+  )
+}
+
+function NetworkStatus({
+  device,
+  isLaptop,
+  onOpenWifi,
+}: {
+  device: string
+  isLaptop: boolean
+  onOpenWifi?: () => void
 }) {
   useUi((s) => s.wifiRev)
   useUi((s) => s.terminalRev)
@@ -131,9 +208,6 @@ export function NetworkInfoApp({
     ? (assoc ? `Wi-Fi · ${assoc.wlan.ssid}` : 'Wi-Fi · Not connected')
     : (connected ? 'Ethernet · FastEthernet0' : 'Ethernet · Media disconnected')
 
-  const quickApps: DesktopAppId[] = isLaptop
-    ? ['wifi', 'terminal', 'cmd', 'browser']
-    : ['terminal', 'cmd', 'browser']
 
   return (
     <div className="mac-scroll w-full flex-1 min-h-0 overflow-y-auto bg-[#f4f5f7] text-slate-900 font-sans p-[1.1em] flex flex-col gap-[0.85em] select-none [&>*]:shrink-0">
@@ -147,7 +221,17 @@ export function NetworkInfoApp({
                 {isLaptop ? 'Laptop' : 'Workstation'}
               </span>
             </div>
-            <div className="text-[0.84em] text-slate-500 mt-[0.16em] truncate">{ifaceLabel}</div>
+            {onOpenWifi ? (
+              <button
+                type="button"
+                onClick={onOpenWifi}
+                className="block text-[0.84em] text-sky-700 hover:underline mt-[0.16em] truncate cursor-pointer text-left"
+              >
+                {ifaceLabel}
+              </button>
+            ) : (
+              <div className="text-[0.84em] text-slate-500 mt-[0.16em] truncate">{ifaceLabel}</div>
+            )}
           </div>
         </div>
         <span
@@ -195,33 +279,15 @@ export function NetworkInfoApp({
       </div>
 
       <IpAssignmentCard key={device} device={device} connected={connected} />
-
-      <div className="bg-white rounded-[0.85em] border border-slate-200/90 shadow-[0_1px_2px_rgba(15,23,42,0.04)] px-[1em] py-[0.75em] flex flex-wrap items-center justify-between gap-[0.55em]">
-        <span className="text-[0.82em] font-medium text-slate-600">Launch tools</span>
-        <div className="flex flex-wrap items-center gap-[0.45em]">
-          {quickApps.map((id) => (
-            <button
-              key={id}
-              type="button"
-              aria-label={`Open ${APP_META[id].label}`}
-              onClick={() => onLaunch(id)}
-              className="inline-flex items-center gap-[0.4em] px-[0.7em] py-[0.34em] rounded-[0.55em] bg-slate-100 hover:bg-slate-200/80 text-slate-800 text-[0.8em] font-medium cursor-pointer transition-colors"
-            >
-              <AppIcon app={id} className="w-[1em] h-[1em]" />
-              <span>{APP_META[id].label}</span>
-            </button>
-          ))}
-        </div>
-      </div>
     </div>
   )
 }
 
 const IP_FIELDS: { key: keyof HostIpSettings; label: string; placeholder: string }[] = [
-  { key: 'ip', label: 'IP address', placeholder: '192.168.1.10' },
-  { key: 'mask', label: 'Subnet mask', placeholder: '255.255.255.0' },
-  { key: 'gateway', label: 'Default gateway', placeholder: 'Optional' },
-  { key: 'dns', label: 'Preferred DNS', placeholder: 'Optional' },
+  { key: 'ip', label: 'IP address', placeholder: '' },
+  { key: 'mask', label: 'Subnet mask', placeholder: '' },
+  { key: 'gateway', label: 'Default gateway', placeholder: '' },
+  { key: 'dns', label: 'Preferred DNS', placeholder: '' },
 ]
 
 /** Settings-style "Edit IP assignment" card: Automatic (DHCP) or Manual static IPv4. */
@@ -248,7 +314,7 @@ function IpAssignmentCard({ device, connected }: { device: string; connected: bo
           ? { tone: 'ok', text: `Leased ${hostInfo(lab, device).ip} from ${hostInfo(lab, device).dhcpServer}.` }
           : result === 'no-link'
             ? { tone: 'error', text: 'Set to DHCP. It will get an address once the network is connected.' }
-            : { tone: 'error', text: 'No DHCP server answered, so Windows assigned a 169.254.x.x address.' },
+            : { tone: 'error', text: 'No DHCP server answered, so the PC assigned itself a 169.254.x.x address.' },
       )
       return
     }

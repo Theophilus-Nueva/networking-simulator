@@ -13,14 +13,14 @@ export function wlcPrompt(lab: Lab, wlcId = 'wlc'): string {
 export function wlcBanner(lab: Lab, wlcId = 'wlc'): string {
   const wlc = lab.wireless.wlcs[wlcId] ?? lab.wireless.wlc
   return [
-    `Cisco Wireless LAN Controller (${wlc.model})`,
+    `Wireless LAN Controller (${wlc.model})`,
     `Management IP: ${wlc.mgmtIp}/${wlc.mgmtMask}  |  Type "help" or "?" for commands.`,
   ].join('\n')
 }
 
 export function wlcHelp(): string {
   return [
-    'Cisco WLC Commands:',
+    'WLC Commands:',
     '  show sysinfo                                     Display controller system information',
     '  show wlan summary                                List configured WLANs',
     '  show ap summary                                  List CAPWAP-joined access points',
@@ -92,8 +92,8 @@ export function runWlcCommand(lab: Lab, rawCmd: string, wlcId = 'wlc'): string {
 
     if (sub === 'sysinfo') {
       return [
-        `Manufacturer's Name.............................. Cisco Systems Inc.`,
-        `Product Name..................................... Cisco Controller`,
+        `Manufacturer's Name.............................. Network Lab Simulator`,
+        `Product Name..................................... Wireless Controller`,
         `Product Model.................................... ${wlc.model}`,
         `System Name...................................... ${wlc.hostname}`,
         `Management IP Address............................ ${wlc.mgmtIp}`,

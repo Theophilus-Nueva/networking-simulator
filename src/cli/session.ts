@@ -265,7 +265,7 @@ export class CliSession {
       }
       const userCmds = ['enable', 'show', 'exit', 'logout', 'ping', 'traceroute', 'terminal']
       if (con.mode === 'user' && matchAbbrev(word, userCmds) === 'enable' && !cfg.enableSecret && !cfg.enablePassword) {
-        // Over a vty line IOS refuses `enable` until an enable password or secret exists.
+        // Over a vty line the device refuses `enable` until an enable password or secret exists.
         this.append('% No password set')
         return
       }

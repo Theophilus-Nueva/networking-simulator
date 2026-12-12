@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { CmdSession } from '../cli/cmd'
 import { CliSession } from '../cli/session'
 import type { CableLink } from '../network/types'
+import { presetRouters } from './preset-router'
 
 const LAN: CableLink[] = [
   { console: false, ends: ['pc-eth0', 'sw-fa0-1'] },
@@ -10,12 +11,13 @@ const LAN: CableLink[] = [
 
 /** The usual CCNA SSH recipe on the router. */
 const SSH_SETUP = [
-  'en', 'conf t', 'hostname R1', 'ip domain-name lab.local', 'username admin privilege 15 secret cisco123',
+  'en', 'conf t', 'hostname R1', 'ip domain-name lab.local', 'username admin privilege 15 secret lab123',
   'crypto key generate rsa modulus 1024', 'ip ssh version 2', 'line vty 0 4', 'login local', 'transport input ssh', 'end',
 ]
 
 function setup(routerCmds: string[] = []) {
   const cli = new CliSession()
+  presetRouters(cli.lab)
   cli.setLinks([...LAN, { console: true, ends: ['pc-usb', 'rtr-con'] }])
   for (const c of routerCmds) cli.execute(c)
   const cmd = new CmdSession(cli.lab)
@@ -70,7 +72,7 @@ describe('SSH from the PC', () => {
     run('ssh -l admin 192.168.1.1')
     expect(cmd.prompt).toBe('Password: ')
     expect(cmd.hideInput).toBe(true)
-    run('cisco123')
+    run('lab123')
     expect(cmd.prompt).toBe('R1#')
     expect(run('show users')).toMatch(/\*\s+2 vty 0\s+admin\s+idle\s+00:00:00 192\.168\.1\.10/)
     expect(run('show ssh')).toMatch(/0\s+2\.0\s+IN\s+aes256-cbc\s+hmac-sha1\s+Session started\s+admin/)
@@ -79,17 +81,17 @@ describe('SSH from the PC', () => {
   it('changes the real device config and logs who did it', () => {
     const { cli, run } = setup(SSH_SETUP)
     run('ssh admin@192.168.1.1')
-    run('cisco123')
+    run('lab123')
     run('conf t')
     run('hostname EDGE')
     expect(run('end')).toContain('%SYS-5-CONFIG_I: Configured from console by admin on vty0 (192.168.1.10)')
     expect(cli.lab.configs.router.hostname).toBe('EDGE')
   })
 
-  it('closes the connection on exit and returns to Windows', () => {
+  it('closes the connection on exit and returns to the local shell', () => {
     const { cmd, run, router } = setup(SSH_SETUP)
     run('ssh -l admin 192.168.1.1')
-    run('cisco123')
+    run('lab123')
     expect(router('show users')).toContain('vty 0')
     expect(run('exit')).toContain('[Connection to 192.168.1.1 closed by foreign host]')
     expect(cmd.prompt).toBe('C:\\>')
@@ -118,8 +120,8 @@ describe('SSH from the PC', () => {
     const { run } = setup([...SSH_SETUP.slice(0, -1), 'login', 'password linepw', 'end'])
     run('ssh -l admin 192.168.1.1')
     run('linepw')
-    run('cisco123')
-    expect(run('cisco123')).toContain('% Authentication failed.')
+    run('lab123')
+    expect(run('lab123')).toContain('% Authentication failed.')
   })
 
   it('prints usage without a username', () => {
@@ -129,7 +131,7 @@ describe('SSH from the PC', () => {
 })
 
 describe('Telnet from the PC', () => {
-  const TELNET = ['en', 'conf t', 'enable secret class', 'line vty 0 4', 'password cisco', 'login', 'end']
+  const TELNET = ['en', 'conf t', 'enable secret class', 'line vty 0 4', 'password lab', 'login', 'end']
 
   it('asks for the line password, then the enable secret', () => {
     const { cmd, run } = setup(TELNET)
@@ -137,7 +139,7 @@ describe('Telnet from the PC', () => {
     expect(out).toContain('Trying 192.168.1.1 ...Open')
     expect(out).toContain('User Access Verification')
     expect(cmd.prompt).toBe('Password: ')
-    run('cisco')
+    run('lab')
     expect(cmd.prompt).toBe('Router>')
     run('enable')
     expect(cmd.hideInput).toBe(true)
@@ -169,9 +171,9 @@ describe('Telnet from the PC', () => {
   })
 
   it('refuses enable over vty when no enable password is set', () => {
-    const { run } = setup(['en', 'conf t', 'line vty 0 4', 'password cisco', 'login', 'end'])
+    const { run } = setup(['en', 'conf t', 'line vty 0 4', 'password lab', 'login', 'end'])
     run('telnet 192.168.1.1')
-    run('cisco')
+    run('lab')
     expect(run('enable')).toContain('% No password set')
   })
 
@@ -182,18 +184,19 @@ describe('Telnet from the PC', () => {
 
   it('reaches the switch on its management SVI', () => {
     const cli = new CliSession()
+    presetRouters(cli.lab)
     cli.setLinks([...LAN, { console: true, ends: ['pc-usb', 'sw-con'] }])
-    for (const c of ['en', 'conf t', 'int vlan 1', 'ip address 192.168.1.2 255.255.255.0', 'no shut', 'exit', 'line vty 0 15', 'password cisco', 'login', 'end']) cli.execute(c)
+    for (const c of ['en', 'conf t', 'int vlan 1', 'ip address 192.168.1.2 255.255.255.0', 'no shut', 'exit', 'line vty 0 15', 'password lab', 'login', 'end']) cli.execute(c)
     const cmd = new CmdSession(cli.lab)
     cmd.execute('telnet 192.168.1.2')
-    cmd.execute('cisco')
+    cmd.execute('lab')
     expect(cmd.prompt).toBe('Switch>')
   })
 })
 
 describe('sessions follow the network and the device', () => {
   it('prints a single "Trying ... Open" line for telnet', () => {
-    const { run } = setup(['en', 'conf t', 'line vty 0 4', 'password cisco', 'end'])
+    const { run } = setup(['en', 'conf t', 'line vty 0 4', 'password lab', 'end'])
     const out = run('telnet 192.168.1.1')
     expect(out.match(/Trying 192\.168\.1\.1/g)).toHaveLength(1)
     expect(out).toContain('Trying 192.168.1.1 ...Open')
@@ -202,7 +205,7 @@ describe('sessions follow the network and the device', () => {
   it('times out when the session shuts the port it runs over', () => {
     const { cmd, run } = setup(SSH_SETUP)
     run('ssh -l admin 192.168.1.1')
-    run('cisco123')
+    run('lab123')
     run('conf t')
     run('int g0/1')
     run('shutdown')
@@ -213,7 +216,7 @@ describe('sessions follow the network and the device', () => {
   it('times out when the cable is pulled', () => {
     const { cli, cmd, run } = setup(SSH_SETUP)
     run('ssh -l admin 192.168.1.1')
-    run('cisco123')
+    run('lab123')
     cli.setLinks([{ console: false, ends: ['pc-eth0', 'sw-fa0-1'] }, { console: true, ends: ['pc-usb', 'rtr-con'] }])
     expect(run('show clock')).toContain('% Connection timed out')
     expect(cmd.prompt).toBe('C:\\>')
@@ -222,7 +225,7 @@ describe('sessions follow the network and the device', () => {
   it('drops open sessions when the router is reloaded from the console', () => {
     const { cmd, run, router } = setup([...SSH_SETUP, 'wr'])
     run('ssh -l admin 192.168.1.1')
-    run('cisco123')
+    run('lab123')
     router('reload')
     router('')
     expect(cmd.lines.join('\n')).toContain('[Connection to 192.168.1.1 closed by foreign host]')
@@ -233,7 +236,7 @@ describe('sessions follow the network and the device', () => {
   it('shows the reboot on the console when reloaded over SSH', () => {
     const { cli, run } = setup([...SSH_SETUP, 'conf t'])
     run('ssh -l admin 192.168.1.1')
-    run('cisco123')
+    run('lab123')
     run('reload')
     run('')
     expect(cli.lines.join('\n')).toContain('Reloading...')
@@ -253,11 +256,11 @@ describe('sessions follow the network and the device', () => {
     const pcs = [0, 1, 2].map(() => new CmdSession(cli.lab))
     for (const p of pcs) {
       p.execute('ssh -l admin 192.168.1.1')
-      p.execute('cisco123')
+      p.execute('lab123')
     }
     pcs[0].execute('exit')
     pcs[0].execute('ssh -l admin 192.168.1.1')
-    pcs[0].execute('cisco123')
+    pcs[0].execute('lab123')
     const lines = router('show users').split('\n').filter((l) => l.includes(' vty '))
     expect(lines.map((l) => l.match(/vty (\d)/)![1])).toEqual(['0', '1', '2'])
   })

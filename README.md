@@ -13,7 +13,7 @@ Static site, no backend. The lab is saved in the browser's `localStorage`.
 
 Deploy `dist/` to any static host. Vercel and Cloudflare Pages: build command `npm run build`, output `dist`.
 
-- `src/network`, `src/cli`: devices, topology, IOS-style CLI. No DOM or Three.js.
+- `src/network`, `src/cli`: devices, topology, router/switch CLI. No DOM or Three.js.
 - `src/physics`: cable simulation on typed arrays, with sleeping.
 - `src/scene`: Three.js rendering and input. Draws only when something changes.
 - `src/ui`, `src/store`: React interface, shared state, saving.

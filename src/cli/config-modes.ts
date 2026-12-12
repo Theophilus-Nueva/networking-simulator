@@ -439,7 +439,7 @@ function runIpSshCommand(cfg: DeviceConfig, isNo: boolean, args: string[]) {
   return '';
 }
 
-/** The name IOS gives the RSA key pair: hostname.domain. */
+/** The name the device gives the RSA key pair: hostname.domain. */
 export const rsaKeyName = (cfg: DeviceConfig) => `${cfg.hostname}.${cfg.domainName}`;
 
 /** Creates the key pair and turns the SSH server on. Shared by the inline and prompted forms. */

@@ -30,10 +30,10 @@ export function executeShowCommand(lab: Lab, devId: DevId, args: string[]) {
 
   if (sub === 'version') {
     return [
-      `Cisco IOS Software, ${cfg.model} Software (${cfg.iosImage}), Version ${cfg.iosVersion}, RELEASE SOFTWARE (fc1)`,
+      `Network OS Software, ${cfg.model} Software (${cfg.iosImage}), Version ${cfg.iosVersion}, RELEASE SOFTWARE (fc1)`,
       `System image file is "flash:/${cfg.iosImage}"`,
       '',
-      `cisco ${cfg.model} processor with 262144K bytes of memory.`,
+      `${cfg.model} processor with 262144K bytes of memory.`,
       `Processor board ID ${cfg.serial}`,
       cfg.type === 'switch' ? '8 FastEthernet interfaces' : '4 Gigabit Ethernet interfaces',
       `Base ethernet MAC Address       : ${cfg.baseMac}`,
@@ -112,7 +112,7 @@ export function executeShowCommand(lab: Lab, devId: DevId, args: string[]) {
         `SSH Enabled - version ${version}`,
         timing,
         `Minimum expected Diffie Hellman key size : 1024 bits`,
-        `IOS Keys in SECSH format(ssh-rsa, base64 encoded): ${cfg.rsaKeyBits} bits`,
+        `Keys in SECSH format(ssh-rsa, base64 encoded): ${cfg.rsaKeyBits} bits`,
       ].join('\n');
     }
 
@@ -352,11 +352,11 @@ export function executeShowCommand(lab: Lab, devId: DevId, args: string[]) {
         if (pk === 'router' || pk === 'switch') {
           peerMac = lab.configs[ep.deviceId].ports[ep.portName].mac;
         } else if (pk === 'wlc') {
-          peerMac = lab.wireless.wlcs[ep.deviceId]?.ciscoMac ?? peerMac;
+          peerMac = lab.wireless.wlcs[ep.deviceId]?.dottedMac ?? peerMac;
         } else if (pk === 'ap') {
-          peerMac = lab.wireless.aps[ep.deviceId]?.ciscoMac ?? peerMac;
+          peerMac = lab.wireless.aps[ep.deviceId]?.dottedMac ?? peerMac;
         } else if (pk === 'pc' || pk === 'laptop') {
-          peerMac = lab.hosts[ep.deviceId]?.ciscoMac ?? peerMac;
+          peerMac = lab.hosts[ep.deviceId]?.dottedMac ?? peerMac;
         }
         rows.push(`${String(vid).padStart(4)}    ${peerMac.padEnd(18)}${type.padEnd(12)}${pCfg.name}`);
       }
@@ -473,10 +473,10 @@ export function executeShowCommand(lab: Lab, devId: DevId, args: string[]) {
         `Device ID: ${n.peerHost}`,
         'Entry address(es):',
         `  IP address: ${n.peerIp}`,
-        `Platform: cisco ${n.peerModel},  Capabilities: ${n.peerCap}`,
+        `Platform: ${n.peerModel},  Capabilities: ${n.peerCap}`,
         `Interface: ${n.localIf},  Port ID (outgoing port): ${n.peerPort}`,
         'Holdtime : 154 sec',
-        `Version : Cisco IOS Software, Version ${n.peerIos}`,
+        `Version : Network OS Software, Version ${n.peerIos}`,
       ].join('\n')).join('\n');
     }
     const rows = [
@@ -512,18 +512,18 @@ export function executeShowCommand(lab: Lab, devId: DevId, args: string[]) {
       if (devId === 'router' && lab.network.switchToRouter && cfg.ports['Gig0/1'].adminUp) {
         for (const [wlcId, wlc] of Object.entries(lab.wireless.wlcs)) {
           if (lab.network.wlcConnectedIds[wlcId]) {
-            rows.push(`Internet  ${wlc.mgmtIp.padEnd(17)}1          ${wlc.ciscoMac}  ARPA   GigabitEthernet0/1`);
+            rows.push(`Internet  ${wlc.mgmtIp.padEnd(17)}1          ${wlc.dottedMac}  ARPA   GigabitEthernet0/1`);
           }
         }
         for (const [apId, ap] of Object.entries(lab.wireless.aps)) {
           if (lab.network.apConnectedIds[apId]) {
-            rows.push(`Internet  ${ap.ip.padEnd(17)}1          ${ap.ciscoMac}  ARPA   GigabitEthernet0/1`);
+            rows.push(`Internet  ${ap.ip.padEnd(17)}1          ${ap.dottedMac}  ARPA   GigabitEthernet0/1`);
           }
         }
         for (const [lapId, connected] of Object.entries(lab.network.laptopConnectedIds)) {
           const lapHost = lab.hosts[lapId];
           if (connected && lapHost) {
-            rows.push(`Internet  ${lapHost.ip.padEnd(17)}1          ${lapHost.ciscoMac}  ARPA   GigabitEthernet0/1`);
+            rows.push(`Internet  ${lapHost.ip.padEnd(17)}1          ${lapHost.dottedMac}  ARPA   GigabitEthernet0/1`);
           }
         }
       }
@@ -542,7 +542,7 @@ export function executeShowCommand(lab: Lab, devId: DevId, args: string[]) {
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-/** IOS lease-expiration style, e.g. "Dec 11 2026 10:15 AM". */
+/** Router lease-expiration style, e.g. "Dec 11 2026 10:15 AM". */
 function formatLeaseDate(ms: number) {
   const d = new Date(ms);
   const h = d.getHours();

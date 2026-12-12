@@ -304,6 +304,10 @@ export class LabEngine {
     window.addEventListener('pagehide', this.flushSave)
     window.addEventListener('keydown', this.onKeyDown)
     window.addEventListener('wheel', this.onConsoleWheel, { passive: false, capture: true })
+    window.addEventListener('touchstart', this.onConsoleTouch, { passive: false, capture: true })
+    window.addEventListener('touchmove', this.onConsoleTouch, { passive: false, capture: true })
+    window.addEventListener('touchend', this.onConsoleTouchEnd, { capture: true })
+    window.addEventListener('touchcancel', this.onConsoleTouchEnd, { capture: true })
     r.domElement.addEventListener('webglcontextrestored', () => {
       this.scene.environment?.dispose()
       this.scene.environment = createSoftStudioEnvironment(this.renderer)
@@ -1956,26 +1960,52 @@ export class LabEngine {
   private consoleZoomAccum = 0
 
   /**
-   * Pinch or Ctrl+scroll anywhere (or plain scroll over the 3D scene) toggles between two framings of the open
-   * PC/laptop monitor: normal and zoomed in. Only two states, so the desktop overlay is redrawn once per switch,
-   * not on every wheel event; it hides during the camera glide and reappears at the new size.
+   * Scroll (mouse wheel, trackpad) or pinch toggles between two framings of the open PC/laptop monitor: normal and
+   * zoomed in. Plain scrolling inside something on the desktop that scrolls (a web page, the
+   * terminal) scrolls it instead. Only two states, so the desktop overlay is redrawn once per switch, not on every
+   * wheel event; it hides during the camera glide and reappears at the new size.
    */
   private onConsoleWheel = (e: WheelEvent) => {
     const ui = useUi.getState()
     if (!ui.consoleOpen || !this.hw.getScreenMesh(ui.focusDevice)) return
-    const overScene = e.target === this.renderer.domElement
-    if (!e.ctrlKey && !overScene) return
+    if (!e.ctrlKey && e.target !== this.renderer.domElement && canScroll(e.target)) return
     e.preventDefault()
     e.stopPropagation()
+    this.stepConsoleZoom(e.deltaY * (e.ctrlKey ? 4 : 1))
+  }
+
+  /** Finger spread of a two-finger pinch on the open monitor, last seen. */
+  private consolePinch: number | null = null
+
+  private onConsoleTouch = (e: TouchEvent) => {
+    const ui = useUi.getState()
+    if (!ui.consoleOpen || e.touches.length !== 2 || !this.hw.getScreenMesh(ui.focusDevice)) {
+      this.consolePinch = null
+      return
+    }
+    e.preventDefault()
+    e.stopPropagation()
+    const [a, b] = [e.touches[0], e.touches[1]]
+    const span = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)
+    if (this.consolePinch !== null) this.stepConsoleZoom((this.consolePinch - span) * 3)
+    this.consolePinch = span
+  }
+
+  private onConsoleTouchEnd = (e: TouchEvent) => {
+    if (e.touches.length < 2) this.consolePinch = null
+  }
+
+  /** Adds scroll (negative = in) toward the next zoom switch, and glides there once enough has built up. */
+  private stepConsoleZoom(delta: number) {
     if (this.glide) return
-    this.consoleZoomAccum += e.deltaY * (e.ctrlKey ? 4 : 1)
+    this.consoleZoomAccum += delta
     if (Math.abs(this.consoleZoomAccum) < 60) return
     const zoomIn = this.consoleZoomAccum < 0
     this.consoleZoomAccum = 0
     const next = zoomIn ? CONSOLE_ZOOM_IN : 1
     if (next === this.consoleZoom) return
     this.consoleZoom = next
-    const dev = ui.focusDevice
+    const dev = useUi.getState().focusDevice
     // Keep the desktop mounted and on screen: it scales as a bitmap during the glide (see consoleZoomFrame).
     useUi.setState({ consoleZooming: true })
     const pose = this.screenPose(dev)
@@ -2686,7 +2716,7 @@ export class LabEngine {
         ? 'grab'
         : cabBay
           ? (ui.cabinetOpen ? 'pointer' : 'grab')
-          : onCabFrame || (ui.rackOpen && rackSlot !== null) || onRackFrame
+          : onCabFrame || rackSlot !== null || onRackFrame // the rack opens from any slot or its frame
             ? 'pointer'
             : !hovered
               ? 'default'
@@ -2908,4 +2938,15 @@ function resampleNodes(src: number[], nodes: number): Float64Array | null {
     for (let k = 0; k < 3; k++) out[i * 3 + k] = src[a * 3 + k] * (1 - t) + src[(a + 1) * 3 + k] * t
   }
   return out
+}
+
+/** Whether something under the wheel (from the target up) scrolls vertically, so reaching the end of a page never zooms. */
+function canScroll(target: EventTarget | null): boolean {
+  for (let el = target instanceof Element ? target : null; el && el !== document.body; el = el.parentElement) {
+    if (el.scrollHeight <= el.clientHeight + 1) continue
+    const oy = getComputedStyle(el).overflowY
+    if (oy !== 'auto' && oy !== 'scroll') continue
+    return true
+  }
+  return false
 }

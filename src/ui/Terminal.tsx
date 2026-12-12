@@ -1,7 +1,7 @@
 import type React from 'react'
 import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { getEngine, getHostSessions, session } from '../lab'
-import { hostInfo, pcLinkUp } from '../network/reach'
+import { getHostSessions, session } from '../lab'
+import { pcLinkUp } from '../network/reach'
 import { findPort } from '../network/topology'
 import { activeLaptopAssociation } from '../network/wireless'
 import { type DesktopState, EMPTY_DESKTOP, type SerialSession, updateDesktop, useDesktops, type WinState } from '../store/desktops'
@@ -78,7 +78,8 @@ function FlipDigit({ value }: { value: string }) {
 }
 
 /** Decorative desktop clutter: folders and files that make the desktop look lived-in. Not interactive. */
-const DESKTOP_DECOR: { label: string; kind: 'folder' | 'doc' | 'zip' | 'image' }[][] = [
+type DecorKind = 'folder' | 'doc' | 'zip' | 'image' | 'txt'
+const DESKTOP_DECOR: { label: string; kind: DecorKind }[][] = [
   [
     { label: 'Documents', kind: 'folder' },
     { label: 'Downloads', kind: 'folder' },
@@ -93,7 +94,7 @@ const DESKTOP_DECOR: { label: string; kind: 'folder' | 'doc' | 'zip' | 'image' }
   ],
 ]
 
-function DecorIcon({ kind }: { kind: 'folder' | 'doc' | 'zip' | 'image' }) {
+function DecorIcon({ kind }: { kind: DecorKind }) {
   if (kind === 'folder')
     return (
       <svg viewBox="0 0 24 24" className="w-[2em] h-[2em] drop-shadow-sm">
@@ -101,7 +102,7 @@ function DecorIcon({ kind }: { kind: 'folder' | 'doc' | 'zip' | 'image' }) {
         <rect x="2.5" y="8.5" width="19" height="11" rx="1" fill="#f5c04a" />
       </svg>
     )
-  const accent = kind === 'zip' ? '#8b5cf6' : kind === 'image' ? '#10b981' : '#3b82f6'
+  const accent = kind === 'zip' ? '#8b5cf6' : kind === 'image' ? '#10b981' : kind === 'txt' ? '#94a3b8' : '#3b82f6'
   return (
     <svg viewBox="0 0 24 24" className="w-[2em] h-[2em] drop-shadow-sm">
       <path d="M5 2.5h9.5L19 7v14a.5.5 0 0 1-.5.5H5a.5.5 0 0 1-.5-.5V3a.5.5 0 0 1 .5-.5z" fill="#ffffff" stroke="#cbd5e1" />
@@ -117,19 +118,29 @@ function DecorIcon({ kind }: { kind: 'folder' | 'doc' | 'zip' | 'image' }) {
   )
 }
 
+function DecorItem({ label, kind }: { label: string; kind: DecorKind }) {
+  return (
+    <div className="w-[5.2em] flex flex-col items-center gap-[0.3em] px-[0.3em] py-[0.45em] text-slate-800">
+      <DecorIcon kind={kind} />
+      <span className="text-[0.72em] leading-[1.15] text-center font-medium">{label}</span>
+    </div>
+  )
+}
+
 function DesktopDecor() {
   return (
-    <div aria-hidden="true" className="pointer-events-none absolute right-[0.9em] top-[0.9em] flex flex-row-reverse gap-[0.4em]">
-      {DESKTOP_DECOR.map((col, i) => (
-        <div key={i} className="flex flex-col gap-[0.4em]">
-          {col.map((item) => (
-            <div key={item.label} className="w-[5.2em] flex flex-col items-center gap-[0.3em] px-[0.3em] py-[0.45em] text-slate-800">
-              <DecorIcon kind={item.kind} />
-              <span className="text-[0.72em] leading-[1.15] text-center font-medium">{item.label}</span>
-            </div>
-          ))}
-        </div>
-      ))}
+    <div aria-hidden="true" className="pointer-events-none absolute right-[0.9em] top-[0.9em] flex flex-col items-end">
+      <div className="flex flex-row-reverse gap-[0.4em]">
+        {DESKTOP_DECOR.map((col, i) => (
+          <div key={i} className="flex flex-col gap-[0.4em]">
+            {col.map((item) => <DecorItem key={item.label} {...item} />)}
+          </div>
+        ))}
+      </div>
+      {/* Easter egg: a lone note set apart from the rest. Like them, it can't be opened. */}
+      <div className="mt-[1.8em]">
+        <DecorItem label="Theophilus.txt" kind="txt" />
+      </div>
     </div>
   )
 }
@@ -177,7 +188,34 @@ export function Terminal() {
   }, [rect, last])
 
   // Keyed by device so nothing on screen (browser page, typed text, Start search) carries from one PC to another.
-  return last && <TerminalView key={focusDevice} rect={last} visible={rect !== null} />
+  return last && (
+    <>
+      <TerminalView key={focusDevice} rect={last} visible={rect !== null} />
+      {rect && <ZoomHint key={focusDevice} />}
+    </>
+  )
+}
+
+/** Brief hint at the bottom of the window on how to zoom it: pinch on touch screens, scroll with a mouse or trackpad. */
+function ZoomHint() {
+  const [on, setOn] = useState(true)
+  const zoomed = useUi((s) => s.consoleZoomed)
+  const [startZoom] = useState(zoomed)
+  useEffect(() => {
+    const t = setTimeout(() => setOn(false), 1500)
+    return () => clearTimeout(t)
+  }, [])
+  // Once the user has zoomed, they know how.
+  if (on && zoomed !== startZoom) setOn(false)
+  const touch = window.matchMedia('(pointer: coarse)').matches
+  return (
+    <div
+      role="status"
+      className={`pointer-events-none fixed bottom-40 left-1/2 z-30 -translate-x-1/2 whitespace-nowrap rounded-full bg-black/60 px-3 py-1 text-[12px] font-medium text-white backdrop-blur-sm transition-opacity duration-300 font-[system-ui,sans-serif] ${on ? 'opacity-100' : 'opacity-0'}`}
+    >
+      {touch ? 'Pinch to zoom' : 'Scroll to zoom'}
+    </div>
+  )
 }
 
 function TerminalView({ rect, visible }: { rect: Rect; visible: boolean }) {
@@ -216,6 +254,30 @@ function TerminalView({ rect, visible }: { rect: Rect; visible: boolean }) {
   /** Every open window on this desktop: its restored rect (fractions of the workspace), maximized and minimized flags. */
   // This device's windows live in the desktops store, so they survive stepping away, zooming and reloads.
   const desktop = useDesktops((st) => st.byDevice[focusDevice]) ?? EMPTY_DESKTOP
+  /** The Terminal window is a fixed-size dialog until a serial session opens; then it resizes like any window. */
+  const isFixedWin = (id: DesktopAppId) => id === 'terminal' && !desktop.serial
+  // Opening a serial session grows the small connection dialog into the terminal window (FLIP: the dialog's box is
+  // measured as Open is pressed, the window takes its real size, then it animates from the old box to the new one).
+  const terminalWinEl = useRef<HTMLDivElement | null>(null)
+  const hasSerial = !!desktop.serial
+  useLayoutEffect(() => {
+    const el = terminalWinEl.current
+    const from = serialDialogBox.current
+    serialDialogBox.current = null
+    if (!hasSerial || !el || !from || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const to = el.getBoundingClientRect()
+    if (!to.width || !to.height) return
+    el.animate(
+      [
+        {
+          transformOrigin: 'top left',
+          transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width}, ${from.height / to.height})`,
+        },
+        { transformOrigin: 'top left', transform: 'none' },
+      ],
+      { duration: 220, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' },
+    )
+  }, [hasSerial])
   const { wins, zOrder } = desktop
   type Up<T> = T | ((prev: T) => T)
   const setWins = (u: Up<DesktopState['wins']>) =>
@@ -234,12 +296,10 @@ function TerminalView({ rect, visible }: { rect: Rect; visible: boolean }) {
   const [browserTabSlot, setBrowserTabSlot] = useState<HTMLDivElement | null>(null)
   /** Half of the desktop the dragged window will snap to on release, if any. */
   const [snapSide, setSnapSide] = useState<SnapZone | null>(null)
-  const [startOpen, setStartOpen] = useState(false)
   /** The animation the active window plays on its way out: shrink to the taskbar, or close in place. */
   const [leaving, setLeaving] = useState<{ id: DesktopAppId; kind: 'minimize' | 'close' } | null>(null)
   const minimizeTimer = useRef(0)
   useEffect(() => () => window.clearTimeout(minimizeTimer.current), [])
-  const [startQuery, setStartQuery] = useState('')
   const [clockText, setClockText] = useState(formatClock)
   const workspaceRef = useRef<HTMLDivElement>(null)
   const consoleZoomed = useUi((st) => st.consoleZoomed)
@@ -274,7 +334,6 @@ function TerminalView({ rect, visible }: { rect: Rect; visible: boolean }) {
     window.addEventListener('pointerup', onUp)
     window.addEventListener('pointercancel', onUp)
   }
-  const startSearchRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     const id = requestAnimationFrame(() => setShown(true))
@@ -286,10 +345,6 @@ function TerminalView({ rect, visible }: { rect: Rect; visible: boolean }) {
     return () => window.clearInterval(timer)
   }, [])
 
-  useEffect(() => {
-    if (startOpen) startSearchRef.current?.focus({ preventScroll: true })
-  }, [startOpen])
-
   const inst = session.lab.devices[focusDevice]
   const isLaptop = inst?.kind === 'laptop' || focusDevice.startsWith('laptop')
   const activeApp: PcApp | LaptopApp = isLaptop ? laptopApp : app
@@ -297,7 +352,6 @@ function TerminalView({ rect, visible }: { rect: Rect; visible: boolean }) {
     ? ['terminal', 'cmd', 'browser', 'network']
     : ['terminal', 'cmd', 'browser', 'network']
 
-  const host = hostInfo(session.lab, focusDevice)
   const isConnected = isLaptop
     ? !!activeLaptopAssociation(session.lab, focusDevice)
     : pcLinkUp(session.lab, focusDevice)
@@ -309,14 +363,14 @@ function TerminalView({ rect, visible }: { rect: Rect; visible: boolean }) {
     terminal: 'Laptop Console',
     cmd: 'Laptop Command Prompt',
     browser: 'Laptop Browser',
-    network: 'Laptop Network Info',
+    network: 'Laptop Network',
     desktop: 'Laptop Desktop',
   }
   const pcLabels: Record<PcApp, string> = {
     terminal: 'Console',
     cmd: 'Command Prompt',
     browser: 'Browser',
-    network: 'Network Info',
+    network: 'Network',
     desktop: 'Desktop',
   }
   const label = `${prefix}${isLaptop ? lapLabels[laptopApp] : pcLabels[app]}`
@@ -328,7 +382,6 @@ function TerminalView({ rect, visible }: { rect: Rect; visible: boolean }) {
 
   /** Opens, restores or raises an app window and gives it focus ('desktop' just drops focus). */
   const setActiveApp = (next: PcApp | LaptopApp) => {
-    setStartOpen(false)
     setStoreApp(next)
   }
 
@@ -372,7 +425,6 @@ function TerminalView({ rect, visible }: { rect: Rect; visible: boolean }) {
   /** Plays an exit animation on a window, then runs `done`. Skips the animation for reduced motion. */
   const leave = (id: DesktopAppId, kind: 'minimize' | 'close', done: () => void) => {
     if (leaving) return
-    setStartOpen(false)
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       done()
       return
@@ -404,7 +456,6 @@ function TerminalView({ rect, visible }: { rect: Rect; visible: boolean }) {
 
   /** Show desktop: minimize every window at once. */
   const minimizeAll = () => {
-    setStartOpen(false)
     setWins((prev) => {
       const copy: typeof prev = {}
       for (const [k, v] of Object.entries(prev)) copy[k as DesktopAppId] = { ...v!, minimized: true }
@@ -416,16 +467,19 @@ function TerminalView({ rect, visible }: { rect: Rect; visible: boolean }) {
   const patchWin = (id: DesktopAppId, patch: Partial<WinState>) =>
     setWins((prev) => (prev[id] ? { ...prev, [id]: { ...prev[id]!, ...patch } } : prev))
 
-  const toggleMaximized = (id: DesktopAppId) => patchWin(id, { maximized: !wins[id]?.maximized })
+  const toggleMaximized = (id: DesktopAppId) => {
+    if (!isFixedWin(id)) patchWin(id, { maximized: !wins[id]?.maximized })
+  }
 
   /** Drag the window (edges = '') or resize it from the given edges ('n', 'se', ...). */
   const startWindowDrag = (e: React.PointerEvent<HTMLElement>, id: DesktopAppId, edges: string) => {
     const win = wins[id]
     if (!win || e.button !== 0) return
     if (activeApp !== id) setStoreApp(id)
-    const maximized = win.maximized
+    const fixed = isFixedWin(id)
+    const maximized = win.maximized && !fixed
     const winRect = win.rect
-    if (maximized && edges) return
+    if ((maximized || fixed) && edges) return
     if (!edges && (e.target as HTMLElement).closest('button')) return
     e.preventDefault()
     e.stopPropagation()
@@ -465,7 +519,9 @@ function TerminalView({ rect, visible }: { rect: Rect; visible: boolean }) {
         const next: SnapZone | null =
           nearL && nearT ? 'tl' : nearR && nearT ? 'tr' : nearL && nearB ? 'bl' : nearR && nearB ? 'br'
             : nearL ? 'left' : nearR ? 'right' : ev.clientY <= ws.top + SNAP_PX ? 'top' : null
-        if (next !== snap) {
+        if (fixed) {
+          // A fixed-size dialog just moves: no snapping.
+        } else if (next !== snap) {
           snap = next
           setSnapSide(next)
         }
@@ -514,12 +570,6 @@ function TerminalView({ rect, visible }: { rect: Rect; visible: boolean }) {
     window.addEventListener('pointercancel', onUp)
   }
 
-  const q = startQuery.trim().toLowerCase()
-  const filteredStartApps = apps.filter((id) => {
-    if (!q) return true
-    const m = APP_META[id]
-    return m.label.toLowerCase().includes(q) || m.shortLabel.toLowerCase().includes(q)
-  })
 
   const railBtn = (active: boolean) =>
     `relative w-[2.3em] h-[2.3em] grid place-items-center rounded-[0.6em] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[#f0b24a] ${
@@ -547,20 +597,10 @@ function TerminalView({ rect, visible }: { rect: Rect; visible: boolean }) {
         aria-label="Taskbar"
         className="order-last h-[2.75em] shrink-0 z-40 flex items-center px-[0.5em] gap-[0.3em] bg-[#0b1622]/88 backdrop-blur-md border-t border-white/10 text-slate-100"
       >
-        <button
-          type="button"
-          aria-label="Start"
-          aria-expanded={startOpen}
-          title="Start"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => {
-            setStartOpen((was) => !was)
-            setStartQuery('')
-          }}
-          className={railBtn(startOpen)}
-        >
+        {/* Start mark: decoration only, it doesn't open anything. */}
+        <span aria-hidden="true" className="relative w-[2.3em] h-[2.3em] grid place-items-center">
           <WindowsStartIcon className="w-[1.15em] h-[1.15em]" />
-        </button>
+        </span>
         <span aria-hidden="true" className="w-px h-[1.4em] bg-white/15 mx-[0.2em]" />
 
         <div role="group" aria-label="Programs" className="flex items-center gap-[0.25em]">
@@ -697,13 +737,16 @@ function TerminalView({ rect, visible }: { rect: Rect; visible: boolean }) {
           const zi = zOrder.indexOf(id)
           if (!win || win.minimized) return null
           const meta = APP_META[id]
-          const maximized = win.maximized
+          const fixed = isFixedWin(id)
+          const maximized = win.maximized && !fixed
           const winRect = win.rect
           const focused = activeApp === id
           const going = leaving?.id === id ? leaving.kind : null
           return (
           <div
             key={id}
+            ref={id === 'terminal' ? terminalWinEl : undefined}
+            data-win={id}
             onPointerDownCapture={() => {
               if (!focused) setStoreApp(id)
             }}
@@ -713,14 +756,17 @@ function TerminalView({ rect, visible }: { rect: Rect; visible: boolean }) {
                 : {
                     left: `${winRect.l * 100}%`,
                     top: `${winRect.t * 100}%`,
-                    width: `${winRect.w * 100}%`,
-                    height: `${winRect.h * 100}%`,
+                    // The connection dialog is sized to its form; the terminal itself uses the stored size.
+                    width: fixed ? '24em' : `${winRect.w * 100}%`,
+                    height: fixed ? 'auto' : `${winRect.h * 100}%`,
+                    maxWidth: fixed ? '100%' : undefined,
+                    maxHeight: fixed ? '100%' : undefined,
                   }) }}
             className={`absolute flex flex-col overflow-hidden ${
               maximized ? 'inset-0' : `rounded-[0.18em] ring-1 ring-black/40 ${focused ? 'shadow-[0_1.2em_3em_rgba(2,8,20,0.6)]' : 'shadow-[0_0.5em_1.4em_rgba(2,8,20,0.35)]'}`
             } ${going === 'minimize' ? 'pointer-events-none animate-[winMinimize_110ms_ease-in_forwards]' : going === 'close' ? 'pointer-events-none animate-[winClose_110ms_ease-in_forwards]' : 'motion-safe:animate-[winRestore_110ms_ease-out]'}`}
           >
-            {!maximized &&
+            {!maximized && !fixed &&
               ([
                 ['n', 'top-0 inset-x-[0.6em] h-[0.35em] cursor-ns-resize'],
                 ['s', 'bottom-0 inset-x-[0.6em] h-[0.35em] cursor-ns-resize'],
@@ -771,10 +817,12 @@ function TerminalView({ rect, visible }: { rect: Rect; visible: boolean }) {
               <div className="flex items-stretch h-full shrink-0">
                 {(([
                   ['Minimize window', 'Minimize', () => minimizeWin(id), <line key="m" x1="2" y1="6" x2="10" y2="6" />],
-                  maximized
+                  fixed
+                    ? null
+                    : maximized
                     ? ['Restore window', 'Restore Down', () => toggleMaximized(id), <g key="r"><rect x="2" y="3.8" width="6.2" height="6.2" /><path d="M4 3.8V2h6v6H8.2" /></g>]
                     : ['Maximize window', 'Maximize', () => toggleMaximized(id), <rect key="x" x="2" y="2" width="8" height="8" />],
-                ]) as [string, string, () => void, React.ReactNode][]).map(([aria, title, onClick, glyph]) => (
+                ]).filter(Boolean) as [string, string, () => void, React.ReactNode][]).map(([aria, title, onClick, glyph]) => (
                   <button
                     key={aria}
                     type="button"
@@ -832,101 +880,9 @@ function TerminalView({ rect, visible }: { rect: Rect; visible: boolean }) {
           </div>
         )
         })}
-
-        {/* Start panel: rises from the taskbar */}
-        {startOpen && (
-          <>
-            <div className="absolute inset-0 z-20" onClick={() => setStartOpen(false)} aria-hidden="true" />
-            <div
-              role="dialog"
-              aria-label="Start menu"
-              className="absolute left-[0.5em] bottom-[0.5em] z-30 w-[17em] max-w-[85%] max-h-[calc(100%-1em)] rounded-[0.75em] bg-[#0f1d2c] border border-white/12 shadow-[0_1em_2.5em_rgba(2,8,20,0.55)] text-white flex flex-col motion-safe:animate-[startIn_140ms_ease-out]"
-            >
-              <div className="px-[1em] pt-[1em] pb-[0.8em] border-b border-white/10">
-                <div className="flex items-center gap-[0.6em]">
-                  <span className="w-[2.1em] h-[2.1em] rounded-[0.55em] bg-[#f0b24a]/18 text-[#f0b24a] font-semibold grid place-items-center shrink-0">
-                    {host.hostname.slice(0, 1).toUpperCase()}
-                  </span>
-                  <div className="min-w-0">
-                    <div className="text-[0.92em] font-semibold truncate">{host.hostname}</div>
-                    <div className="text-[0.72em] text-slate-400 font-mono truncate">
-                      {host.ip === '0.0.0.0' ? 'No address' : host.ip}
-                    </div>
-                  </div>
-                </div>
-                <form
-                  className="mt-[0.8em]"
-                  onSubmit={(e) => {
-                    e.preventDefault()
-                    if (filteredStartApps[0]) setActiveApp(filteredStartApps[0])
-                  }}
-                >
-                  <input
-                    ref={startSearchRef}
-                    type="text"
-                    value={startQuery}
-                    onChange={(e) => setStartQuery(e.target.value)}
-                    placeholder="Search apps"
-                    aria-label="Search apps"
-                    className="w-full rounded-[0.5em] bg-black/30 border border-white/12 px-[0.7em] py-[0.4em] text-[0.8em] text-white placeholder:text-slate-500 focus:outline-none focus:border-[#f0b24a]"
-                  />
-                </form>
-              </div>
-
-              <div className="mac-scroll flex-1 min-h-0 overflow-y-auto mac-scroll px-[0.5em] py-[0.5em]">
-                {filteredStartApps.length === 0 ? (
-                  <div className="text-[0.8em] text-slate-400 py-[1em] text-center">No app matches “{startQuery}”</div>
-                ) : (
-                  filteredStartApps.map((id) => {
-                    const m = APP_META[id]
-                    return (
-                      <button
-                        key={id}
-                        type="button"
-                        aria-label={`Launch ${m.label}`}
-                        onClick={() => setActiveApp(id)}
-                        className="w-full flex items-center gap-[0.7em] px-[0.6em] py-[0.5em] rounded-[0.5em] hover:bg-white/9 active:bg-white/14 text-left transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[#f0b24a]"
-                      >
-                        <AppIcon app={id} className="w-[1.6em] h-[1.6em] shrink-0" />
-                        <span className="min-w-0">
-                          <span className="block text-[0.84em] font-medium leading-tight">{m.label}</span>
-                          <span className="block text-[0.7em] text-slate-400 leading-tight truncate">{APP_HINT[id]}</span>
-                        </span>
-                      </button>
-                    )
-                  })
-                )}
-              </div>
-
-              <div className="px-[0.5em] py-[0.5em] border-t border-white/10">
-                <button
-                  type="button"
-                  aria-label="Exit screen"
-                  title="Step back from screen"
-                  onClick={() => getEngine()?.closeConsole()}
-                  className="w-full flex items-center gap-[0.6em] px-[0.6em] py-[0.45em] rounded-[0.5em] hover:bg-white/9 text-slate-300 hover:text-white transition-colors cursor-pointer text-[0.8em]"
-                >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-[1.2em] h-[1.2em]" aria-hidden="true">
-                    <path d="M12 2v10" />
-                    <path d="M18.4 6.6a9 9 0 1 1-12.77.04" />
-                  </svg>
-                  Step back from {isLaptop ? 'laptop' : 'PC'}
-                </button>
-              </div>
-            </div>
-          </>
-        )}
       </div>
     </section>
   )
-}
-
-const APP_HINT: Record<DesktopAppId, string> = {
-  wifi: 'Join a wireless network',
-  terminal: 'Console cable to a router or switch',
-  cmd: 'ping, ipconfig, ssh, telnet',
-  browser: 'Wireless controller web page',
-  network: 'Address, gateway and DHCP settings',
 }
 
 function Screen({
@@ -1053,6 +1009,9 @@ function Screen({
   )
 }
 
+/** The connection dialog's on-screen box at the moment Open is pressed, for the grow-into-terminal animation. */
+const serialDialogBox: { current: DOMRect | null } = { current: null }
+
 /** Network gear consoles run at 9600 8N1, so every session opens at that speed. */
 const DEVICE_BAUD = 9600
 
@@ -1104,6 +1063,7 @@ function SerialSetup({ device, onOpen }: { device: FocusDevice; onOpen: (s: Seri
         className="w-full max-w-[22em] flex flex-col gap-[0.8em]"
         onSubmit={(e) => {
           e.preventDefault()
+          serialDialogBox.current = e.currentTarget.closest('[data-win]')?.getBoundingClientRect() ?? null
           onOpen({ port: port.id, baud: DEVICE_BAUD })
         }}
       >

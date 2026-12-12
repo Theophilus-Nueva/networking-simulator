@@ -42,7 +42,7 @@ export const APP_META: Record<DesktopAppId, AppMeta> = {
   },
   network: {
     id: 'network',
-    label: 'Network Info',
+    label: 'Network',
     shortLabel: 'Network',
     windowTitle: 'Settings — Network & Internet',
     dark: false,

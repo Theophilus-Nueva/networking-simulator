@@ -13,10 +13,13 @@ import { WifiPanel } from './WifiPanel'
 export function WindowsStartIcon({ className = 'w-[1.05em] h-[1.05em]' }: { className?: string }) {
   return (
     <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
-      {/* Generic launcher mark: a 3x3 dot grid, not any vendor's logo. */}
-      {[4.5, 12, 19.5].flatMap((y) => [4.5, 12, 19.5].map((x) => (
-        <circle key={`${x}-${y}`} cx={x} cy={y} r="2.6" fill={x === 12 && y === 12 ? '#f0b24a' : '#38bdf8'} />
-      )))}
+      {/* Launcher mark: four uneven white panes, window-like without copying any vendor's logo. */}
+      <g fill="#ffffff">
+        <rect x="2.5" y="2.5" width="10.5" height="8" rx="1" />
+        <rect x="14.5" y="2.5" width="7" height="8" rx="1" />
+        <rect x="2.5" y="12" width="10.5" height="9.5" rx="1" />
+        <rect x="14.5" y="12" width="7" height="9.5" rx="1" />
+      </g>
     </svg>
   )
 }

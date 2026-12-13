@@ -1,5 +1,5 @@
 import {
-  BoxGeometry, type BufferGeometry, Group, type Material, Mesh, MeshBasicMaterial,
+  BoxGeometry, type BufferGeometry, Color, Group, type Material, Mesh,
   MeshStandardMaterial, type Object3D, Quaternion, type Scene, Vector3,
 } from 'three'
 import { MAX_DEVICES, MAX_PER_KIND } from '../network/lab'
@@ -9,12 +9,16 @@ import { buildDeviceDisplayModel, type PanelView } from './devices'
 import { createVectorText } from './vector-text'
 import { WORKSHOP_FLOOR_Y } from './workshop'
 
+/** Faint blue glow added to a cabinet device while it's hovered. */
+const HOVER_TINT = new Color(0x1a5a9a)
+
 export interface CabinetBay {
   kind: DeviceKind
   group: Group
   baseY: number
   hitTargets: Object3D[]
-  highlightBar: Mesh<BoxGeometry, MeshBasicMaterial>
+  /** Turns the faint blue hover tint on the shelf model on or off. */
+  setTint: (on: boolean) => void
   worldCenter: Vector3
 }
 
@@ -143,7 +147,6 @@ export function buildPhysicalCabinet(scene: Scene): PhysicalCabinet {
   // ---- Build full 1:1 scale 3D hardware bays using the exact workbench models ----
   const bayGeoShort = new BoxGeometry(8.2, 2.45, 4.4)
   const bayGeoTall = new BoxGeometry(8.4, 5.10, 4.4)
-  const barGeo = new BoxGeometry(8.0, 0.10, 0.12)
   const deviceLabelRedraws: (() => void)[] = []
 
   const bays = {} as Record<DeviceKind, CabinetBay>
@@ -164,11 +167,25 @@ export function buildPhysicalCabinet(scene: Scene): PhysicalCabinet {
     hit.position.set(spec.x, spec.y + (spec.tall ? 2.5 : 1.18), 0.16)
     root.add(hit)
 
-    const hlMat = new MeshBasicMaterial({ color: 0x0284c7, transparent: true, opacity: 0 })
-    const highlightBar = new Mesh(spec.barW ? new BoxGeometry(spec.barW, 0.10, 0.12) : barGeo, hlMat)
-    highlightBar.position.set(spec.x, spec.y + 0.05, 2.42)
-    highlightBar.visible = false
-    root.add(highlightBar)
+    // Hover tint: the shelf model gets its own material copies (so bench devices are untouched) and a faint
+    // blue glow is added on top of each one's own emissive.
+    const tinted: { mat: MeshStandardMaterial; base: Color }[] = []
+    model.traverse((o) => {
+      if (!(o instanceof Mesh)) return
+      const own = (m: Material) => {
+        if (!(m instanceof MeshStandardMaterial)) return m
+        const copy = m.clone()
+        tinted.push({ mat: copy, base: copy.emissive.clone() })
+        return copy
+      }
+      o.material = Array.isArray(o.material) ? o.material.map(own) : own(o.material)
+    })
+    const setTint = (on: boolean) => {
+      for (const t of tinted) {
+        t.mat.emissive.copy(t.base)
+        if (on) t.mat.emissive.add(HOVER_TINT)
+      }
+    }
 
     root.updateMatrixWorld(true)
     const worldCenter = new Vector3(spec.x, spec.y + (spec.tall ? 1.85 : 0.95), 0.35).applyMatrix4(root.matrixWorld)
@@ -178,7 +195,7 @@ export function buildPhysicalCabinet(scene: Scene): PhysicalCabinet {
       group: bayGroup,
       baseY: spec.y,
       hitTargets: [hit],
-      highlightBar,
+      setTint,
       worldCenter,
     }
   }
@@ -200,8 +217,7 @@ export function buildPhysicalCabinet(scene: Scene): PhysicalCabinet {
     for (const k of Object.keys(bays) as DeviceKind[]) {
       const bay = bays[k]
       const on = k === kind
-      bay.highlightBar.visible = on
-      bay.highlightBar.material.opacity = on ? 0.92 : 0
+      bay.setTint(on)
       bay.group.position.y = bay.baseY + (on && bay.group.visible ? 0.14 : 0)
     }
   }

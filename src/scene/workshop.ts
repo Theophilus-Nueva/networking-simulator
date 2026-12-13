@@ -2,7 +2,6 @@ import {
   BoxGeometry, type BufferGeometry, CatmullRomCurve3, CylinderGeometry, Group, type Material, Mesh, MeshBasicMaterial,
   MeshStandardMaterial, type Object3D, PlaneGeometry, type Scene, TubeGeometry, Vector3,
 } from 'three'
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { CABLE_RADIUS, DESK_DEPTH, DESK_WIDTH } from '../physics/constants'
 import { getCableOutlineMaterial, metal, StaticBatch, std } from './batch'
 import { buildPlug, CABLE_COLORS, type CableColor } from './cable-view'
@@ -29,7 +28,15 @@ const frontZ = (off: number) => ROOM_Z1 - off
 
 const box = (w: number, h: number, d: number) => new BoxGeometry(w, h, d)
 
-export function buildWorkshop(scene: Scene) {
+/** One patch cord hanging on the pegboard: an invisible click target plus its hover animation. */
+export interface WallCable {
+  color: CableColor
+  target: Mesh
+  /** Starts or ends the hover animation; `redraw` is asked for a frame while it moves. */
+  setHover: (on: boolean, redraw: () => void) => void
+}
+
+export function buildWorkshop(scene: Scene): { wallCables: WallCable[] } {
   const batch = new StaticBatch()
   const root = new Group()
 
@@ -171,10 +178,8 @@ export function buildWorkshop(scene: Scene) {
   scene.add(pegOverlay)
 
   // Hanging coiled spare patch cords at exact 1:1 workbench cable & plug scale
-  const pegPlugs = new Group()
-  scene.add(pegPlugs)
-  const pegTubeGeos: TubeGeometry[] = []
   const pegColors: CableColor[] = ['gray', 'blue', 'yellow', 'red', 'console']
+  const wallCables: WallCable[] = []
   const pegY = 11.45
   const archTopY = pegY + 0.36
   const r = 0.46
@@ -184,6 +189,13 @@ export function buildWorkshop(scene: Scene) {
   pegColors.forEach((color, idx) => {
     const isCon = color === 'console'
     const hx = -8.6 + idx * 3.8
+    // Each cord hangs from its own pivot at the peg so it can lift and swing on hover.
+    const pivot = new Group()
+    pivot.position.set(hx, pegY + 0.255, 0)
+    const cord = new Group()
+    cord.position.set(-hx, -(pegY + 0.255), 0)
+    pivot.add(cord)
+    scene.add(pivot)
     // Compact aluminum peg positioned so the inner underside of the 1:1 cable arches rests directly on it
     part(root, new CylinderGeometry(0.11, 0.11, 0.05, 12), steelDark, [hx, pegY + 0.255, backZ(0.47)]).rotation.x = Math.PI / 2
     part(root, new CylinderGeometry(0.065, 0.065, 0.48, 10), aluminum, [hx, pegY + 0.255, backZ(0.68)], 'c').rotation.x = Math.PI / 2
@@ -221,17 +233,48 @@ export function buildWorkshop(scene: Scene) {
     const curve = new CatmullRomCurve3(pts, false, 'centripetal', 0.5)
     const cableMat = std(CABLE_COLORS[color].hex, isCon ? 0.44 : 0.54, 0)
     const tubeGeo = new TubeGeometry(curve, 128, isCon ? 0.036 : CABLE_RADIUS, 8, false)
-    pegTubeGeos.push(tubeGeo)
-    part(root, tubeGeo, cableMat, [0, 0, 0], 'c')
+    part(cord, tubeGeo, cableMat, [0, 0, 0], 'c')
+    const outline = new Mesh(tubeGeo, getCableOutlineMaterial())
+    outline.raycast = () => {}
+    cord.add(outline)
 
     const attachTip = (end: 0 | 1, x: number, tailY: number, z: number) => {
       const plug = buildPlug(color, end)
       plug.rotation.x = Math.PI / 2
       plug.position.set(x, tailY - (isCon && end === 1 ? 0.04 : 0.11), z)
-      pegPlugs.add(plug)
+      cord.add(plug)
     }
     attachTip(0, hx - r, leftTailY, z0)
     attachTip(1, hx + r, rightTailY, z2)
+
+    // Clicking the hanging cord (peg to plug tips) takes a cable of that colour to the bench.
+    const target = new Mesh(new BoxGeometry(r * 2 + 0.5, pegY + 0.7 - (rightTailY - 0.4), 0.7))
+    target.position.set(hx, (pegY + 0.7 + rightTailY - 0.4) / 2, backZ(0.68))
+    target.visible = false
+    scene.add(target)
+
+    // Hover: the cord lifts slightly off the peg and gives a small, fading swing.
+    let hovered = false
+    let start = 0
+    let frame = 0
+    const tick = (redraw: () => void) => {
+      const t = (performance.now() - start) / 1000
+      const lift = hovered ? Math.min(1, t / 0.18) : Math.max(0, 1 - t / 0.18)
+      pivot.position.y = pegY + 0.255 + 0.12 * (1 - (1 - lift) ** 3)
+      const swing = 0.05 * Math.exp(-t * 3.2) * Math.sin(t * 9)
+      pivot.rotation.z = hovered ? swing : swing * 0.5
+      redraw()
+      frame = t < 1.4 ? requestAnimationFrame(() => tick(redraw)) : 0
+      if (!frame) pivot.rotation.z = 0
+    }
+    const setHover = (on: boolean, redraw: () => void) => {
+      if (on === hovered) return
+      hovered = on
+      start = performance.now()
+      cancelAnimationFrame(frame)
+      tick(redraw)
+    }
+    wallCables.push({ color, target, setHover })
   })
   // Floating oak parts shelf above pegboard with boxed spares
   part(root, box(18.0, 0.30, 2.5), oakTrim, [-1.0, 14.3, backZ(1.42)], 'cr')
@@ -266,9 +309,5 @@ export function buildWorkshop(scene: Scene) {
   batch.addTree(root)
   scene.add(batch.build())
 
-  const pegOutline = new Mesh(mergeGeometries(pegTubeGeos), getCableOutlineMaterial())
-  pegOutline.matrixAutoUpdate = false
-  pegOutline.raycast = () => {}
-  scene.add(pegOutline)
-  for (const g of pegTubeGeos) g.dispose()
+  return { wallCables }
 }

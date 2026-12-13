@@ -1,7 +1,7 @@
 import {
-  BoxGeometry, type BufferGeometry, CylinderGeometry, DoubleSide, EdgesGeometry, Group, LineSegments, type Material,
-  Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, type Object3D, PlaneGeometry, QuadraticBezierCurve3,
-  Quaternion, RingGeometry, type Scene, SphereGeometry, TorusGeometry, Vector3,
+  BoxGeometry, type BufferGeometry, CanvasTexture, Color, CylinderGeometry, DoubleSide, EdgesGeometry, Group, LineSegments, type Material,
+  Matrix4, Mesh, PerspectiveCamera, MeshBasicMaterial, MeshStandardMaterial, type Object3D, PlaneGeometry, QuadraticBezierCurve3,
+  Quaternion, RingGeometry, type Scene, SphereGeometry, SRGBColorSpace, Sprite, SpriteMaterial, TorusGeometry, Vector3,
 } from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { createPortsForDevice } from '../network/lab'
@@ -133,8 +133,32 @@ const sideLedGeo = box(0.036, 0.02, 0.008)
 const bankedLedGeo = box(0.042, 0.022, 0.014)
 const ringGeo = new RingGeometry(0.15, 0.205, 24)
 const sideRingGeo = new RingGeometry(0.11, 0.155, 24)
-const dotGeo = new SphereGeometry(0.045, 10, 10)
-const waveArcGeos = [0, 1, 2].map((i) => new TorusGeometry(0.2 + i * 0.14, 0.017, 8, 24, Math.PI * 0.72))
+/** Hover glow added to a bench device; fainter than the cabinet's hover tint. */
+const BENCH_HOVER_TINT = new Color(0x113a66)
+/** Distance between neighbouring Wi-Fi wave marks along a link's arc, in scene units. */
+const WIFI_WAVE_SPACING = 0.85
+
+let waveTexture: CanvasTexture | null = null
+/** One curved stroke, like a single bar of the Wi-Fi symbol: light blue with a vibrant blue outline. */
+function getWaveTexture() {
+  if (!waveTexture) {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 128
+    const ctx = canvas.getContext('2d')!
+    ctx.lineCap = 'round'
+    // Vibrant blue outline, then a lighter blue core on top of it.
+    for (const [color, width] of [['#1d5cff', 11], ['#7cc8ff', 7]] as const) {
+      ctx.strokeStyle = color
+      ctx.lineWidth = width
+      ctx.beginPath()
+      ctx.arc(30, 64, 58, -0.75, 0.75)
+      ctx.stroke()
+    }
+    waveTexture = new CanvasTexture(canvas)
+    waveTexture.colorSpace = SRGBColorSpace
+  }
+  return waveTexture
+}
 
 const usbShell = metal(0xeef2f6, 0.26)
 const recess = std(0x0f172a, 0.9, 0)
@@ -989,8 +1013,7 @@ interface WifiArcEntry {
   laptopId: string
   apId: string
   group: Group
-  dots: Mesh[]
-  waveGroup: Group
+  dots: Sprite[] // Wi-Fi wave marks along the arc
 }
 
 export function buildHardware(
@@ -1023,10 +1046,40 @@ export function buildHardware(
   // ---- Dynamic 3D Wi-Fi Link Arcs ----
   const wifiArcsRoot = new Group()
   scene.add(wifiArcsRoot)
-  const dotMat = new MeshBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.78 })
-  const waveMat = new MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.65 })
+
   const activeArcs: WifiArcEntry[] = []
   let hoveredDevice: string | null = null
+
+  // Very faint blue hover glow on bench devices (fainter than the cabinet's). A device's materials are shared
+  // with others of its kind, so on its first hover it gets its own copies; LEDs keep their materials because
+  // their colours are driven separately.
+  const tintedMats = new Map<string, { mat: MeshStandardMaterial; base: Color }[]>()
+  const tint = (id: string | null, on: boolean) => {
+    const rec = id ? records.get(id) : undefined
+    if (!rec) return
+    let mats = tintedMats.get(rec.id)
+    if (!mats) {
+      if (!on) return
+      const list: { mat: MeshStandardMaterial; base: Color }[] = []
+      const leds = new Set<Material>(rec.ports.map((p) => p.led))
+      if (rec.statusLed) leds.add(rec.statusLed)
+      const own = (m: Material) => {
+        if (!(m instanceof MeshStandardMaterial) || leds.has(m)) return m
+        const copy = m.clone()
+        list.push({ mat: copy, base: copy.emissive.clone() })
+        return copy
+      }
+      rec.root.traverse((o) => {
+        if (o instanceof Mesh) o.material = Array.isArray(o.material) ? o.material.map(own) : own(o.material)
+      })
+      tintedMats.set(rec.id, list)
+      mats = list
+    }
+    for (const t of mats) {
+      t.mat.emissive.copy(t.base)
+      if (on) t.mat.emissive.add(BENCH_HOVER_TINT)
+    }
+  }
 
   /** The arc a Wi-Fi link is drawn along, from the AP's antenna top to the laptop's lid top. */
   const wifiCurve = (apId: string, laptopId: string): QuadraticBezierCurve3 | null => {
@@ -1044,13 +1097,35 @@ export function buildHardware(
   const updateArcGeometry = (entry: WifiArcEntry) => {
     const curve = wifiCurve(entry.apId, entry.laptopId)
     if (!curve) return
-    const apRec = records.get(entry.apId)!
-    const apTop = curve.v0
-    for (let i = 0; i < entry.dots.length; i++) {
-      entry.dots[i].position.copy(curve.getPoint((i + 1) / (entry.dots.length + 1)))
+    // Wi-Fi wave marks at the same spacing on every link (longer links get more), growing toward the laptop and
+    // fading in and out at the ends. Each mark is a sprite turned to follow the arc on screen; the turn is worked
+    // out just before it's drawn, so orbiting the camera needs no extra work.
+    const count = Math.max(3, Math.round(curve.getLength() / WIFI_WAVE_SPACING) - 1)
+    while (entry.dots.length > count) {
+      const gone = entry.dots.pop()!
+      entry.group.remove(gone)
+      gone.material.dispose()
     }
-    entry.waveGroup.position.copy(apTop)
-    entry.waveGroup.rotation.y = apRec.root.rotation.y + 0.5
+    while (entry.dots.length < count) {
+      const mark = new Sprite(new SpriteMaterial({ map: getWaveTexture(), transparent: true, depthWrite: false }))
+      mark.raycast = () => {}
+      mark.onBeforeRender = (_r, _s, camera) => {
+        const a = mark.position.clone().project(camera)
+        const b = mark.position.clone().add(mark.userData.tangent as Vector3).project(camera)
+        const aspect = camera instanceof PerspectiveCamera ? camera.aspect : 1
+        mark.material.rotation = Math.atan2(b.y - a.y, (b.x - a.x) * aspect)
+      }
+      entry.group.add(mark)
+      entry.dots.push(mark)
+    }
+    for (let i = 0; i < count; i++) {
+      const u = (i + 1) / (count + 1)
+      const mark = entry.dots[i]
+      mark.position.copy(curve.getPointAt(u))
+      mark.userData.tangent = curve.getTangentAt(u).multiplyScalar(0.05)
+      mark.scale.setScalar(0.38 + u * 0.27)
+      mark.material.opacity = Math.sin(u * Math.PI) ** 0.6
+    }
   }
 
   const syncWifiLinks = (associations: { laptopId: string; apId: string }[]) => {
@@ -1060,22 +1135,9 @@ export function buildHardware(
     }
     while (activeArcs.length < associations.length) {
       const group = new Group()
-      const dots: Mesh[] = []
-      for (let i = 0; i < 15; i++) {
-        const dot = new Mesh(dotGeo, dotMat)
-        group.add(dot)
-        dots.push(dot)
-      }
-      const waveGroup = new Group()
-      for (const arcGeo of waveArcGeos) {
-        const arc = new Mesh(arcGeo, waveMat)
-        arc.position.set(0, 0.08, 0)
-        arc.rotation.z = Math.PI * 0.14
-        waveGroup.add(arc)
-      }
-      group.add(waveGroup)
+      const dots: Sprite[] = []
       wifiArcsRoot.add(group)
-      activeArcs.push({ laptopId: '', apId: '', group, dots, waveGroup })
+      activeArcs.push({ laptopId: '', apId: '', group, dots })
     }
     associations.forEach((assoc, i) => {
       activeArcs[i].laptopId = assoc.laptopId
@@ -1258,8 +1320,10 @@ export function buildHardware(
         })
       }
       swap(hoveredDevice, false)
+      tint(hoveredDevice, false)
       hoveredDevice = dev
       swap(dev, true)
+      tint(dev, true)
     },
     setDeviceLift: (dev, lift) => {
       const rec = records.get(dev)

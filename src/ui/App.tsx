@@ -2,7 +2,6 @@ import { useEffect, useRef } from 'react'
 import { getEngine, session, startEngine } from '../lab'
 import type { DeviceKind } from '../network/types'
 import { useUi } from '../store/ui'
-import { Cabinet } from './Cabinet'
 import { ContextMenu } from './ContextMenu'
 import { DirectCli } from './DirectCli'
 import { RackPanel } from './RackPanel'
@@ -70,7 +69,6 @@ export function App() {
         </p>
       )}
       <Toolbar />
-      <Cabinet />
       <RackPanel />
       {status === 'ready' && pduMode && !consoleOpen && (
         <div

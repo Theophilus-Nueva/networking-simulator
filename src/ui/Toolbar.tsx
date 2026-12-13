@@ -104,8 +104,8 @@ function DeviceIcon({ kind, className = 'w-4 h-4' }: { kind: DeviceKind; classNa
     case 'ap':
       return (
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
-          <circle cx="10" cy="12.5" r="1.4" fill="currentColor" stroke="none" />
-          <path d="M7.1 9.9a4.2 4.2 0 0 1 5.8 0M4.6 7.4a7.7 7.7 0 0 1 10.8 0M6.5 15.5h7" />
+          <circle cx="10" cy="15.4" r="1.3" fill="currentColor" stroke="none" />
+          <path d="M7.4 12.6a3.7 3.7 0 0 1 5.2 0M4.8 10a7.4 7.4 0 0 1 10.4 0M2.2 7.4a11.1 11.1 0 0 1 15.6 0" />
         </svg>
       )
   }

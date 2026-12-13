@@ -44,7 +44,7 @@ import { setTextureMaxAnisotropy } from './textures'
 import { setVectorTextInvalidator } from './vector-text'
 import { releaseHostLease, setHostStatic, validateStaticSettings } from '../network/dhcp'
 import { buildGhostModel } from './ghost-model'
-import { buildWorkshop } from './workshop'
+import { buildWorkshop, type WallCable } from './workshop'
 
 /** Device kinds left on the workbench after Reset. */
 /** Scene units per "pixel" of lift: a held device hovers 3, hops to 4 when let go, then drops. */
@@ -144,7 +144,9 @@ export class LabEngine {
   private glide: Glide | null = null
   private home: { pos: Vector3; target: Vector3 } | null = null
   private devicePress: DevicePress | null = null
-  private cabinetPress: { kind: DeviceKind | null; x: number; y: number; time: number; pointerId: number } | null = null
+  /** A press on a cabinet device (kind) or on a cable hanging on the pegboard (cable). */
+  private cabinetPress: { kind: DeviceKind | null; cable?: CableColor; x: number; y: number; time: number; pointerId: number } | null = null
+  private readonly wallCables: WallCable[]
   private rackPress: { slot: number | null; x: number; y: number; time: number; pointerId: number } | null = null
   private bgPress: { x: number; y: number; time: number; pointerId: number } | null = null
   private rightPress: { x: number; y: number } | null = null
@@ -251,7 +253,7 @@ export class LabEngine {
     this.placementGhost.name = 'placement-ghost'
     this.placementGhost.visible = false
     scene.add(this.placementGhost)
-    buildWorkshop(scene)
+    this.wallCables = buildWorkshop(scene).wallCables
     this.world.colliders.push(...this.hw.colliders)
     onTraffic((e) => this.handleTraffic(e))
 
@@ -954,26 +956,6 @@ export class LabEngine {
     this.scheduleSave()
   }
 
-  /** Glides the camera over to the physical 3D Equipment Cabinet beside the workbench. */
-  openCabinet = () => {
-    if (useUi.getState().consoleOpen || this.drag || this.glide) return
-    const ui = useUi.getState()
-    const wasAway = ui.zoomedDevice !== null || ui.cabinetOpen || ui.rackOpen
-    if (!wasAway) this.home = { pos: this.camera.position.clone(), target: this.controls.target.clone() }
-    useUi.setState({ cabinetOpen: true, rackOpen: false, selectedRackSlot: null, zoomedDevice: null, hoveredCabinetKind: null, contextMenu: null, pduMode: false, pduSource: null, placementKind: null })
-    this.setRackPreview(null)
-    this.rack.setSelectedSlot(null)
-    const pose = this.cabinetPose()
-    this.startGlide(pose.pos, pose.target, () => {
-      this.controls.enabled = true
-    })
-  }
-
-  toggleCabinet = () => {
-    if (useUi.getState().cabinetOpen) this.closeConsole()
-    else this.openCabinet()
-  }
-
   /** Glides the camera to face the interactive 19" Server Rack beside the left workbench edge. */
   openRack = () => {
     if (useUi.getState().consoleOpen || this.drag || this.glide) return
@@ -1025,7 +1007,7 @@ export class LabEngine {
       this.setRackPreview(null)
     }
 
-    const hit = this.raycaster.ray.intersectPlane(this.floorPlane, this.v)
+    const hit = this.overDeskForPlacement()
     if (!hit) {
       this.placementGhost.visible = false
       this.renderer.domElement.style.cursor = 'crosshair'
@@ -1066,8 +1048,17 @@ export class LabEngine {
         return
       }
     }
+    if (!this.overDeskForPlacement()) return // off the bench: keep holding the device
     this.spawnDevice(kind, { clientX: e.clientX, clientY: e.clientY })
     useUi.setState({ placementKind: null })
+  }
+
+  /** Where the aimed ray meets the workbench top, or null when the cursor is off the bench (or on the cabinet). */
+  private overDeskForPlacement(): Vector3 | null {
+    if (this.pickCabinetBay() || this.pickCabinetFrame()) return null
+    const hit = this.raycaster.ray.intersectPlane(this.floorPlane, this.v)
+    if (!hit || Math.abs(hit.x) > DESK_WIDTH / 2 || Math.abs(hit.z) > DESK_DEPTH / 2) return null
+    return hit
   }
 
   /** Toggles two-click Simple PDU (Mail icon) ping mode. */
@@ -1916,17 +1907,6 @@ export class LabEngine {
     return { target, pos }
   }
 
-  private cabinetPose() {
-    const view = this.cabinet.frontView
-    const target = view.target.clone()
-    const halfV = Math.tan(MathUtils.degToRad(this.camera.fov) / 2)
-    const halfH = halfV * Math.max(0.45, this.width / this.height)
-    const dist = Math.max(view.width / 0.74 / (2 * halfH), view.height / 0.76 / (2 * halfV), 21.5)
-    const pos = target.clone().addScaledVector(view.normal, dist)
-    pos.y += 1.6
-    return { target, pos }
-  }
-
   private panelPose(dev: PortFocusDevice) {
     const panel = this.hw.getPanelView(dev)!
     const kind = this.hw.getDeviceKind(dev)
@@ -2168,6 +2148,21 @@ export class LabEngine {
     return best
   }
 
+  private hoveredWallCable: CableColor | null = null
+
+  private setHoveredWallCable(color: CableColor | null) {
+    if (color === this.hoveredWallCable) return
+    for (const w of this.wallCables) {
+      if (w.color === this.hoveredWallCable || w.color === color) w.setHover(w.color === color, this.invalidate)
+    }
+    this.hoveredWallCable = color
+  }
+
+  private pickWallCable(): CableColor | null {
+    const hit = this.raycaster.intersectObjects(this.wallCables.map((w) => w.target), false)[0]
+    return hit ? this.wallCables.find((w) => w.target === hit.object)!.color : null
+  }
+
   private pickCabinetFrame(): boolean {
     return this.raycaster.intersectObjects(this.cabinet.frameTargets, false).length > 0
   }
@@ -2392,7 +2387,10 @@ export class LabEngine {
 
     const downUi = useUi.getState()
     if (downUi.placementKind) {
-      this.handlePlacementClick(downUi.placementKind, e)
+      // Clicking another cabinet device while holding one swaps to it.
+      const bay = this.pickCabinetBay()
+      if (bay) this.startPlacement(bay)
+      else this.handlePlacementClick(downUi.placementKind, e)
       return
     }
     if (downUi.pduMode) {
@@ -2498,16 +2496,14 @@ export class LabEngine {
       return
     }
     const cabBay = this.pickCabinetBay()
-    const onCabFrame = !cabBay && this.pickCabinetFrame()
-    if (cabBay || onCabFrame) {
+    const wallCable = cabBay ? null : this.pickWallCable()
+    if (cabBay || wallCable) {
       this.bgPress = null
-      this.cabinetPress = { kind: cabBay, x: e.clientX, y: e.clientY, time: performance.now(), pointerId: e.pointerId }
-      if (cabBay) {
-        this.controls.enabled = false
-        try {
-          this.renderer.domElement.setPointerCapture(e.pointerId)
-        } catch { /* pointer already gone */ }
-      }
+      this.cabinetPress = { kind: cabBay, cable: wallCable ?? undefined, x: e.clientX, y: e.clientY, time: performance.now(), pointerId: e.pointerId }
+      this.controls.enabled = false
+      try {
+        this.renderer.domElement.setPointerCapture(e.pointerId)
+      } catch { /* pointer already gone */ }
     } else {
       const rackSlot = this.pickRackSlot()
       const onRackFrame = rackSlot === null && this.pickRackFrame()
@@ -2597,35 +2593,7 @@ export class LabEngine {
       }
       return
     }
-    const cabPress = this.cabinetPress
-    if (cabPress) {
-      if (e.pointerId !== cabPress.pointerId) return
-      if (cabPress.kind && !useUi.getState().cabinetOpen && Math.hypot(e.clientX - cabPress.x, e.clientY - cabPress.y) >= 8) {
-        const spawnedId = this.spawnDevice(cabPress.kind, { clientX: e.clientX, clientY: e.clientY })
-        this.cabinetPress = null
-        if (spawnedId) {
-          this.aim(e)
-          const pose = this.hw.getDevicePose(spawnedId)
-          const hit = this.raycaster.ray.intersectPlane(this.floorPlane, this.v)
-          this.devicePress = {
-            dev: spawnedId,
-            kind: cabPress.kind,
-            x: e.clientX,
-            y: e.clientY,
-            time: performance.now(),
-            pointerId: e.pointerId,
-            dragging: true,
-            offsetX: hit ? pose.x - hit.x : 0,
-            offsetZ: hit ? pose.z - hit.z : 0,
-            stickyRackSlot: null,
-          }
-          this.renderer.domElement.style.cursor = 'grabbing'
-        } else {
-          this.controls.enabled = true
-        }
-      }
-      return
-    }
+    if (this.cabinetPress) return
     const press = this.devicePress
     if (press) {
       if (e.pointerId !== press.pointerId) return
@@ -2711,12 +2679,14 @@ export class LabEngine {
     }
     this.setRackPreview(ui.rackOpen ? rackSlot : null)
     if (ui.rackOpen) this.invalidate()
+    const wallCable = !plug && !wire && !hovered && !cabBay && rackSlot === null && !onRackFrame ? this.pickWallCable() : null
+    this.setHoveredWallCable(wallCable)
     this.renderer.domElement.style.cursor =
       plug || wire
         ? 'grab'
-        : cabBay
-          ? (ui.cabinetOpen ? 'pointer' : 'grab')
-          : onCabFrame || rackSlot !== null || onRackFrame // the rack opens from any slot or its frame
+        : cabBay || wallCable
+          ? 'pointer'
+          : rackSlot !== null || onRackFrame // the rack opens from any slot or its frame
             ? 'pointer'
             : !hovered
               ? 'default'
@@ -2773,12 +2743,11 @@ export class LabEngine {
       const dom = this.renderer.domElement
       dom.style.cursor = 'default'
       try { dom.releasePointerCapture(cabPress.pointerId) } catch { /* already released */ }
-      if (e.type === 'pointerup' && Math.hypot(e.clientX - cabPress.x, e.clientY - cabPress.y) < 8 && performance.now() - cabPress.time < 380) {
-        if (useUi.getState().cabinetOpen) {
-          if (cabPress.kind) this.spawnDevice(cabPress.kind)
-        } else {
-          this.openCabinet()
-        }
+      // A click on a cabinet device picks it up as a placement ghost, same as choosing it from the toolbar.
+      if (e.type === 'pointerup' && Math.hypot(e.clientX - cabPress.x, e.clientY - cabPress.y) < 8) {
+        if (cabPress.kind) this.startPlacement(cabPress.kind)
+        // A click on a cable hanging on the wall puts a medium cable of that colour on the bench.
+        else if (cabPress.cable) this.addCable(cabPress.cable, 'default')
       }
       return
     }
